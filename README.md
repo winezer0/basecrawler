@@ -580,7 +580,7 @@ basecrawler -u https://target/ --no-fuzz --no-probe-openapi \
 type Result struct {
 	URL         string
 	Method      string // 发现时推断的方法（form/hx-post 会是 POST）
-	Source      string // seed | a | img | script | js | js-ast | redirect | header:link | robots | robots:allow | robots-disallow | sitemap | fuzz | form-action | testfill | sourcemap | openapi | openapi-probe
+	Source      string // seed | a | img | script | js | js-ast:<engine> | redirect | header:link | robots | robots:allow | robots-disallow | sitemap | fuzz | form-action | testfill | sourcemap | openapi | openapi-probe
 	Attribute   string // 该 URL 来自哪个属性
 	Tag         string
 	Depth       int

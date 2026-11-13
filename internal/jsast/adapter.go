@@ -8,39 +8,56 @@ import (
 	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
 )
 
-var autoChain = []jsext.Engine{goja.Extract, treesitter.Extract}
+// Engine names the parser used for an extraction attempt.
+type Engine struct {
+	Name  string
+	Parse jsext.Engine
+}
+
+var autoChain = []Engine{
+	{Name: "goja", Parse: goja.Extract},
+	{Name: "treesitter", Parse: treesitter.Extract},
+}
 
 // Auto parses JavaScript with Goja first and tree-sitter as a fallback.
 func Auto(src string) ([]base.Request, bool) {
-	return extract([]byte(src), autoChain)
+	return extract([]byte(src), autoChain, "")
 }
 
-// Adapt turns a sequence of jsext engines into a parse.Options.JSExtract callback.
-func Adapt(chain []jsext.Engine) func(string) ([]base.Request, bool) {
+// Adapt turns named engines into a parse.Options.JSExtract callback and keeps
+// their names in the js-ast:<engine> request source.
+func Adapt(chain []Engine) func(string) ([]base.Request, bool) {
 	if len(chain) == 0 {
 		return nil
 	}
-	engines := append([]jsext.Engine(nil), chain...)
+	engines := append([]Engine(nil), chain...)
 	return func(src string) ([]base.Request, bool) {
-		return extract([]byte(src), engines)
+		return extract([]byte(src), engines, "js-ast")
 	}
 }
 
-func extract(src []byte, chain []jsext.Engine) ([]base.Request, bool) {
+func extract(src []byte, chain []Engine, sourcePrefix string) ([]base.Request, bool) {
 	for i, engine := range chain {
-		reqs, err := engine(src)
+		reqs, err := engine.Parse(src)
 		if err != nil {
 			continue
 		}
 		if len(reqs) == 0 && i < len(chain)-1 {
 			continue
 		}
-		return toRequests(reqs), true
+		source := engine.Name
+		if source == "" {
+			source = "unknown"
+		}
+		if sourcePrefix != "" {
+			source = sourcePrefix + ":" + source
+		}
+		return toRequests(reqs, source), true
 	}
 	return nil, false
 }
 
-func toRequests(reqs []jsext.Request) []base.Request {
+func toRequests(reqs []jsext.Request, source string) []base.Request {
 	out := make([]base.Request, 0, len(reqs))
 	for _, req := range reqs {
 		params := append([]string(nil), req.QueryParams...)
@@ -59,7 +76,7 @@ func toRequests(reqs []jsext.Request) []base.Request {
 		out = append(out, base.Request{
 			Raw:        req.URL,
 			Method:     req.Method,
-			Source:     "js-ast",
+			Source:     source,
 			Confidence: req.Confidence,
 			Params:     params,
 		})

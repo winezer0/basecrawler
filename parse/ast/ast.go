@@ -8,6 +8,7 @@ import (
 
 // Auto tries Goja and then tree-sitter without executing the input source.
 // Assign it to parse.Options.JSExtract when using parse.JSModeAST.
+// Returned requests identify the selected engine in Request.Source.
 func Auto(src string) ([]base.Request, bool) {
 	return jsast.Auto(src)
 }

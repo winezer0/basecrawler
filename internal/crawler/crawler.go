@@ -566,7 +566,7 @@ func (c *Crawler) toTasks(reqs []base.Request, base *url.URL, depth int, referer
 		//     .pnpm/.ts 返回 200，丢弃即误伤；排到同层资源之后，配额紧张时
 		//     先抓真资产（噪音率不回升），富余时仍抓到（消误伤）。
 		noisy := false
-		if c.opts.NoiseFilter && r.Source == "js-ast" && crawlpolicy.NoisyJSPath(r.Raw) {
+		if c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") && crawlpolicy.NoisyJSPath(r.Raw) {
 			if crawlpolicy.HasRouteParam(r.Raw) {
 				c.emit(Result{
 					URL:        u.String(),

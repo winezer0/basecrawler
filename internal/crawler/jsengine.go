@@ -3,7 +3,6 @@ package crawler
 import (
 	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/internal/jsast"
-	"github.com/winezer0/basecrawler/internal/jsext"
 	"github.com/winezer0/basecrawler/internal/jsext/goja"
 	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
 )
@@ -23,20 +22,23 @@ const (
 )
 
 // engineChain returns parser engines in priority order. An empty chain means regex-only.
-func engineChain(name JSEngine) []jsext.Engine {
+func engineChain(name JSEngine) []jsast.Engine {
 	switch name {
 	case JSEngineGoja:
-		return []jsext.Engine{goja.Extract}
+		return []jsast.Engine{{Name: "goja", Parse: goja.Extract}}
 	case JSEngineTreesitter:
-		return []jsext.Engine{treesitter.Extract}
+		return []jsast.Engine{{Name: "treesitter", Parse: treesitter.Extract}}
 	case JSEngineRegex:
 		return nil
 	default:
-		return []jsext.Engine{goja.Extract, treesitter.Extract}
+		return []jsast.Engine{
+			{Name: "goja", Parse: goja.Extract},
+			{Name: "treesitter", Parse: treesitter.Extract},
+		}
 	}
 }
 
 // adaptEngine converts jsext parsers into the crawler's base.Request adapter.
-func adaptEngine(chain []jsext.Engine) func(string) ([]base.Request, bool) {
+func adaptEngine(chain []jsast.Engine) func(string) ([]base.Request, bool) {
 	return jsast.Adapt(chain)
 }

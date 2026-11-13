@@ -67,7 +67,7 @@ func ExampleCrawler() {
 	// Output:
 	// total: 4
 	// /	seed
-	// /api/v1/orders	js-ast
+	// /api/v1/orders	js-ast:goja
 	// /app.js	script
 	// /page.html	a
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/winezer0/basecrawler/internal/jsast"
 	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
@@ -32,7 +33,7 @@ fetch(API+"/v1/users");
 export{API};`
 
 	// goja 单独用必定失败，这是兜底的前提
-	if _, err := engineChain(JSEngineGoja)[0]([]byte(src)); err == nil {
+	if _, err := engineChain(JSEngineGoja)[0].Parse([]byte(src)); err == nil {
 		t.Fatal("goja 应当无法解析 ESM，若已能解析则本兜底逻辑需要重新评估")
 	}
 
@@ -53,6 +54,11 @@ export{API};`
 	for _, want := range []string{"runtime.js", "shared.js", "/v1/users"} {
 		if !strings.Contains(joined, want) {
 			t.Errorf("缺少 %q，实际: %v", want, urls)
+		}
+	}
+	for _, req := range reqs {
+		if strings.Contains(req.Raw, "/v1/users") && req.Source != "js-ast:treesitter" {
+			t.Fatalf("ESM request source = %q, want js-ast:treesitter", req.Source)
 		}
 	}
 }
@@ -119,17 +125,17 @@ func TestParamsDoNotRewriteURL(t *testing.T) {
 // 语法可能合法解析却提不出请求，此时正则层还能提 2 段路径；
 // 空产出直接返回等于放弃召回（以获取到 URL 资源为准）。
 func TestAdaptEngineFallsBackOnEmptyOutput(t *testing.T) {
-	fn := adaptEngine([]jsext.Engine{
-		func([]byte) ([]jsext.Request, error) { return nil, nil }, // 成功但空
-		func([]byte) ([]jsext.Request, error) {
+	fn := adaptEngine([]jsast.Engine{
+		{Name: "first", Parse: func([]byte) ([]jsext.Request, error) { return nil, nil }}, // 成功但空
+		{Name: "fallback", Parse: func([]byte) ([]jsext.Request, error) {
 			return []jsext.Request{{URL: "/api/from-regex", Method: "GET"}}, nil
-		},
+		}},
 	})
 	reqs, ok := fn("var x=1")
 	if !ok {
 		t.Fatal("应回退到第二个引擎并成功")
 	}
-	if len(reqs) != 1 || reqs[0].Raw != "/api/from-regex" {
+	if len(reqs) != 1 || reqs[0].Raw != "/api/from-regex" || reqs[0].Source != "js-ast:fallback" {
 		t.Fatalf("回退产出错误: %+v", reqs)
 	}
 }
@@ -139,8 +145,8 @@ func TestAdaptEngineFallsBackOnEmptyOutput(t *testing.T) {
 // 没有可提取地址，回退会把 AST 刻意排除的前缀碎片重新捞出来
 // （见 TestVarLiteralNeedsEndpointShape 的 /api/v3）。
 func TestAdaptEngineLastEmptyIsFinal(t *testing.T) {
-	fn := adaptEngine([]jsext.Engine{
-		func([]byte) ([]jsext.Request, error) { return nil, nil },
+	fn := adaptEngine([]jsast.Engine{
+		{Name: "last", Parse: func([]byte) ([]jsext.Request, error) { return nil, nil }},
 	})
 	reqs, ok := fn(`var base="/api/v3"`)
 	if !ok {
