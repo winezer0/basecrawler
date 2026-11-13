@@ -32,40 +32,43 @@ bundle / 混淆解码器，用来恢复静态看不见的运行时路由与字�
 
 ## 包结构
 
-```
-basecrawler/      编排层：种子、BFS 调度、结果组装
-├── base/         共享类型：Request / ParamValue / LimitReport + 通用小工具
-├── fetcher/     HTTP 抓取：连接池、限速、按 host 并发、重试、重定向链、body 截断
-├── pkg/parse/    统一静态解析 API：HTML / JS / CSS / JSON / OpenAPI / source map / bundle
-├── frontier/    归一化 + 范围判定 + 去重
-├── routeexec/   可选 bundle 执行兜底：goja / esbuild
-├── deobfexec/   可选 string-array 解码器沙箱
-├── jsext/       JS AST 提取引擎：统一契约 + goja / gotreesitter 两套实现
-├── testfill/    测试请求填充与产物渲染（curl / python / postman / http / json）
-├── safety/      危险动作拦截公共工具包（零依赖，basecrawler / prcrawler 共用）
-└── csp/         CSP / Report-To 响应头解析：纯函数工具包，由编排层调用
-```
+模块根包是公开的爬虫门面：外部程序和 CLI 共用 Options、New 与 Crawler.Crawl。静态解析单独通过 parse 包调用。
 
-依赖单向。`pkg/parse` 只做静态解析，通过 `Options` 注入 AST 能力；执行能力留在独立包：
-
-```
-basecrawler ──┬──> base
-             ├──> fetcher
-             ├──> pkg/parse ──(注入)──> jsext/{goja,treesitter}
-             ├──> routeexec ──> pkg/parse / goja / esbuild
-             ├──> deobfexec ──> base / goja
-             ├──> frontier
-             ├──> csp
-             └──> testfill ──> safety
+```text
+basecrawler/
+├── crawler.go          根包门面：公开配置、构造器与爬虫 API
+├── types.go            根包拥有的配置和结果结构
+├── parse/              独立静态解析 API
+├── base/               Request、ParamValue、限额统计等共享模型
+├── fetcher/            独立 HTTP 抓取
+├── frontier/           URL 规范化、范围判定和去重
+├── testfill/           测试请求生成与产物渲染
+├── safety/             危险请求保护工具
+└── internal/
+    ├── crawler/        爬虫执行与私有策略实现
+    ├── csp/
+    ├── deobfexec/
+    ├── jsext/
+    └── routeexec/
 ```
 
-`safety/` 是刻意做成公共工具包的：零第三方依赖、不发起网络请求，只回答
-「这条动作是否危险」。`prcrawler` 的链接入队与表单提交也直接 import 它，
-两边共用同一份词表，不存在两份实现漂移的问题。
+根包负责外部配置与调用，internal/crawler 承担抓取编排。解析包不发起网络请求；其他 internal 包只供爬虫实现使用。
 
-分工边界是刻意的：**pkg/parse 不认识 URL 语义，frontier 不认识 HTML，fetcher 不认识「爬虫」，
-routeexec 与 deobfexec 不发起网络请求**。只需静态候选时可以单独 import `pkg/parse`；
-需要执行兜底时再显式使用 `routeexec` 或 `deobfexec`。
+```text
+外部程序 / cmd/basecrawler
+        ├── basecrawler (根包门面) ──> internal/crawler
+        └── parse (需要独立解析时)
+
+internal/crawler ──> base / fetcher / frontier / parse
+internal/crawler ──> internal/csp / internal/jsext / internal/routeexec / internal/deobfexec
+parse ──> base
+```
+
+常用导入路径：
+
+- 爬虫：github.com/winezer0/basecrawler
+- 静态解析：github.com/winezer0/basecrawler/parse
+- internal/ 下的包仅供模块内部实现使用，外部程序不应依赖。
 
 ## 能力
 
@@ -121,7 +124,7 @@ testfill 生成测试请求时默认把这些静态值替换为占位测试值�
 右值支持字符串、数组（fallback）与嵌套对象；裸模块名（`react`）不是地址，不收。
 来源标记为 `importmap`。**顺序不保证**（来自 JSON 对象），需要稳定序请自行排序。
 
-**打包产物里的 chunk 与前端路由（`pkg/parse` 包）**
+**打包产物里的 chunk 与前端路由（`parse` 包）**
 
 懒加载 chunk 和 SPA 路由都不挂在任何静态链接上，普通爬虫看不到。从 bundle 的
 运行时清单里静态恢复两类目标：
@@ -163,7 +166,7 @@ basecrawler -u https://target/ --no-route-exec  # 显式关闭
 `python tools/metrics.py` 生成，不在文档里写死）。
 没有做成可选编译，因为「同一个程序有两种能力」会让基线和结论失去可比性。
 
-**签名粗筛**：只有先通过 `pkg/parse.LooksLikeBundle`（打包/路由产物标记），
+**签名粗筛**：只有先通过 `parse.LooksLikeBundle`（打包/路由产物标记），
 再命中 `routeexec.LooksExecutable`（webpack/vite 运行时、`createRouter`、`children`、
 `export` / `import(` 等）的脚本才进 VM，普通 JS 不跑。执行结果与静态结果
 **合并去重**，静态已发现路由时仍会补跑运行时生成的那部分。
@@ -290,10 +293,10 @@ CLI 的 `-h` 把这些开关统一收在 `Active actions` 分组下。
 - 现代框架普遍用 `<link rel="modulepreload">` 把懒加载 chunk 列在 HTML 里，
   比从 runtime 反推更可靠——所以我们从 `u` 函数恢复的能力，主要对**老 webpack 站点**有价值。
 - Next.js（App Router）的 RSC 流把导航结构序列化进 `self.__next_f.push`，
-  已由 `pkg/parse` 专门解析，实测单页能多拿 60 条；命中 `__next_f`
+  已由 `parse` 专门解析，实测单页能多拿 60 条；命中 `__next_f`
   但没有 payload 的初始化脚本会回退到通用 JS 提取，不会整段归零。
 - Nuxt 3 的 `__NUXT_DATA__` 把斜杠写成 `\u002F`，必须按 JSON 解码后再取
-  字符串值（`pkg/parse`）；单份 payload 上限 200 条，并与原有
+  字符串值（`parse`）；单份 payload 上限 200 条，并与原有
   AST 提取合并以免丢掉旧召回。实测 nuxt.com 首页 payload 约 200 KB、
   含 460 条站内路径。
 - Nuxt 入口的 `__vite__mapDeps` 元素写成 `./x.js`，早期统一补 `/` 会得到
@@ -305,19 +308,17 @@ CLI 的 `-h` 把这些开关统一收在 `Active actions` 分组下。
 
 **CSP 响应头（输出线索，不入队）**
 
-`csp` 包解析 `Content-Security-Policy` / `CSP-Report-Only` / `Report-To` /
+`internal/csp` 内部解析 `Content-Security-Policy` / `CSP-Report-Only` / `Report-To` /
 `Reporting-Endpoints`，给出「页面 HTML 与 JS 里未必出现」的基础设施线索：
 
-```go
-res := csp.ParseHeader(resp.Header)
+调用方通过根包配置控制 CSP 线索：
 
-res.SourceHosts()        // 策略允许的来源主机（通配符已归并到裸域）
-res.SameSite("a.com")    // 同站 / 子域的来源
-res.Reports()            // report-uri / report-to / reporting-endpoints 的上报端点
-res.URLs()               // 可抓取的 URL（跳过通配与 scheme-only）
+```go
+opts := basecrawler.DefaultOptions()
+opts.CSPHints = false
 ```
 
-`csp` 包本身是纯函数，但**采集流程默认会调用它**（`crawler.go` →
+`internal/csp` 提供纯函数，但**采集流程默认会调用它**（`internal/crawler` →
 `emitCSPHints`，`--no-csp` 可关）：把允许的来源主机与上报端点以
 `csp:<directive>` 为 source 输出，**只报告不入队**（这些线索 `StatusCode=0`，
 默认状态码白名单不含 0 所以不写进结果文件，`-s 0` 才能看到）。理由：
@@ -413,8 +414,8 @@ go get github.com/winezer0/basecrawler
   第二次 `Crawl` 会显式报错——再采一次就再 `New` 一个实例；
 - `Close` 之后 `Crawl` 返回 closed 错误；
 - `OnResult` / `OnError` 由库内部串行化调用，回调里不需要加锁；
-- 只需要静态解析（`pkg/parse`）、URL 边界（`frontier`）或 HTTP 抓取（`fetcher`）时，
-  可以单独 import 对应包；bundle 与反混淆执行能力分别在 `routeexec` 和 `deobfexec`。
+- 只需要静态解析（`parse`）、URL 边界（`frontier`）或 HTTP 抓取（`fetcher`）时，
+  可以单独 import 对应包；bundle 与反混淆执行能力分别在 `internal/routeexec` 和 `internal/deobfexec`。
 
 ## 作为库使用的常用包
 
@@ -424,14 +425,14 @@ go get github.com/winezer0/basecrawler
 | 场景 | 包 | 入口 | 示例 |
 |---|---|---|---|
 | 完整采集编排 | 根包 | `New` / `Crawl` / `OnResult` | `ExampleCrawler` |
-| 只要静态解析 | `pkg/parse` | `ParseHTML` / `ParseJS` / `ParseJSON` / `ParseHeaders` / `ParseSourceMap` | `ExampleParseHTML`、`ExampleParseJS` |
+| 只要静态解析 | `parse` | `ParseHTML` / `ParseJS` / `ParseJSON` / `ParseHeaders` / `ParseSourceMap` | `ExampleParseHTML`、`ExampleParseJS` |
 | 共享模型与限额统计 | `base` | `Request` / `ParamValue` / `LimitReport` | — |
 | 只要 HTTP 抓取 | `fetcher` | `New` / `Get`（连接复用、限速、重定向链） | `fetcher.ExampleFetcher`、`ExampleFetcher_redirects` |
 | 只要 URL 边界 | `frontier` | `Normalize` / `New` / `Push`（规范化、范围、去重） | `frontier.ExampleFrontier`、`ExampleNormalize` |
-| bundle 执行兜底 | `routeexec` | `LooksExecutable` / `ExtractByExec` | — |
-| 解码器沙箱 | `deobfexec` | `SandboxRecover` | — |
+| bundle 执行兜底 | `internal/routeexec` | `LooksExecutable` / `ExtractByExec` | — |
+| 解码器沙箱 | `internal/deobfexec` | `SandboxRecover` | — |
 
-组合模式：`pkg/parse` 只吐原始字符串 → `frontier` 决定收不收 →
+组合模式：`parse` 只吐原始字符串 → `frontier` 决定收不收 →
 `fetcher` 负责抓 → 根包 `Crawler` 把三者编排成完整采集。
 每一层都可单独替换（比如换成自己的 HTTP 客户端或自己的去重集合）。
 
@@ -443,7 +444,7 @@ import (
     "strings"
 
     "golang.org/x/net/html"
-    "github.com/winezer0/basecrawler/pkg/parse"
+    "github.com/winezer0/basecrawler/parse"
 )
 
 doc, _ := html.Parse(strings.NewReader(pageHTML))
@@ -607,10 +608,10 @@ type Result struct {
 在 `[limit] robots-wildcards` 一栏可见，不再静默吞掉。
 
 **JS 提取默认走 AST，正则只是兜底。**
-`pkg/parse` 不发起网络请求，也不执行目标代码；AST 能力由
+`parse` 不发起网络请求，也不执行目标代码；AST 能力由
 `parse.Options.JSExtract` 注入，实现在 `jsext/` 子包（goja 严格解析 +
-treesitter 容错解析）。string-array 沙箱在 `deobfexec`，bundle 执行兜底在
-`routeexec`，静态解析包不引入这些执行依赖。
+treesitter 容错解析）。string-array 沙箱在 `internal/deobfexec`，bundle 执行兜底在
+`internal/routeexec`，静态解析包不引入这些执行依赖。
 默认引擎 `auto` 先 goja 再 treesitter，两者都失败
 （或零产出）才回退正则。关掉用 `--no-js`，强制正则用 `--js-engine regex`。
 引 AST 的代价是依赖变重，收益是能还原 `"/api/" + id` 这类拼接、不做无谓的
@@ -697,4 +698,4 @@ python -m unittest discover -s tools -p 'test_*.py' -v   # 基线工具纯函数
 四处上限（内联 hydration JSON、RSC flight、sourcemap、表单值）统一走
 `base.LimitReport`，解析器仍是纯函数，状态只存在于编排层。
 
-测试按层分布：`frontier` 测归一化与范围、`pkg/parse` 测各类载体的提取、顶层测完整链路与配额。
+测试按层分布：`frontier` 测归一化与范围、`parse` 测各类载体的提取、internal/crawler 测完整链路与配额。

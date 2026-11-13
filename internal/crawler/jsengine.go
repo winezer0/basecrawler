@@ -1,4 +1,4 @@
-package basecrawler
+package crawler
 
 import (
 	"github.com/winezer0/basecrawler/base"

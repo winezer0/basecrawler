@@ -1,4 +1,4 @@
-package basecrawler
+package crawler
 
 import (
 	"os"
@@ -34,7 +34,7 @@ func TestBuiltinFuzzDict(t *testing.T) {
 // TestCoreDictIsSubsetOfFull：内置高价值子集必须完全来自完整字典，
 // 这样 --fuzz-dict fuzzdict.txt 追加后才能还原 154 条且不产生新路径。
 func TestCoreDictIsSubsetOfFull(t *testing.T) {
-	raw, err := os.ReadFile("fuzzdict.txt")
+	raw, err := os.ReadFile("../../fuzzdict.txt")
 	if err != nil {
 		t.Fatalf("读取完整字典: %v", err)
 	}

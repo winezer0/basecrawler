@@ -1,4 +1,4 @@
-package basecrawler
+package crawler
 
 // testNoProbeOptions 关掉库层默认开启的探测类能力（字典 fuzz、OpenAPI
 // spec 探测、路由展开），让功能用例的结果集只取决于被测链路本身。

@@ -1,4 +1,4 @@
-package basecrawler
+package basecrawler_test
 
 import (
 	"context"
@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+
+	basecrawler "github.com/winezer0/basecrawler"
 )
 
 // ExampleCrawler 演示最基础的库用法：本地起一个页面服务，采集并按序打印结果。
@@ -30,18 +32,22 @@ func ExampleCrawler() {
 	srv := httptest.NewServer(mux)
 	defer srv.Close()
 
-	opts := testNoProbeOptions()
+	opts := basecrawler.DefaultOptions()
+	opts.FuzzPaths = false
+	opts.ProbeOpenAPI = false
+	opts.RouteExpand = false
+	opts.FollowRobotsDisallow = false
 	opts.MaxDepth = 2
 	opts.FollowRobots = false
 	opts.FollowSitemap = false
 	// OnResult 由库内部串行化，回调里收集即可，不需要额外加锁。
 	// 注意回调到达顺序与并发调度有关，参与输出比对前要先排序。
 	var paths []string
-	opts.OnResult = func(r Result) {
+	opts.OnResult = func(r basecrawler.Result) {
 		paths = append(paths, r.URL[len(srv.URL):]+"\t"+r.Source)
 	}
 
-	c, err := New(opts)
+	c, err := basecrawler.New(opts)
 	if err != nil {
 		fmt.Println("new:", err)
 		return

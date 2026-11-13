@@ -1,4 +1,4 @@
-package basecrawler
+package crawler
 
 import "sort"
 
