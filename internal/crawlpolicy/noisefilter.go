@@ -1,4 +1,4 @@
-package crawler
+package crawlpolicy
 
 import "strings"
 
@@ -14,7 +14,7 @@ import "strings"
 // 三类合计 114/118。Kind=route 的参数模板已有「只报告不请求」保护，
 // 这里补的是 js-ast 来源的同类形态。纯函数，只看路径不看来源——
 // 来源限定由调用方（toTasks）负责，避免误伤 HTML 链接来源的合法地址。
-func noisyJSPath(raw string) bool {
+func NoisyJSPath(raw string) bool {
 	path := raw
 	if i := strings.IndexByte(path, '?'); i >= 0 {
 		path = path[:i]
@@ -25,7 +25,7 @@ func noisyJSPath(raw string) bool {
 	if sourceCodeExt(path) {
 		return true
 	}
-	return hasRouteParam(path)
+	return HasRouteParam(path)
 }
 
 // sourceCodeExt 判定源码扩展。表驱动，新增框架源码扩展只加一行。
@@ -49,7 +49,7 @@ func sourceCodeExt(path string) bool {
 
 // hasRouteParam 判定 /:name 形态的路由参数段。
 // 冒号必须出现在段首（/user/:id），排除时间字符串与查询串。
-func hasRouteParam(path string) bool {
+func HasRouteParam(path string) bool {
 	for _, seg := range strings.Split(path, "/") {
 		if len(seg) > 1 && seg[0] == ':' && isParamName(seg[1]) {
 			return true

@@ -36,6 +36,7 @@ bundle / 混淆解码器，用来恢复静态看不见的运行时路由与字�
 
 ```text
 basecrawler/
+    ├── crawlpolicy/    路由模板展开与候选降噪
 ├── crawler.go          根包门面：公开配置、构造器与爬虫 API
 ├── types.go            根包拥有的配置和结果结构
 ├── parse/              独立静态解析 API
@@ -48,6 +49,7 @@ basecrawler/
     ├── crawler/        爬虫执行与私有策略实现
     ├── csp/
     ├── deobfexec/
+    ├── fuzzdict/       内置与自定义路径字典
     ├── jsext/
     └── routeexec/
 ```
@@ -60,6 +62,7 @@ basecrawler/
         └── parse (需要独立解析时)
 
 internal/crawler ──> base / fetcher / frontier / parse
+internal/crawler ──> internal/crawlpolicy / internal/fuzzdict
 internal/crawler ──> internal/csp / internal/jsext / internal/routeexec / internal/deobfexec
 parse ──> base
 ```
@@ -69,6 +72,7 @@ parse ──> base
 - 爬虫：github.com/winezer0/basecrawler
 - 静态解析：github.com/winezer0/basecrawler/parse
 - internal/ 下的包仅供模块内部实现使用，外部程序不应依赖。
+base、fetcher、frontier、testfill 和 safety 保持为可复用公共包；browcrawler 直接使用 parse 与 safety。internal/ 下的包只供模块内部实现。
 
 ## 能力
 
@@ -609,7 +613,7 @@ type Result struct {
 
 **JS 提取默认走 AST，正则只是兜底。**
 `parse` 不发起网络请求，也不执行目标代码；AST 能力由
-`parse.Options.JSExtract` 注入，实现在 `jsext/` 子包（goja 严格解析 +
+`parse.Options.JSExtract` 注入，实现在 `internal/jsext/` 子包（goja 严格解析 +
 treesitter 容错解析）。string-array 沙箱在 `internal/deobfexec`，bundle 执行兜底在
 `internal/routeexec`，静态解析包不引入这些执行依赖。
 默认引擎 `auto` 先 goja 再 treesitter，两者都失败

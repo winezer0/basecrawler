@@ -4,11 +4,11 @@ import (
 	"context"
 	"errors"
 	"regexp"
-	"time"
 
 	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/frontier"
 	engine "github.com/winezer0/basecrawler/internal/crawler"
+	"github.com/winezer0/basecrawler/internal/fuzzdict"
 )
 
 // Crawler owns one crawl run. Create it with New and close it when finished.
@@ -18,37 +18,52 @@ type Crawler struct {
 
 // DefaultOptions returns production-oriented crawler defaults.
 func DefaultOptions() *Options {
+	defaults := engine.DefaultOptions()
 	return &Options{
-		MaxDepth:             3,
-		MaxURLs:              2000,
-		Concurrency:          10,
-		PerHostConcurrency:   4,
-		Timeout:              10 * time.Second,
-		MaxBodySize:          2 << 20,
-		Scope:                ScopeSubdomain,
-		FollowRobots:         true,
-		FollowRobotsDisallow: true,
-		AllowUnsafeSend:      true,
-		FollowSitemap:        true,
-		ExtractJS:            true,
-		JSEngine:             JSEngineAuto,
-		ExtractFromStyle:     true,
-		ExtractJSON:          true,
-		ExtractChunkGraph:    true,
-		RouteExec:            true,
-		RouteExpand:          true,
-		MaxRouteExpand:       50,
-		CSPHints:             true,
-		NoiseFilter:          true,
-		Deobfuscate:          true,
-		DeobfForce:           true,
-		DeobfExec:            true,
-		ExtractCurlBlocks:    true,
-		ProbeOpenAPI:         true,
-		FuzzPaths:            true,
-		MaxSeen:              200000,
-		Retries:              1,
-		MaxRedirects:         5,
+		MaxDepth:             defaults.MaxDepth,
+		MaxURLs:              defaults.MaxURLs,
+		Concurrency:          defaults.Concurrency,
+		PerHostConcurrency:   defaults.PerHostConcurrency,
+		RateLimit:            defaults.RateLimit,
+		MaxSeen:              defaults.MaxSeen,
+		MaxPagesPerHost:      defaults.MaxPagesPerHost,
+		StableHostQuota:      defaults.StableHostQuota,
+		Scope:                defaults.Scope,
+		ScopeRegex:           defaults.ScopeRegex,
+		InsidePath:           defaults.InsidePath,
+		IncludeRegex:         append([]*regexp.Regexp(nil), defaults.IncludeRegex...),
+		ExcludeRegex:         append([]*regexp.Regexp(nil), defaults.ExcludeRegex...),
+		FollowRobots:         defaults.FollowRobots,
+		FollowRobotsDisallow: defaults.FollowRobotsDisallow,
+		FollowSitemap:        defaults.FollowSitemap,
+		FollowFormActions:    defaults.FollowFormActions,
+		RouteExpand:          defaults.RouteExpand,
+		MaxRouteExpand:       defaults.MaxRouteExpand,
+		FuzzPaths:            defaults.FuzzPaths,
+		FuzzDict:             append([]string(nil), defaults.FuzzDict...),
+		Timeout:              defaults.Timeout,
+		MaxBodySize:          defaults.MaxBodySize,
+		Insecure:             defaults.Insecure,
+		Proxy:                defaults.Proxy,
+		UserAgent:            defaults.UserAgent,
+		Headers:              defaults.Headers.Clone(),
+		Retries:              defaults.Retries,
+		MaxRedirects:         defaults.MaxRedirects,
+		NoRedirects:          defaults.NoRedirects,
+		ExtractJS:            defaults.ExtractJS,
+		JSEngine:             JSEngine(defaults.JSEngine),
+		ExtractFromStyle:     defaults.ExtractFromStyle,
+		ExtractJSON:          defaults.ExtractJSON,
+		ExtractChunkGraph:    defaults.ExtractChunkGraph,
+		RouteExec:            defaults.RouteExec,
+		CSPHints:             defaults.CSPHints,
+		NoiseFilter:          defaults.NoiseFilter,
+		Deobfuscate:          defaults.Deobfuscate,
+		DeobfForce:           defaults.DeobfForce,
+		DeobfExec:            defaults.DeobfExec,
+		ExtractCurlBlocks:    defaults.ExtractCurlBlocks,
+		ProbeOpenAPI:         defaults.ProbeOpenAPI,
+		AllowUnsafeSend:      defaults.AllowUnsafeSend,
 	}
 }
 
@@ -184,15 +199,15 @@ func resultFromEngine(result engine.Result) Result {
 
 // ParseFuzzDict parses newline-separated paths for fuzz discovery.
 func ParseFuzzDict(content string) []string {
-	return engine.ParseFuzzDict(content)
+	return fuzzdict.ParseFuzzDict(content)
 }
 
 // BuiltinFuzzDict returns the built-in discovery path list.
 func BuiltinFuzzDict() []string {
-	return engine.BuiltinFuzzDict()
+	return fuzzdict.BuiltinFuzzDict()
 }
 
 // AppendFuzzDict combines path lists and removes duplicates.
 func AppendFuzzDict(basePaths, extra []string) []string {
-	return engine.AppendFuzzDict(basePaths, extra)
+	return fuzzdict.AppendFuzzDict(basePaths, extra)
 }

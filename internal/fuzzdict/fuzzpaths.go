@@ -4,7 +4,7 @@
 // 遗留系统、备份文件），用一份精选字典对每个 origin 探测一遍。
 // 内置字典是面向 API 发现的高价值子集（fuzzdict-core.txt，约 49 条）。
 // 完整 154 条在 fuzzdict.txt，可用 --fuzz-dict 追加（AppendFuzzDict 会自动去重）。
-package crawler
+package fuzzdict
 
 import (
 	_ "embed"

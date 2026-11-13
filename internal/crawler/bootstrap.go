@@ -7,6 +7,7 @@ import (
 
 	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/frontier"
+	"github.com/winezer0/basecrawler/internal/fuzzdict"
 	parse2 "github.com/winezer0/basecrawler/parse"
 )
 
@@ -93,7 +94,7 @@ func (c *Crawler) bootstrap(ctx context.Context, seeds []task) []task {
 		if c.opts.FuzzPaths {
 			dict := c.opts.FuzzDict
 			if len(dict) == 0 {
-				dict = BuiltinFuzzDict()
+				dict = fuzzdict.BuiltinFuzzDict()
 			}
 			for _, p := range dict {
 				add(origin.String()+"/"+strings.TrimPrefix(p, "/"), "fuzz", 0)

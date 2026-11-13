@@ -1,4 +1,4 @@
-package crawler
+package fuzzdict
 
 import (
 	"os"

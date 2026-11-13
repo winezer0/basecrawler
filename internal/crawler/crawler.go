@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 
+	crawlpolicy "github.com/winezer0/basecrawler/internal/crawlpolicy"
 	routeexec2 "github.com/winezer0/basecrawler/internal/routeexec"
 	parse2 "github.com/winezer0/basecrawler/parse"
 	"golang.org/x/net/html"
@@ -565,8 +566,8 @@ func (c *Crawler) toTasks(reqs []base.Request, base *url.URL, depth int, referer
 		//     .pnpm/.ts 返回 200，丢弃即误伤；排到同层资源之后，配额紧张时
 		//     先抓真资产（噪音率不回升），富余时仍抓到（消误伤）。
 		noisy := false
-		if c.opts.NoiseFilter && r.Source == "js-ast" && noisyJSPath(r.Raw) {
-			if hasRouteParam(r.Raw) {
+		if c.opts.NoiseFilter && r.Source == "js-ast" && crawlpolicy.NoisyJSPath(r.Raw) {
+			if crawlpolicy.HasRouteParam(r.Raw) {
 				c.emit(Result{
 					URL:        u.String(),
 					Method:     r.Method,
@@ -603,7 +604,7 @@ func (c *Crawler) toTasks(reqs []base.Request, base *url.URL, depth int, referer
 			// 但 `/user/1` 这类地址往往与真实记录走同一套模板，
 			// 从而把内页背后的接口调用暴露出来。配额由 MaxRouteExpand 限制。
 			if c.opts.RouteExpand && c.reserveRouteExpand() {
-				if ep, ok := expandRoutePath(u.Path); ok {
+				if ep, ok := crawlpolicy.ExpandRoutePath(u.Path); ok {
 					if eu, ok := c.frontier.Push(ep, base); ok {
 						next = append(next, task{
 							url:     eu,

@@ -1,4 +1,4 @@
-package crawler
+package crawlpolicy
 
 import "testing"
 
@@ -25,8 +25,8 @@ func TestNoisyJSPath(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := noisyJSPath(tc.raw); got != tc.want {
-				t.Errorf("noisyJSPath(%q) = %v, want %v", tc.raw, got, tc.want)
+			if got := NoisyJSPath(tc.raw); got != tc.want {
+				t.Errorf("NoisyJSPath(%q) = %v, want %v", tc.raw, got, tc.want)
 			}
 		})
 	}

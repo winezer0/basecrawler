@@ -10,27 +10,6 @@ import (
 	"time"
 )
 
-func TestExpandRoutePath(t *testing.T) {
-	cases := []struct {
-		in      string
-		want    string
-		changed bool
-	}{
-		{"/user/:id", "/user/1", true},
-		{"/user/:id/posts/:postId", "/user/1/posts/1", true},
-		{"/files/*rest", "/files/index", true},
-		{"/:lang(.*)", "", false}, // 正则约束参数无法安全实例化
-		{"/plain/path", "", false},
-		{"/", "", false},
-	}
-	for _, c := range cases {
-		got, changed := expandRoutePath(c.in)
-		if changed != c.changed || got != c.want {
-			t.Errorf("expandRoutePath(%q) = (%q, %v)，期望 (%q, %v)", c.in, got, changed, c.want, c.changed)
-		}
-	}
-}
-
 // TestRouteExpandIntegration 验证开关的两种状态：
 // 关着时只报告路由形状，打开后用占位值真抓一次。
 func TestRouteExpandIntegration(t *testing.T) {

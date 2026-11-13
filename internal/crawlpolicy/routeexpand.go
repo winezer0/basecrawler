@@ -1,4 +1,4 @@
-package crawler
+package crawlpolicy
 
 import "strings"
 
@@ -21,7 +21,7 @@ const (
 // expandRoutePath 把一条路由展开成具体路径。
 //
 // 没有动态段时返回 false——调用方据此跳过，不做无意义的重复入队。
-func expandRoutePath(p string) (string, bool) {
+func ExpandRoutePath(p string) (string, bool) {
 	segs := strings.Split(p, "/")
 	changed := false
 	for i, s := range segs {
