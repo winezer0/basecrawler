@@ -6,7 +6,7 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/winezer0/basecrawler/csp"
+	"github.com/winezer0/basecrawler/internal/csp"
 )
 
 // CSP 线索的 Kind 取值。

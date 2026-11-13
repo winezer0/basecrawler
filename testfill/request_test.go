@@ -5,7 +5,7 @@ import (
 	"testing"
 
 	"github.com/winezer0/basecrawler"
-	"github.com/winezer0/basecrawler/extractor"
+	"github.com/winezer0/basecrawler/base"
 )
 
 func fixtureResults() []basecrawler.Result {
@@ -317,7 +317,7 @@ func TestGenerateRequestsFormBodyForPost(t *testing.T) {
 		URL: "https://site.com/login", Method: "POST", StatusCode: 0,
 		Source: "form", Attribute: "action", Confidence: "interface",
 		Params: []string{"email", "password"},
-		ParamValues: []extractor.ParamValue{
+		ParamValues: []base.ParamValue{
 			{Name: "csrf", Kind: "hidden", Values: []string{"tok-abc"}},
 		},
 	}}

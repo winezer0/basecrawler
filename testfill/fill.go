@@ -17,7 +17,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/winezer0/basecrawler/extractor"
+	"github.com/winezer0/basecrawler/base"
 )
 
 // 取值形态。表驱动的规则集落在 valueKind，取值落在 SeededSource。
@@ -242,17 +242,17 @@ func kindForParam(typ, name string) string {
 // FillParams 填充参数：静态候选（hidden/select/radio/checkbox）取原值。
 // 注意 hidden 的静态值常是 csrf/session 等真实凭证，只有
 // --testfill-use-hidden 显式授权时才走这里；默认请用 FillParamsSafe。
-func FillParams(names []string, values []extractor.ParamValue, src ValueSource) map[string]string {
+func FillParams(names []string, values []base.ParamValue, src ValueSource) map[string]string {
 	return fillParams(names, values, src, true)
 }
 
 // FillParamsSafe 与 FillParams 形态一致，但把静态候选值替换为占位测试值，
 // 不把采集到的真实凭证原样发回目标站。CLI 默认走这条路径。
-func FillParamsSafe(names []string, values []extractor.ParamValue, src ValueSource) map[string]string {
+func FillParamsSafe(names []string, values []base.ParamValue, src ValueSource) map[string]string {
 	return fillParams(names, values, src, false)
 }
 
-func fillParams(names []string, values []extractor.ParamValue, src ValueSource, useHidden bool) map[string]string {
+func fillParams(names []string, values []base.ParamValue, src ValueSource, useHidden bool) map[string]string {
 	out := make(map[string]string, len(names)+len(values))
 	// 1. 静态候选（hidden/select/radio/checkbox/有默认值的控件）
 	for _, pv := range values {

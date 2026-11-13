@@ -1,24 +1,9 @@
-// Package basecrawler 是一个零浏览器依赖的 Web URL 资产采集引擎。
-//
-// 本包只做编排，具体能力由三个子包提供，三者互不依赖：
-//
-//	fetcher    HTTP 抓取（连接池/限速/重试/重定向链/body 截断）
-//	extractor  URL 提取，纯函数，只输出原始字符串，不碰 URL 解析
-//	frontier   URL 归一化、范围判定、去重
-//
-// 数据流是单向的：
-//
-//	seed → frontier.Push → fetcher.Get → extractor.From* → frontier.Push → ...
-//
-// 这样拆的意义在于：想单独要「HTML 里所有 URL」的人可以只 import extractor，
-// 完全不牵扯 HTTP 栈；想复用去重规则的人也只需要 frontier。
-//
-// 非目标（明确不做，避免范围蔓延）：
-//   - 不执行 JavaScript、不渲染 DOM
-//   - 不做漏洞检测、不做指纹识别
-//   - 不做敏感信息提取（身份证/手机/邮箱/密钥等），这块交给 URLFinder 之类专用工具
-//   - 不做目录重组 fuzz，不主动猜路径
-//   - 不自动提交表单，只提取 action 与 method
+// Package basecrawler coordinates fetching, parsing, and URL scheduling.
+
+// The root package uses fetcher for HTTP, pkg/parse for static candidate extraction,
+// routeexec for optional bundle execution, deobfexec for optional JS decoder recovery,
+// base for shared data types, and frontier for URL normalization and deduplication.
+
 package basecrawler
 
 import (
@@ -26,9 +11,11 @@ import (
 	"regexp"
 	"time"
 
-	"github.com/winezer0/basecrawler/extractor"
+	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/fetcher"
 	"github.com/winezer0/basecrawler/frontier"
+	"github.com/winezer0/basecrawler/internal/deobfexec"
+	parse2 "github.com/winezer0/basecrawler/parse"
 )
 
 // Scope 是采集范围，等价于 frontier.Scope。
@@ -76,7 +63,7 @@ type Result struct {
 	// ParamValues 是「值可静态确定」的那部分参数：hidden 的默认值、
 	// select/radio/checkbox 的候选集合。只报告候选，不合成 URL——
 	// hidden 值常带 csrf/session，拼出来的地址必然失败。
-	ParamValues []extractor.ParamValue `json:"param_values,omitempty"`
+	ParamValues []base.ParamValue `json:"param_values,omitempty"`
 	// Raw 是 Kind=curl 时的原始命令全文（保真，供测试请求生成使用）。
 	Raw string `json:"raw,omitempty"`
 }
@@ -318,15 +305,33 @@ func (o *Options) frontierOptions() frontier.Options {
 	}
 }
 
-// extractorOptions 把编排层配置映射成提取配置。
-func (o *Options) extractorOptions(limits *extractor.LimitReport) extractor.Options {
-	return extractor.Options{
-		ExtractJS:    o.ExtractJS,
-		ExtractStyle: o.ExtractFromStyle,
-		JSExtract:    adaptEngine(engineChain(o.JSEngine)),
-		Deobfuscate:  o.Deobfuscate,
-		DeobfForce:   o.DeobfForce,
-		DeobfExec:    o.DeobfExec,
+// parseOptions 把编排层配置映射成提取配置。
+func (o *Options) parseOptions(limits *base.LimitReport) parse2.Options {
+	engines := engineChain(o.JSEngine)
+	opts := parse2.Options{
+		JSMode:       parse2.JSModeRegex,
+		JSExtract:    adaptEngine(engines),
+		ChunkRecover: o.ExtractChunkGraph,
+		SkipJS:       !o.ExtractJS,
+		SkipStyle:    !o.ExtractFromStyle,
 		Limits:       limits,
 	}
+	if len(engines) > 0 {
+		opts.JSMode = parse2.JSModeAST
+	}
+	if o.Deobfuscate || o.DeobfForce {
+		opts.Deobf = parse2.DeobfLight
+	}
+	if o.DeobfExec {
+		opts.JSPreprocess = func(src string) string {
+			if o.Deobfuscate || o.DeobfForce {
+				src, _ = parse2.Recover(src)
+			}
+			if recovered, ok := deobfexec.SandboxRecover(src); ok {
+				return recovered
+			}
+			return src
+		}
+	}
+	return opts
 }

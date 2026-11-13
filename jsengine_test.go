@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/winezer0/basecrawler/jsext"
+	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
 // TestDefaultJSEngineIsAuto 锁住默认引擎：零值配置也必须拿到 AST 能力。

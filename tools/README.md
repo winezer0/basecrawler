@@ -273,7 +273,7 @@ URL 的级联提取会饿死配额，链尾缺失是配额竞争不是能力缺�
 入库报告见 `samples/noise-2026-11-08.json`、`samples/pagination-2026-11-08.json`、
 `samples/mapexposure-2026-11-08.json` 与抽样榜单 `samples/majestic-top100-2026-11-08.csv`。
 
-三个闸门的裁定与后续实现（`noisefilter.go`、`extractor/json_pagination.go`）
+三个闸门的裁定与后续实现（`noisefilter.go`、`pkg/parse/json_pagination.go`）
 见 `STATUS.md` 第十节；remix 噪音过滤 A/B 的原始输出在
 `samples/remix-noisefilter-{on,off}-2026-11-08.jsonl`。
 

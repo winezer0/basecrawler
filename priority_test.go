@@ -4,7 +4,7 @@ import (
 	"net/url"
 	"testing"
 
-	"github.com/winezer0/basecrawler/extractor"
+	"github.com/winezer0/basecrawler/base"
 )
 
 func priorityTask(p, source string, deferred bool) task {
@@ -55,12 +55,12 @@ func TestToTasksDefersInlineJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	base, _ := url.Parse("https://example.com/")
-	c.frontier.AddSeed(base)
-	tasks := c.toTasks([]extractor.Request{
+	baseURL, _ := url.Parse("https://example.com/")
+	c.frontier.AddSeed(baseURL)
+	tasks := c.toTasks([]base.Request{
 		{Raw: "/app.js", Source: "script", Method: "GET"},
 		{Raw: "/docs/1", Source: "inline-json:nuxt-data", Method: "GET"},
-	}, base, 1, "https://example.com/")
+	}, baseURL, 1, "https://example.com/")
 	if len(tasks) != 2 {
 		t.Fatalf("期望 2 个任务，实际 %d", len(tasks))
 	}

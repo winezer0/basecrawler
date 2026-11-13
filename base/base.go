@@ -1,12 +1,8 @@
-// Package base 是 extractor 各子解析器共用的最小类型集。
-//
-// 拆包背景：extractor 原是单包 16 类解析器，共用 Request / ParamValue /
-// LimitReport 三个类型与截断统计机制。为了「每类额外解析一个子包」，
-// 共享类型独立成 base，避免子包互相依赖或反向依赖根包。
-//
-// 设计约束不变：
-//   - 纯类型与纯统计，无 IO、无并发解析；
-//   - Request 只承载「原始字符串」，不做归一化、不做去重（归一化属 frontier）。
+// Package base contains shared types for parsing and crawling.
+
+// It owns the request, parameter-value, and parser-limit models used by
+// pkg/parse and the crawler orchestration layer.
+
 package base
 
 import "net/http"

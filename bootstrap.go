@@ -5,8 +5,9 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/winezer0/basecrawler/extractor"
+	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/frontier"
+	parse2 "github.com/winezer0/basecrawler/parse"
 )
 
 // bootstrap 在正式爬取前处理 robots.txt / sitemap.xml / 字典探测 / spec 探测，
@@ -83,7 +84,7 @@ func (c *Crawler) bootstrap(ctx context.Context, seeds []task) []task {
 		// 只探已知候选路径，深度 0——spec 命中时能一次给出整套接口契约
 		//（路径 + 方法 + 参数名）；不命中就只是 14 次便宜请求。
 		if c.opts.ProbeOpenAPI {
-			for _, p := range extractor.OpenAPIProbePaths {
+			for _, p := range parse2.OpenAPIProbePaths {
 				add(origin.String()+p, "openapi-probe", 0)
 			}
 		}
@@ -119,7 +120,7 @@ func (c *Crawler) readRobots(ctx context.Context, origin *url.URL) ([]string, []
 		return nil, nil, nil
 	}
 
-	info := extractor.ParseRobots(res.Body)
+	info := parse2.ParseRobots(res.Body)
 	var disallow, allow []string
 	total, kept := 0, 0
 	collect := func(paths []string, out *[]string) {
@@ -143,8 +144,8 @@ func (c *Crawler) readRobots(ctx context.Context, origin *url.URL) ([]string, []
 	}
 	collect(info.Disallow, &disallow)
 	collect(info.Allow, &allow)
-	c.limits.Record(extractor.LimitEvent{
-		Kind:       extractor.LimitRobotsWildcards,
+	c.limits.Record(base.LimitEvent{
+		Kind:       base.LimitRobotsWildcards,
 		Candidates: total,
 		Emitted:    kept,
 		Truncated:  total - kept,
@@ -175,7 +176,7 @@ func (c *Crawler) walkSitemap(ctx context.Context, raw string, depth int, seen m
 		return
 	}
 
-	urls, sitemaps := extractor.ParseSitemap(res.Body)
+	urls, sitemaps := parse2.ParseSitemap(res.Body)
 	for _, p := range urls {
 		// sitemap 规范要求 loc 是绝对地址，但现实中存在写相对路径的站点，
 		// 这里用 sitemap 自身的地址做基准兜一层。

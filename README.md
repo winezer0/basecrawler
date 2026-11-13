@@ -34,36 +34,27 @@ bundle / 混淆解码器，用来恢复静态看不见的运行时路由与字�
 
 ```
 basecrawler/      编排层：种子、BFS 调度、结果组装
+├── base/         共享类型：Request / ParamValue / LimitReport + 通用小工具
 ├── fetcher/     HTTP 抓取：连接池、限速、按 host 并发、重试、重定向链、body 截断
-├── extractor/   URL 提取编排：FromHTML / FromJS / FromHeaders 等载体分发
-│   ├── base/        共享类型：Request / ParamValue / LimitReport + 通用小工具
-│   ├── sourcemap/   .map 识别与 sources 归一化
-│   ├── modulemap/   importmap + sourceMappingURL 声明
-│   ├── openapi/     OpenAPI/Swagger 探测与解析
-│   ├── nextjs/      __NEXT_FLIGHT_DATA__ 内联数据
-│   ├── form/        表单参数与候选值
-│   ├── curl/        curl 命令解析
-│   ├── inlinejson/  script 内联 hydration JSON
-│   ├── json/        JSON 响应体与计算型分页
-│   └── deobf/       混淆反解（packer/eval 静态 + string-array 沙箱执行，签名门控）
+├── pkg/parse/    统一静态解析 API：HTML / JS / CSS / JSON / OpenAPI / source map / bundle
 ├── frontier/    归一化 + 范围判定 + 去重
-├── routegraph/  打包产物恢复：chunk 文件名 + 前端路由表（自带的 JS 词法分析器）
+├── routeexec/   可选 bundle 执行兜底：goja / esbuild
+├── deobfexec/   可选 string-array 解码器沙箱
 ├── jsext/       JS AST 提取引擎：统一契约 + goja / gotreesitter 两套实现
 ├── testfill/    测试请求填充与产物渲染（curl / python / postman / http / json）
 ├── safety/      危险动作拦截公共工具包（零依赖，basecrawler / prcrawler 共用）
 └── csp/         CSP / Report-To 响应头解析：纯函数工具包，由编排层调用
 ```
 
-依赖单向，子包之间没有横向依赖（jsext 的两个实现只依赖 jsext 契约，
-extractor 通过 Options 注入 AST 能力；extractor 编排层本身不发起网络请求，
-但 `extractor/deobf` 子包会链接 goja 用于沙箱执行）：
+依赖单向。`pkg/parse` 只做静态解析，通过 `Options` 注入 AST 能力；执行能力留在独立包：
 
 ```
-basecrawler ──┬──> fetcher
-             ├──> extractor ──(注入)──> jsext/{goja,treesitter}
-             │             └──> deobf ──> goja
+basecrawler ──┬──> base
+             ├──> fetcher
+             ├──> pkg/parse ──(注入)──> jsext/{goja,treesitter}
+             ├──> routeexec ──> pkg/parse / goja / esbuild
+             ├──> deobfexec ──> base / goja
              ├──> frontier
-             ├──> routegraph ──> goja / esbuild
              ├──> csp
              └──> testfill ──> safety
 ```
@@ -72,9 +63,9 @@ basecrawler ──┬──> fetcher
 「这条动作是否危险」。`prcrawler` 的链接入队与表单提交也直接 import 它，
 两边共用同一份词表，不存在两份实现漂移的问题。
 
-分工边界是刻意的：**extractor 不认识 URL 语义，frontier 不认识 HTML，fetcher 不认识「爬虫」，
-routegraph 不认识网络**。所以想单独要「一张页面里所有 URL」的人，可以只 import `extractor`；
-想单独从一份 bundle 里要 chunk 清单的人，可以只 import `routegraph`。
+分工边界是刻意的：**pkg/parse 不认识 URL 语义，frontier 不认识 HTML，fetcher 不认识「爬虫」，
+routeexec 与 deobfexec 不发起网络请求**。只需静态候选时可以单独 import `pkg/parse`；
+需要执行兜底时再显式使用 `routeexec` 或 `deobfexec`。
 
 ## 能力
 
@@ -130,7 +121,7 @@ testfill 生成测试请求时默认把这些静态值替换为占位测试值�
 右值支持字符串、数组（fallback）与嵌套对象；裸模块名（`react`）不是地址，不收。
 来源标记为 `importmap`。**顺序不保证**（来自 JSON 对象），需要稳定序请自行排序。
 
-**打包产物里的 chunk 与前端路由（`routegraph` 包）**
+**打包产物里的 chunk 与前端路由（`pkg/parse` 包）**
 
 懒加载 chunk 和 SPA 路由都不挂在任何静态链接上，普通爬虫看不到。从 bundle 的
 运行时清单里静态恢复两类目标：
@@ -172,8 +163,8 @@ basecrawler -u https://target/ --no-route-exec  # 显式关闭
 `python tools/metrics.py` 生成，不在文档里写死）。
 没有做成可选编译，因为「同一个程序有两种能力」会让基线和结论失去可比性。
 
-**签名粗筛**：只有先通过 `routegraph.LooksLikeBundle`（打包/路由产物标记），
-再命中 `LooksExecutable`（webpack/vite 运行时、`createRouter`、`children`、
+**签名粗筛**：只有先通过 `pkg/parse.LooksLikeBundle`（打包/路由产物标记），
+再命中 `routeexec.LooksExecutable`（webpack/vite 运行时、`createRouter`、`children`、
 `export` / `import(` 等）的脚本才进 VM，普通 JS 不跑。执行结果与静态结果
 **合并去重**，静态已发现路由时仍会补跑运行时生成的那部分。
 
@@ -299,10 +290,10 @@ CLI 的 `-h` 把这些开关统一收在 `Active actions` 分组下。
 - 现代框架普遍用 `<link rel="modulepreload">` 把懒加载 chunk 列在 HTML 里，
   比从 runtime 反推更可靠——所以我们从 `u` 函数恢复的能力，主要对**老 webpack 站点**有价值。
 - Next.js（App Router）的 RSC 流把导航结构序列化进 `self.__next_f.push`，
-  已专门解析（`extractor/nextjs`），实测单页能多拿 60 条；命中 `__next_f`
+  已由 `pkg/parse` 专门解析，实测单页能多拿 60 条；命中 `__next_f`
   但没有 payload 的初始化脚本会回退到通用 JS 提取，不会整段归零。
 - Nuxt 3 的 `__NUXT_DATA__` 把斜杠写成 `\u002F`，必须按 JSON 解码后再取
-  字符串值（`extractor/inlinejson`）；单份 payload 上限 200 条，并与原有
+  字符串值（`pkg/parse`）；单份 payload 上限 200 条，并与原有
   AST 提取合并以免丢掉旧召回。实测 nuxt.com 首页 payload 约 200 KB、
   含 460 条站内路径。
 - Nuxt 入口的 `__vite__mapDeps` 元素写成 `./x.js`，早期统一补 `/` 会得到
@@ -422,30 +413,41 @@ go get github.com/winezer0/basecrawler
   第二次 `Crawl` 会显式报错——再采一次就再 `New` 一个实例；
 - `Close` 之后 `Crawl` 返回 closed 错误；
 - `OnResult` / `OnError` 由库内部串行化调用，回调里不需要加锁；
-- 只想要提取器（`extractor`）、URL 边界（`frontier`）、抓取（`fetcher`）、
-  路由图（`routegraph`）的人可以单独 import 对应子包，互不牵连。
+- 只需要静态解析（`pkg/parse`）、URL 边界（`frontier`）或 HTTP 抓取（`fetcher`）时，
+  可以单独 import 对应包；bundle 与反混淆执行能力分别在 `routeexec` 和 `deobfexec`。
 
-## 作为库使用的四个包
+## 作为库使用的常用包
 
 本包的爬取与提取能力都是一等公民，别的爬虫可以直接嵌入其中任意一层，
-每层都有 godoc 可运行示例（`Example*`，随 `go test` 验证）：
+主要入口提供 godoc 可运行示例（`Example*`，随 `go test` 验证）：
 
 | 场景 | 包 | 入口 | 示例 |
 |---|---|---|---|
 | 完整采集编排 | 根包 | `New` / `Crawl` / `OnResult` | `ExampleCrawler` |
-| 只要 URL 提取 | `extractor` | `FromHTML` / `FromJS` / `FromJSON` / `FromHeaders` / `FromSourceMap` | `extractor.ExampleFromHTML`、`ExampleFromJS` |
+| 只要静态解析 | `pkg/parse` | `ParseHTML` / `ParseJS` / `ParseJSON` / `ParseHeaders` / `ParseSourceMap` | `ExampleParseHTML`、`ExampleParseJS` |
+| 共享模型与限额统计 | `base` | `Request` / `ParamValue` / `LimitReport` | — |
 | 只要 HTTP 抓取 | `fetcher` | `New` / `Get`（连接复用、限速、重定向链） | `fetcher.ExampleFetcher`、`ExampleFetcher_redirects` |
 | 只要 URL 边界 | `frontier` | `Normalize` / `New` / `Push`（规范化、范围、去重） | `frontier.ExampleFrontier`、`ExampleNormalize` |
+| bundle 执行兜底 | `routeexec` | `LooksExecutable` / `ExtractByExec` | — |
+| 解码器沙箱 | `deobfexec` | `SandboxRecover` | — |
 
-组合模式：`extractor` 只吐原始字符串 → `frontier` 决定收不收 →
+组合模式：`pkg/parse` 只吐原始字符串 → `frontier` 决定收不收 →
 `fetcher` 负责抓 → 根包 `Crawler` 把三者编排成完整采集。
 每一层都可单独替换（比如换成自己的 HTTP 客户端或自己的去重集合）。
 
-只想要提取器（不牵扯网络）：
+只想要 HTML 中的候选地址（不牵扯网络）：
 
 ```go
+import (
+    "fmt"
+    "strings"
+
+    "golang.org/x/net/html"
+    "github.com/winezer0/basecrawler/pkg/parse"
+)
+
 doc, _ := html.Parse(strings.NewReader(pageHTML))
-for _, r := range extractor.FromHTML(doc, extractor.DefaultOptions()) {
+for _, r := range parse.ParseHTMLNode(doc, parse.DefaultOptions()) {
     fmt.Println(r.Raw, r.Source, r.Method) // Raw 可能是相对路径，由你决定怎么解析
 }
 ```
@@ -605,10 +607,10 @@ type Result struct {
 在 `[limit] robots-wildcards` 一栏可见，不再静默吞掉。
 
 **JS 提取默认走 AST，正则只是兜底。**
-`extractor` 编排层是不发起网络请求的纯函数集合（只捞字面量）；AST 能力由
-`extractor.Options.JSExtract` 注入，实现在 `jsext/` 子包（goja 严格解析 +
-treesitter 容错解析）。`extractor/deobf` 子包会链接 goja 用于沙箱执行，
-所以「零第三方依赖」只适用于编排层，不是整个 `extractor` 目录。
+`pkg/parse` 不发起网络请求，也不执行目标代码；AST 能力由
+`parse.Options.JSExtract` 注入，实现在 `jsext/` 子包（goja 严格解析 +
+treesitter 容错解析）。string-array 沙箱在 `deobfexec`，bundle 执行兜底在
+`routeexec`，静态解析包不引入这些执行依赖。
 默认引擎 `auto` 先 goja 再 treesitter，两者都失败
 （或零产出）才回退正则。关掉用 `--no-js`，强制正则用 `--js-engine regex`。
 引 AST 的代价是依赖变重，收益是能还原 `"/api/" + id` 这类拼接、不做无谓的
@@ -693,6 +695,6 @@ python -m unittest discover -s tools -p 'test_*.py' -v   # 基线工具纯函数
 ```
 
 四处上限（内联 hydration JSON、RSC flight、sourcemap、表单值）统一走
-`extractor.LimitReport`，解析器仍是纯函数，状态只存在于编排层。
+`base.LimitReport`，解析器仍是纯函数，状态只存在于编排层。
 
-测试按层分布：`frontier` 测归一化与范围、`extractor` 测各类载体的提取、顶层测完整链路与配额。
+测试按层分布：`frontier` 测归一化与范围、`pkg/parse` 测各类载体的提取、顶层测完整链路与配额。

@@ -1,10 +1,10 @@
 package basecrawler
 
 import (
-	"github.com/winezer0/basecrawler/extractor"
-	"github.com/winezer0/basecrawler/jsext"
-	"github.com/winezer0/basecrawler/jsext/goja"
-	"github.com/winezer0/basecrawler/jsext/treesitter"
+	"github.com/winezer0/basecrawler/base"
+	"github.com/winezer0/basecrawler/internal/jsext"
+	"github.com/winezer0/basecrawler/internal/jsext/goja"
+	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
 )
 
 // JSEngine 选择 JS 提取引擎。
@@ -58,11 +58,11 @@ func engineChain(name JSEngine) []jsext.Engine {
 // 没有可提取的地址」，此时回退正则会引入 AST 刻意排除的噪音
 // （`var base="/api/v3"` 这类前缀碎片，见 TestVarLiteralNeedsEndpointShape）。
 // 以获取到 URL 资源为准，但「已验证为空」与「没试过」必须区分。
-func adaptEngine(chain []jsext.Engine) func(string) ([]extractor.Request, bool) {
+func adaptEngine(chain []jsext.Engine) func(string) ([]base.Request, bool) {
 	if len(chain) == 0 {
 		return nil
 	}
-	return func(src string) ([]extractor.Request, bool) {
+	return func(src string) ([]base.Request, bool) {
 		data := []byte(src)
 		for i, fn := range chain {
 			reqs, err := fn(data)
@@ -78,9 +78,9 @@ func adaptEngine(chain []jsext.Engine) func(string) ([]extractor.Request, bool) 
 	}
 }
 
-// toRequests 把 jsext 的输出适配成 extractor.Request。
-func toRequests(reqs []jsext.Request) []extractor.Request {
-	out := make([]extractor.Request, 0, len(reqs))
+// toRequests 把 jsext 的输出适配成 base.Request。
+func toRequests(reqs []jsext.Request) []base.Request {
+	out := make([]base.Request, 0, len(reqs))
 	for _, r := range reqs {
 		// 参数名单独带出，绝不改写 URL。
 		//
@@ -100,7 +100,7 @@ func toRequests(reqs []jsext.Request) []extractor.Request {
 				params = append(params, b)
 			}
 		}
-		out = append(out, extractor.Request{
+		out = append(out, base.Request{
 			Raw:        r.URL,
 			Method:     r.Method,
 			Source:     "js-ast",

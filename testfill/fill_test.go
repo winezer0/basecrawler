@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"testing"
 
-	"github.com/winezer0/basecrawler/extractor"
+	"github.com/winezer0/basecrawler/base"
 )
 
 // 表驱动：参数名 → 取值形态。精确表优先于包含表。
@@ -134,7 +134,7 @@ func reMatch(pattern, s string) bool {
 func TestFillParams(t *testing.T) {
 	src := NewSeededSource(1)
 	// 有静态候选的（select/radio）取第一个；其余按名字推断
-	values := []extractor.ParamValue{
+	values := []base.ParamValue{
 		{Name: "status", Values: []string{"active", "closed"}, Kind: "select"},
 		{Name: "csrf", Values: []string{"tok-abc"}, Kind: "hidden"},
 	}
@@ -268,7 +268,7 @@ func TestValueKindFromInputType(t *testing.T) {
 
 func TestFillParamsInputType(t *testing.T) {
 	src := NewSeededSource(1)
-	values := []extractor.ParamValue{
+	values := []base.ParamValue{
 		{Name: "email", Kind: "input:email", Type: "email"},    // type 决定形态
 		{Name: "whatever", Kind: "input:email", Type: "email"}, // 名字无信息也按 type
 		{Name: "age", Kind: "input:number", Type: "number"},

@@ -9,12 +9,13 @@ import (
 	"strings"
 	"sync"
 
+	routeexec2 "github.com/winezer0/basecrawler/internal/routeexec"
+	parse2 "github.com/winezer0/basecrawler/parse"
 	"golang.org/x/net/html"
 
-	"github.com/winezer0/basecrawler/extractor"
+	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/fetcher"
 	"github.com/winezer0/basecrawler/frontier"
-	"github.com/winezer0/basecrawler/routegraph"
 )
 
 // Crawler 是采集引擎。零值不可用，请用 New 构造。
@@ -25,9 +26,9 @@ type Crawler struct {
 	opts     *Options
 	fetcher  *fetcher.Fetcher
 	frontier *frontier.Frontier
-	// limits 是全流程唯一的截断统计聚合器，由 New 创建、由 extractorOptions 注入。
+	// limits 是全流程唯一的截断统计聚合器，由 New 创建、由 parseOptions 注入。
 	// 解析器本身不持有状态，仍是纯函数。
-	limits *extractor.LimitReport
+	limits *base.LimitReport
 	// used 落实「一实例一采集」契约：结果集与已见集合在 Crawl 间不重置，
 	// 复用实例会累积脏数据，因此第二次调用直接报错而不是静默出错。
 	used bool
@@ -58,7 +59,7 @@ type task struct {
 	method      string
 	kind        string
 	params      []string
-	paramValues []extractor.ParamValue
+	paramValues []base.ParamValue
 	// deferPage 表示「同层里可以晚一点抓」的页面类任务。
 	// 静态资源优先，避免大批导航路径把 JS/CSS 的配额抢光（见 orderTasks）。
 	deferPage bool
@@ -83,7 +84,7 @@ func New(opts *Options) (*Crawler, error) {
 		opts:         opts,
 		fetcher:      f,
 		frontier:     frontier.New(opts.frontierOptions()),
-		limits:       &extractor.LimitReport{},
+		limits:       &base.LimitReport{},
 		pagesPerHost: make(map[string]int),
 		dispatched:   make(map[string]struct{}, 1024),
 	}, nil
@@ -101,7 +102,7 @@ func (c *Crawler) InScope(rawURL string) bool {
 
 // Limits 返回本次采集中发生过的截断统计，按 kind 排序。
 // 没有截断时返回空切片，调用方可以直接遍历。
-func (c *Crawler) Limits() []extractor.LimitEvent {
+func (c *Crawler) Limits() []base.LimitEvent {
 	return c.limits.Events()
 }
 
@@ -357,7 +358,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	// （api.openai.com 之于文档站），且抓了等于真发请求。
 	// StatusCode 0 表示未请求，与 robots 线索同口径。
 	if c.opts.ExtractCurlBlocks && doc != nil {
-		for _, cmd := range extractor.CurlCommands(doc) {
+		for _, cmd := range parse2.ParseCurlCommands(doc) {
 			c.emit(Result{
 				URL:     cmd.URL,
 				Method:  cmd.Method,
@@ -376,78 +377,78 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 // 提取本身是纯函数，这里只负责「选择用哪个提取函数」以及 base 基准的确定。
 // 返回的 doc 仅在 HTML 分支非 nil（供代码块级的非 URL 提取复用，
 // 避免同一份 body 解析两遍）。
-func (c *Crawler) extractAll(res *fetcher.Response) ([]extractor.Request, *html.Node, *url.URL) {
-	var out []extractor.Request
-	base := res.URL
+func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node, *url.URL) {
+	var out []base.Request
+	baseURL := res.URL
 
 	// 跳转链上的每一跳都是资产
 	for _, loc := range res.Redirects {
-		out = append(out, extractor.Request{Raw: loc, Method: "GET", Source: "redirect"})
+		out = append(out, base.Request{Raw: loc, Method: "GET", Source: "redirect"})
 	}
 
-	out = append(out, extractor.FromHeaders(res.Header)...)
+	out = append(out, parse2.ParseHeaders(res.Header)...)
 
 	// source map 与下面的内容分派并行：`.map` 常以 application/json 返回，
 	// 会被 JSON 分支按普通响应处理，而它的 sources 需要专门归一化。
-	if extractor.LooksLikeSourceMap(res.URL.Path, res.Body) {
-		out = append(out, extractor.FromSourceMapWithLimits(res.Body, c.limits)...)
+	if parse2.LooksLikeSourceMap(res.URL.Path, res.Body) {
+		out = append(out, parse2.ParseSourceMapWithLimits(res.Body, c.limits)...)
 	}
 
 	// Q-4：OpenAPI/Swagger spec（opt-in）。放在内容分派之前：spec 是
 	// JSON，走下面分支只会按普通 JSON 提取链接，把整套接口契约漏掉。
 	// 判定用内容而不只是路径——spec 常挂在自定义路径上（/api/schema 等）。
-	if c.opts.ProbeOpenAPI && extractor.LooksLikeOpenAPI(res.Body) {
-		out = append(out, extractor.FromOpenAPI(res.Body)...)
+	if c.opts.ProbeOpenAPI && parse2.LooksLikeOpenAPI(res.Body) {
+		out = append(out, parse2.ParseOpenAPI(res.Body)...)
 	}
 
 	switch {
-	case extractor.LooksLikeHTML(res.ContentType, res.Body):
+	case parse2.LooksLikeHTML(res.ContentType, res.Body):
 		doc, err := html.Parse(bytes.NewReader(res.Body))
 		if err != nil {
 			c.emitError(res.URL.String(), err)
-			return out, nil, base
+			return out, nil, baseURL
 		}
-		out = append(out, extractor.FromHTML(doc, c.opts.extractorOptions(c.limits))...)
+		out = append(out, parse2.ParseHTMLNode(doc, c.opts.parseOptions(c.limits))...)
 		// <base href> 会改变相对路径的解析基准；是否采纳由编排层决定，
-		// extractor 只负责把值读出来。
-		if bh := extractor.BaseHref(doc); bh != "" {
+		// parse 只负责把值读出来。
+		if bh := parse2.BaseHref(doc); bh != "" {
 			if bu, ok := frontier.Normalize(bh, res.URL); ok {
-				base = bu
+				baseURL = bu
 			}
 		}
-		return out, doc, base
-	case c.opts.ExtractJSON && extractor.LooksLikeJSON(res.ContentType, res.URL.Path):
+		return out, doc, baseURL
+	case c.opts.ExtractJSON && parse2.LooksLikeJSON(res.ContentType, res.URL.Path):
 		// 「下一跳」只出现在响应体里，HTML 与 JS 都看不到。
-		// 显式字段（next/links）由 FromJSON 提取；计算型分页
+		// 显式字段（next/links）由 ParseJSON 提取；计算型分页
 		// （page+1 / has_more / continue / skip+limit）响应体里没有
 		// 下一页地址，必须由当前 URL 构造——I-2 闸门实测每站漏 4 条。
-		out = append(out, extractor.FromJSON(res.Body)...)
-		out = append(out, extractor.FromJSONPagination(res.Body, res.URL)...)
-	case extractor.LooksLikeCSS(res.ContentType, res.URL.Path):
+		out = append(out, parse2.ParseJSON(res.Body)...)
+		out = append(out, parse2.ParseJSONPagination(res.Body, res.URL)...)
+	case parse2.LooksLikeCSS(res.ContentType, res.URL.Path):
 		if c.opts.ExtractFromStyle {
-			out = append(out, extractor.FromCSS(string(res.Body))...)
+			out = append(out, parse2.ParseCSS(res.Body)...)
 		}
 		// CSS 尾部同样可能声明 sourceMappingURL（R-0：swagger-ui.css.map）。
-		out = append(out, extractor.SourceMapRequests(res.Body)...)
-	case c.opts.ExtractJS && extractor.LooksLikeJS(res.ContentType, res.URL.Path):
+		out = append(out, parse2.ParseSourceMap(res.Body)...)
+	case c.opts.ExtractJS && parse2.LooksLikeJS(res.ContentType, res.URL.Path):
 		// 先跑带类型标记的 chunk/route 恢复，再跑通用 JS 提取。
 		// 顺序有讲究：两者可能产出同一 URL，frontier 的「先到先得」去重
 		// 会让后到的类型标记丢掉，所以带标记的必须排在前面。
 		out = append(out, c.extractRouteGraph(res.Body, res.URL.String())...)
-		out = append(out, extractor.FromJS(string(res.Body), c.opts.extractorOptions(c.limits))...)
+		out = append(out, parse2.ParseJS(res.Body, c.opts.parseOptions(c.limits))...)
 		// 尾部 //# sourceMappingURL=：声明的是「这个文件的源码映射」，
 		// 现有逻辑只在响应本身是 .map 时才解析 sources，从不去取这个文件。
-		out = append(out, extractor.SourceMapRequests(res.Body)...)
+		out = append(out, parse2.ParseSourceMap(res.Body)...)
 	}
 
-	return out, nil, base
+	return out, nil, baseURL
 }
 
 // mergeExecResult 把执行兜底的路由/chunk 并入静态结果：
 //   - 两条路径可能发现同一地址，按 Path 去重，静态优先（来源更可靠）；
 //   - 执行只给出 webpack 数字 chunk ID 时，用静态 u 函数表的 ID→文件名
 //     映射补上 Path，否则 crawler 无法入队。
-func mergeExecResult(dst *routegraph.Result, src routegraph.Result) {
+func mergeExecResult(dst *routeexec2.Result, src routeexec2.Result) {
 	byID := make(map[string]string, len(dst.Chunks))
 	seenChunk := make(map[string]struct{}, len(dst.Chunks))
 	for _, ch := range dst.Chunks {
@@ -492,11 +493,11 @@ var errBundleTruncated = errors.New("打包产物超过词法扫描上限，chun
 //
 // chunk 直接入队（它们是真实文件）；route 也入队，但带 Kind=route 标记——
 // 前端路由在服务端往往只是同一个 index.html，调用方可据此过滤。
-func (c *Crawler) extractRouteGraph(body []byte, source string) []extractor.Request {
-	if !c.opts.ExtractChunkGraph || !routegraph.LooksLikeBundle(body) {
+func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
+	if !c.opts.ExtractChunkGraph || !parse2.LooksLikeBundle(body) {
 		return nil
 	}
-	res := routegraph.Extract(body)
+	res := parse2.ParseBundle(body, c.opts.parseOptions(c.limits))
 	if res.Truncated {
 		// 明确报出来：静默截断会让人误以为「这个包里没有 chunk 清单」
 		c.emitError(source, errBundleTruncated)
@@ -505,11 +506,11 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []extractor.Requ
 	// 执行兜底与静态结果合并，而不是「静态为空才补跑」：
 	// 运行时 map 生成的路由常与显式路由共存，只补空结果会漏掉一半。
 	// 门槛是双签名粗筛（bundle + 运行时/路由构造特征），普通 JS 不进 VM。
-	if c.opts.RouteExec && routegraph.LooksExecutable(body) {
-		execRes, err := routegraph.ExtractByExec(body, routegraph.ExecOptions{})
+	if c.opts.RouteExec && routeexec2.LooksExecutable(body) {
+		execRes, err := routeexec2.ExtractByExec(body, routeexec2.ExecOptions{})
 		if err != nil {
 			// 尽力而为的路径：源码形态不匹配时静默跳过，其它错误照常上报。
-			if !errors.Is(err, routegraph.ErrSkipExec) {
+			if !errors.Is(err, routeexec2.ErrSkipExec) {
 				c.emitError(source, err)
 			}
 		} else {
@@ -517,12 +518,12 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []extractor.Requ
 		}
 	}
 
-	out := make([]extractor.Request, 0, len(res.Chunks)+len(res.Routes))
+	out := make([]base.Request, 0, len(res.Chunks)+len(res.Routes))
 	for _, ch := range res.Chunks {
 		if ch.Path == "" {
 			continue // 执行兜底只给 id 不给文件名时无法入队
 		}
-		out = append(out, extractor.Request{
+		out = append(out, base.Request{
 			Raw:    ch.Path,
 			Method: "GET",
 			Source: "chunk:" + ch.Source,
@@ -534,7 +535,7 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []extractor.Requ
 		if m == "" {
 			m = "GET" // 纯前端路由无 method 键，保持 GET 语义
 		}
-		out = append(out, extractor.Request{
+		out = append(out, base.Request{
 			Raw:    rt.Path,
 			Method: m,
 			Source: "route:" + rt.Source,
@@ -545,7 +546,7 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []extractor.Requ
 }
 
 // toTasks 把提取结果送入 frontier 归一化/去重，转换为下一层任务。
-func (c *Crawler) toTasks(reqs []extractor.Request, base *url.URL, depth int, referer string) []task {
+func (c *Crawler) toTasks(reqs []base.Request, base *url.URL, depth int, referer string) []task {
 	var next []task
 	for _, r := range reqs {
 		u, ok := c.frontier.Push(r.Raw, base)
@@ -556,7 +557,7 @@ func (c *Crawler) toTasks(reqs []extractor.Request, base *url.URL, depth int, re
 		//   - node_modules/.pnpm 虚拟路径、源码扩展：真噪音，直接丢弃；
 		//   - :param 路由模板：不是噪音而是「接口形状」——直接请求必然 404，
 		//     但它是 testfill 填充测试请求的输入，按 Confidence=template
-		//     只报告不入队（与 routegraph 的 route 同处理模式）。
+		//     只报告不入队（与 routeexec 的 route 同处理模式）。
 		// js-ast 来源的高噪音候选分两类处理（I-1 实测 + O-5 修正）：
 		//   - :param 路由模板：接口形状，emit-only 不入队（testfill 的输入）；
 		//   - node_modules/.pnpm 虚拟路径、源码扩展：入队但降优先级

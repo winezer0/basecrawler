@@ -2,7 +2,7 @@
 //
 // 这批函数都是纯字符串/纯 DOM 操作，无状态、无 IO：
 //   - PathShaped：地址形态判定（carriers / modulemap 共用）；
-//   - AttrVal：HTML 属性读取（extractor / form / modulemap 共用）；
+//   - AttrVal：HTML 属性读取（pkg/parse 共用）；
 //   - IsStaticAsset：静态资源后缀判定（detect / inlinejson / json 共用）；
 //   - JSONURL：JSON 值里的站点地址判定（json / inlinejson 共用）；
 //   - UnescapeJSString：JS 字符串字面量转义还原（nextjs / inlinejson 共用）。
@@ -106,6 +106,16 @@ func UnescapeJSString(s string) (string, bool) {
 			return "", false
 		}
 		switch s[i] {
+		case 'x':
+			if i+2 >= len(s) {
+				return "", false
+			}
+			r, err := strconv.ParseUint(s[i+1:i+3], 16, 8)
+			if err != nil {
+				return "", false
+			}
+			b.WriteByte(byte(r))
+			i += 2
 		case '"', '\'', '\\', '/':
 			b.WriteByte(s[i])
 		case 'n':

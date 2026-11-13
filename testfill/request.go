@@ -9,7 +9,7 @@ import (
 	"strings"
 
 	"github.com/winezer0/basecrawler"
-	"github.com/winezer0/basecrawler/extractor"
+	"github.com/winezer0/basecrawler/parse"
 )
 
 // Config 控制请求生成。零值即可用：填充全部占位符与参数，
@@ -220,7 +220,7 @@ func GenerateRequests(results []basecrawler.Result, cfg Config) []TestRequest {
 }
 
 func fromCurl(r basecrawler.Result, cfg Config, src ValueSource) (TestRequest, bool) {
-	cmd := extractor.ParseCurl(r.Raw)
+	cmd := parse.ParseCurl(r.Raw)
 	if cmd == nil {
 		return TestRequest{}, false
 	}

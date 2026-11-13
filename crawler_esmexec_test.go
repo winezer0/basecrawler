@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/winezer0/basecrawler/routegraph"
+	"github.com/winezer0/basecrawler/internal/routeexec"
 )
 
 // esmExecBundle 同时包含显式路由与运行时 map 生成的路由：
@@ -116,21 +116,21 @@ func TestCrawlerESMExecExplicitOff(t *testing.T) {
 // TestMergeExecResultChunkIDMapping：执行兜底只给 webpack 数字 ID 时，
 // 用静态 u 函数表的 ID→文件名映射补上 Path，否则无法入队抓取。
 func TestMergeExecResultChunkIDMapping(t *testing.T) {
-	dst := routegraph.Result{
-		Chunks: []routegraph.Chunk{
+	dst := routeexec.Result{
+		Chunks: []routeexec.Chunk{
 			{ID: "101", Path: "chunk-101.a.js", Source: "webpack.u"},
 			{ID: "102", Path: "chunk-102.b.js", Source: "webpack.u"},
 			{ID: "104", Path: "chunk-104.c.js", Source: "webpack.u"},
 		},
-		Routes: []routegraph.Route{{Path: "/static", Source: "route-table"}},
+		Routes: []routeexec.Route{{Path: "/static", Source: "route-table"}},
 	}
-	src := routegraph.Result{
-		Chunks: []routegraph.Chunk{
+	src := routeexec.Result{
+		Chunks: []routeexec.Chunk{
 			{ID: "104", Source: "exec.e"},              // 由静态 ID→文件名映射对齐后去重
 			{ID: "999", Source: "exec.e"},              // 静态表无映射，跳过
 			{Path: "./lazy.js", Source: "exec.import"}, // 新增可抓候选
 		},
-		Routes: []routegraph.Route{
+		Routes: []routeexec.Route{
 			{Path: "/static", Source: "exec"}, // 重复
 			{Path: "/dynamic", Source: "exec"},
 		},

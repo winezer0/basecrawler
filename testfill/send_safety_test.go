@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/winezer0/basecrawler"
-	"github.com/winezer0/basecrawler/extractor"
+	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/fetcher"
 	"github.com/winezer0/basecrawler/safety"
 )
@@ -20,7 +20,7 @@ func TestGenerateRequestsHiddenMasked(t *testing.T) {
 	results := []basecrawler.Result{{
 		URL:    "https://x/login",
 		Method: "POST",
-		ParamValues: []extractor.ParamValue{
+		ParamValues: []base.ParamValue{
 			{Name: "csrf", Kind: "hidden", Values: []string{"tok-abc"}},
 		},
 	}}
