@@ -1,10 +1,13 @@
 package basecrawler
 
 import (
+	"context"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"regexp"
 	"testing"
+	"time"
 
 	"github.com/winezer0/basecrawler/base"
 	engine "github.com/winezer0/basecrawler/internal/crawler"
@@ -169,4 +172,42 @@ func optionSentinels() *Options {
 		}
 	}
 	return options
+}
+
+func TestPublicCrawlerUsesConfiguredUserAgent(t *testing.T) {
+	userAgents := make(chan string, 4)
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		userAgents <- r.UserAgent()
+		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+		_, _ = w.Write([]byte("ok"))
+	}))
+	defer server.Close()
+
+	const wantUA = "basecrawler-public-test/1.0"
+	opts := DefaultOptions()
+	opts.UserAgent = wantUA
+	opts.FollowRobots = false
+	opts.FollowSitemap = false
+	opts.FuzzPaths = false
+	opts.ProbeOpenAPI = false
+	opts.RouteExpand = false
+	crawler, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer crawler.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := crawler.Crawl(ctx, server.URL+"/"); err != nil {
+		t.Fatal(err)
+	}
+	select {
+	case gotUA := <-userAgents:
+		if gotUA != wantUA {
+			t.Fatalf("request User-Agent = %q, want %q", gotUA, wantUA)
+		}
+	case <-ctx.Done():
+		t.Fatalf("server did not receive a request with User-Agent %q", wantUA)
+	}
 }

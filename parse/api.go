@@ -73,6 +73,12 @@ func ParseSourceMap(body []byte) []Request {
 	return FromSourceMap(body)
 }
 
+// ParseSourceMapURLReferences extracts JS/CSS sourceMappingURL declarations.
+// The referenced source map JSON is parsed separately with ParseSourceMap.
+func ParseSourceMapURLReferences(src []byte) []Request {
+	return sourceMapURLReferences(string(src))
+}
+
 // ParseSourceMapWithLimits extracts source paths and records parser limits.
 func ParseSourceMapWithLimits(body []byte, limits *base.LimitReport) []Request {
 	return FromSourceMapWithLimits(body, limits)

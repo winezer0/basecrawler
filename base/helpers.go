@@ -3,7 +3,7 @@
 // 这批函数都是纯字符串/纯 DOM 操作，无状态、无 IO：
 //   - PathShaped：地址形态判定（carriers / modulemap 共用）；
 //   - AttrVal：HTML 属性读取（pkg/parse 共用）；
-//   - IsStaticAsset：静态资源后缀判定（detect / inlinejson / json 共用）；
+//   - IsStaticAsset：静态资源后缀判定（解析器与爬虫调度共用）；
 //   - JSONURL：JSON 值里的站点地址判定（json / inlinejson 共用）；
 //   - UnescapeJSString：JS 字符串字面量转义还原（nextjs / inlinejson 共用）。
 package base
@@ -56,7 +56,7 @@ func AttrVal(n *html.Node, key string) (string, bool) {
 
 // staticAssetRe 识别「大概率不是接口」的静态资源。
 // 资产收集场景下这些 URL 本身仍有价值（可能泄露信息），
-// 这里只用于避免 JS/JSON 提取把大量图片路径灌进结果。
+// 解析器与爬虫共用此判定：避免 JS/JSON 候选和后续抓取被大量静态文件淹没。
 var staticAssetRe = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|webp|svg|ico|bmp|tiff|woff2?|ttf|otf|eot|mp4|webm|avi|mov|mp3|wav|ogg|zip|rar|7z|gz|tar|pdf|docx?|xlsx?|pptx?|exe|dll|apk|ipa)$`)
 
 // IsStaticAsset 判断原始地址是否指向静态资源（忽略 query）。

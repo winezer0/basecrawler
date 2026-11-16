@@ -121,6 +121,13 @@ testfill 生成测试请求时默认把这些静态值替换为占位测试值�
 从脚本源码里捞绝对 URL、引号包裹的绝对路径、相对路径。
 文件末尾的 `//# sourceMappingURL=` 声明会作为 `source` 单独输出并抓取
 （本身是 `.map` 时，其中的 `sources` 也一并提取）。
+CSS 由专用解析器提取 `url(...)` 引用。样式表会被抓取和解析，但 CSS URL 本身不作为 API 结果输出；
+JS 与 CSS 的 source map 声明都可触发解析，`.map` 文件也独立识别，不依赖 CSS。
+
+**静态资源后缀过滤**
+爬虫在统一入队边界复用 `base.IsStaticAsset` 后缀表，过滤发现的图片、字体、音视频、压缩包和文档等低价值资源，避免它们占用抓取与 `MaxSeen` 配额；结果出口也有统一过滤。JS/JSON 字符串提取器沿用同一判定。
+公开的 `parse.ParseHTML` 和 `parse.ParseCSS` 保持完整引用提取语义；静态后缀过滤属于爬虫调度策略。CSS 仍作为解析输入，`.map`、`.js` 和 `.json` 不在静态资源表中。
+`--no-noise-filter` 仍只关闭 JS AST 来源的路径噪音规则，不会关闭静态资源后缀过滤。
 
 **ESM 部署形态（`<script type="importmap">`）**
 浏览器加载模块时按 importmap 解析裸模块名，表里的右值就是真实资源地址，
@@ -225,7 +232,8 @@ fuzz 命中页面纳入正常爬取；探测类来源（fuzz / openapi-probe）4
 
 ```bash
 basecrawler -u https://target/ --ct 30m              # 精确收敛，超时提示 [limit] time budget reached
-basecrawler -u https://target/ -O txt -o out/urls   # json（默认，保留来源）| txt（去重纯列表）
+basecrawler -u https://target/ -O txt -o out/urls   # 去重纯 URL 列表
+basecrawler -u https://target/ -O csv -o out/results.csv
 ```
 
 `--ct` 接受裸秒数或 Go duration 语法；0/省略不限。超时走与 Ctrl+C 相同的收敛路径，
@@ -505,7 +513,7 @@ basecrawler -u https://target/ --testdata curl --no-testfill -o test.sh
 ```
 
 常用参数（GNU 风格：多字符一律 `--xx`，单字符短名保留 `-u/-d/-c/-o/-O/-s/-v/-k/-i/-H`）：
-`-d` 深度、`-c` 并发、`-O json|txt` 输出格式、
+`-d` 深度、`-c` 并发、`-O json|csv|txt` 输出格式、
 `-s` 状态码白名单（默认 ffuf 码表，支持 `200-399` / `all` / `0`）、
 `-S` 状态码黑名单（如 `404,500-599`）、
 `--phc` 单 host 并发、`--rl` QPS（默认 0 = 不限速）、`--max-urls` 页面上限、
@@ -640,7 +648,7 @@ treesitter 容错解析）。string-array 沙箱在 `internal/deobfexec`，bundl
 | 漏洞检测、指纹识别 | 不同的问题域 |
 | 渲染 DOM / 启动无头浏览器 | 与零浏览器依赖目标冲突。注意：在 goja VM 里执行目标 JS 默认开启，但签名门控、可关闭，且不等于渲染 |
 | 自动漏洞利用 / payload 投递 | 不同的问题域；`safety` 只挡危险动作，不做漏洞判定 |
-| CSV / HTML 报告导出 | 结果以 `Result` 结构返回，序列化成什么由调用方决定 |
+| HTML / XLSX 报告导出 | CLI 提供 JSONL、CSV、TXT；其他格式由调用方基于 `Result` 序列化 |
 
 ## 已知局限
 

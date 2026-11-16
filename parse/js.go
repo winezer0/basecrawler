@@ -32,7 +32,7 @@ var (
 	// 否则 "text/html"、"utf-8" 这类 MIME 与编码串会造成大量误报。
 	jsMultiSegPathRe = regexp.MustCompile("[\"'\x60]([A-Za-z0-9_\\-]+(?:/[A-Za-z0-9_\\-]+){1,8}(?:\\?[A-Za-z0-9_\\-=&%.]*)?)[\"'\x60]")
 
-	// sourceMappingURL 注释，能直接暴露前端源码与构建结构，价值很高。
+	// JS/CSS sourceMappingURL 注释，能直接暴露前端源码与构建结构。
 	jsSourceMapRe = regexp.MustCompile(`(?m)[#@]\s*sourceMappingURL=([^\s*]+)`)
 )
 
@@ -92,6 +92,25 @@ func FromCSS(content string) []Request {
 	return out
 }
 
+// sourceMapURLReferences extracts sourceMappingURL declarations from either JS
+// or CSS text. Parsing the referenced .map document remains a separate step.
+func sourceMapURLReferences(content string) []Request {
+	var out []Request
+	seen := make(map[string]struct{})
+	for _, m := range jsSourceMapRe.FindAllStringSubmatch(content, -1) {
+		raw := strings.TrimSpace(m[1])
+		if raw == "" || len(raw) > 2048 || jsNoiseRe.MatchString(raw) || strings.ContainsAny(raw, "${}") {
+			continue
+		}
+		if _, dup := seen[raw]; dup {
+			continue
+		}
+		seen[raw] = struct{}{}
+		out = append(out, Request{Raw: raw, Method: http.MethodGet, Source: "sourcemap"})
+	}
+	return out
+}
+
 // fromJSRegex 是零依赖的正则实现，作为 AST 引擎未启用或解析失败时的兜底。
 func fromJSRegex(content string) []Request {
 	if content == "" {
@@ -141,8 +160,8 @@ func fromJSRegex(content string) []Request {
 	for _, m := range jsMultiSegPathRe.FindAllStringSubmatch(content, -1) {
 		push(m[1], "js")
 	}
-	for _, m := range jsSourceMapRe.FindAllStringSubmatch(content, -1) {
-		push(m[1], "sourcemap")
+	for _, req := range sourceMapURLReferences(content) {
+		push(req.Raw, req.Source)
 	}
 
 	return out

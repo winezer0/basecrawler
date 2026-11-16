@@ -35,7 +35,7 @@ type cliConfig struct {
 	Opts *basecrawler.Options
 	// OutputPath 输出文件路径；空表示 stdout。
 	OutputPath string
-	// OutputType 输出格式：json（JSONL）| txt（纯 URL），默认 json。
+	// OutputType 输出格式：json（JSONL）| csv（CSV）| txt（纯 URL），默认 json。
 	OutputType string
 	// Silent 是否只输出 URL、不打汇总。
 	Silent bool
@@ -113,7 +113,7 @@ type cliSpec struct {
 
 	Proxy       string `kong:"name=proxy,default=,help='proxy URL, e.g. http://127.0.0.1:8080'"`
 	Output      string `kong:"name=o,short=o,default=,help=output file (parent dirs auto-created); default: <sanitized-seed-url>_<timestamp>.<ext>"`
-	OutType     string `kong:"name=O,short=O,default=json,help=output format: json (JSONL) | txt (plain URLs)"`
+	OutType     string `kong:"name=O,short=O,default=json,help=output format: json (JSONL) | csv | txt (plain URLs)"`
 	AsJSONL     bool   `kong:"name=jsonl,help=legacy alias for -O json"`
 	Insecure    bool   `kong:"name=k,short=k,help=skip TLS verification"`
 	NoRedirects bool   `kong:"name=dr,help=do not follow redirects (redirect targets are still reported)"`
@@ -310,16 +310,19 @@ func parseArgs(args []string, errOut io.Writer) (*cliConfig, error) {
 		outTypeName = "json"
 	}
 	switch outTypeName {
-	case "json", "txt":
+	case "json", "csv", "txt":
 	default:
-		return nil, fmt.Errorf("invalid -O %q: want json|txt", spec.OutType)
+		return nil, fmt.Errorf("invalid -O %q: want json|csv|txt", spec.OutType)
 	}
 
 	// 未指定 -o 时按首个种子 URL 自动命名，特殊符号转下划线。
 	outputPath := spec.Output
 	if outputPath == "" && len(spec.URLs) > 0 {
 		ext := ".jsonl"
-		if outTypeName == "txt" {
+		switch outTypeName {
+		case "csv":
+			ext = ".csv"
+		case "txt":
 			ext = ".txt"
 		}
 		outputPath = defaultOutputPath(spec.URLs[0], ext, time.Now())

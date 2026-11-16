@@ -1,0 +1,46 @@
+package main
+
+import (
+	"encoding/json"
+	"strconv"
+
+	"github.com/winezer0/basecrawler"
+)
+
+func csvResultHeader() []string {
+	return []string{
+		"url", "method", "source", "attribute", "tag", "depth", "status",
+		"content_type", "referer", "confidence", "kind", "params",
+		"param_values", "raw",
+	}
+}
+
+// csvResultRecord maps every public Result field to a stable CSV column.
+// Composite fields use JSON values so CSV remains lossless without inventing
+// a second escaping format for parameter names, values, or curl commands.
+func csvResultRecord(r basecrawler.Result) ([]string, error) {
+	params, err := json.Marshal(r.Params)
+	if err != nil {
+		return nil, err
+	}
+	paramValues, err := json.Marshal(r.ParamValues)
+	if err != nil {
+		return nil, err
+	}
+	return []string{
+		r.URL,
+		r.Method,
+		r.Source,
+		r.Attribute,
+		r.Tag,
+		strconv.Itoa(r.Depth),
+		strconv.Itoa(r.StatusCode),
+		r.ContentType,
+		r.Referer,
+		r.Confidence,
+		r.Kind,
+		string(params),
+		string(paramValues),
+		r.Raw,
+	}, nil
+}

@@ -429,17 +429,16 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 		if c.opts.ExtractFromStyle {
 			out = append(out, parse2.ParseCSS(res.Body)...)
 		}
-		// CSS 尾部同样可能声明 sourceMappingURL（R-0：swagger-ui.css.map）。
-		out = append(out, parse2.ParseSourceMap(res.Body)...)
+		// sourceMappingURL 声明与 .map JSON 文档是两步独立解析。
+		out = append(out, parse2.ParseSourceMapURLReferences(res.Body)...)
 	case c.opts.ExtractJS && parse2.LooksLikeJS(res.ContentType, res.URL.Path):
 		// 先跑带类型标记的 chunk/route 恢复，再跑通用 JS 提取。
 		// 顺序有讲究：两者可能产出同一 URL，frontier 的「先到先得」去重
 		// 会让后到的类型标记丢掉，所以带标记的必须排在前面。
 		out = append(out, c.extractRouteGraph(res.Body, res.URL.String())...)
 		out = append(out, parse2.ParseJS(res.Body, c.opts.parseOptions(c.limits))...)
-		// 尾部 //# sourceMappingURL=：声明的是「这个文件的源码映射」，
-		// 现有逻辑只在响应本身是 .map 时才解析 sources，从不去取这个文件。
-		out = append(out, parse2.ParseSourceMap(res.Body)...)
+		// AST 引擎成功时也单独读取 sourceMappingURL 声明，避免只在正则回退时发现。
+		out = append(out, parse2.ParseSourceMapURLReferences(res.Body)...)
 	}
 
 	return out, nil, baseURL
@@ -547,10 +546,15 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 }
 
 // toTasks 把提取结果送入 frontier 归一化/去重，转换为下一层任务。
-func (c *Crawler) toTasks(reqs []base.Request, base *url.URL, depth int, referer string) []task {
+func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, referer string) []task {
 	var next []task
 	for _, r := range reqs {
-		u, ok := c.frontier.Push(r.Raw, base)
+		// 复用解析器里的统一静态资源后缀表，在登记 frontier 之前过滤，
+		// 使 HTML/CSS/AST/source map 等来源遵循同一规则且不占 MaxSeen。
+		if base.IsStaticAsset(r.Raw) {
+			continue
+		}
+		u, ok := c.frontier.Push(r.Raw, baseURL)
 		if !ok {
 			continue
 		}
@@ -605,7 +609,7 @@ func (c *Crawler) toTasks(reqs []base.Request, base *url.URL, depth int, referer
 			// 从而把内页背后的接口调用暴露出来。配额由 MaxRouteExpand 限制。
 			if c.opts.RouteExpand && c.reserveRouteExpand() {
 				if ep, ok := crawlpolicy.ExpandRoutePath(u.Path); ok {
-					if eu, ok := c.frontier.Push(ep, base); ok {
+					if eu, ok := c.frontier.Push(ep, baseURL); ok {
 						next = append(next, task{
 							url:     eu,
 							depth:   depth,
@@ -795,6 +799,9 @@ func (c *Crawler) resultOf(t task, res *fetcher.Response) Result {
 // 回调通过独立的 emitMu 串行化：抓取是并发的，但调用方不需要为了
 // 往文件/channel 写结果而自己加锁。
 func (c *Crawler) emit(r Result) {
+	if shouldSuppressResult(r) {
+		return
+	}
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 
@@ -804,6 +811,23 @@ func (c *Crawler) emit(r Result) {
 	c.mu.Lock()
 	c.results = append(c.results, r)
 	c.mu.Unlock()
+}
+
+// shouldSuppressResult 统一过滤低价值静态资源与样式表本身。
+// CSS 仍会入队并经过 extractAll，因而 CSS 资源引用和 sourceMappingURL
+// 继续解析；source map（.map）不属于静态资源后缀表，可独立抓取、解析。
+func shouldSuppressResult(r Result) bool {
+	if base.IsStaticAsset(r.URL) {
+		return true
+	}
+	path := r.URL
+	if u, err := url.Parse(r.URL); err == nil {
+		path = u.Path
+	}
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	return parse2.LooksLikeCSS(r.ContentType, path)
 }
 
 // emitError 串行化地派发错误回调，避免调用方需要自己加锁。

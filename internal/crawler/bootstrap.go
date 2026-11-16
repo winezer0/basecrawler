@@ -40,6 +40,9 @@ func (c *Crawler) bootstrap(ctx context.Context, seeds []task) []task {
 	// 否则几十上百条 sitemap 会以 depth 0 占满整个抓取配额，
 	// 种子页里提取出的 JS/CSS 一条都轮不到。
 	add := func(raw, source string, depth int) {
+		if base.IsStaticAsset(raw) {
+			return
+		}
 		u, added := c.frontier.Push(raw, nil)
 		if !added {
 			return

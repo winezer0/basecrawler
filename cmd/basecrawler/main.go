@@ -11,6 +11,7 @@ package main
 
 import (
 	"context"
+	"encoding/csv"
 	"encoding/json"
 	"errors"
 	"flag"
@@ -35,7 +36,7 @@ func main() {
 			return
 		}
 		fmt.Fprintf(os.Stderr, "%v\n", err)
-		fmt.Fprintln(os.Stderr, "usage: assetcrawl -u <url> [-d depth] [-O json|txt] [-o out]")
+		fmt.Fprintln(os.Stderr, "usage: assetcrawl -u <url> [-d depth] [-O json|csv|txt] [-o out]")
 		os.Exit(2)
 	}
 	// 版本查询早于一切：不加载配置、不建抓取器、不发请求
@@ -65,11 +66,20 @@ func main() {
 		outWriter = f
 		defer file.Close()
 	}
+	var csvWriter *csv.Writer
+	if cfg.OutputType == "csv" {
+		csvWriter = csv.NewWriter(outWriter)
+		if err := csvWriter.Write(csvResultHeader()); err != nil {
+			fmt.Fprintf(os.Stderr, "cannot write CSV header: %v\n", err)
+			os.Exit(1)
+		}
+	}
 
 	var (
 		wmu             sync.Mutex
 		count           int
 		filteredInvalid int
+		outputErr       error
 		uniq            = make(map[string]struct{}, 1024)
 	)
 	// 作用域双层生效：导航入队由 frontier 把关，输出显示在这里按同一
@@ -94,6 +104,9 @@ func main() {
 	writeResult := func(r basecrawler.Result) {
 		wmu.Lock()
 		defer wmu.Unlock()
+		if outputErr != nil {
+			return
+		}
 		if !scopeFilter(r.URL) {
 			return
 		}
@@ -103,9 +116,9 @@ func main() {
 			filteredInvalid++
 			return
 		}
-		// 纯 URL 输出要去重；JSONL 保留每条结果的来源差异
-		jsonOut := cfg.OutputType == "json"
-		if _, dup := uniq[r.URL]; dup && !jsonOut {
+		// 纯 URL 输出按 URL 去重；JSONL/CSV 保留每条结果的来源与方法差异。
+		structuredOut := cfg.OutputType == "json" || cfg.OutputType == "csv"
+		if _, dup := uniq[r.URL]; dup && !structuredOut {
 			return
 		}
 		if fsu != nil && !fsu.Allow(r.URL) {
@@ -113,14 +126,24 @@ func main() {
 		}
 		uniq[r.URL] = struct{}{}
 		count++
-		if jsonOut {
+		switch cfg.OutputType {
+		case "json":
 			b, err := json.Marshal(r)
 			if err == nil {
 				fmt.Fprintln(outWriter, string(b))
 			}
-			return
+		case "csv":
+			record, err := csvResultRecord(r)
+			if err != nil {
+				outputErr = err
+				return
+			}
+			if err := csvWriter.Write(record); err != nil {
+				outputErr = err
+			}
+		default:
+			fmt.Fprintln(outWriter, r.URL)
 		}
-		fmt.Fprintln(outWriter, r.URL)
 	}
 	opts.OnResult = writeResult
 	if cfg.Verbose {
@@ -233,6 +256,20 @@ func main() {
 		} else {
 			fmt.Print(out)
 		}
+	}
+
+	if csvWriter != nil {
+		csvWriter.Flush()
+		if outputErr == nil {
+			outputErr = csvWriter.Error()
+		}
+	}
+	if outputErr != nil {
+		fmt.Fprintf(os.Stderr, "output error: %v\n", outputErr)
+		if file != nil {
+			_ = file.Close()
+		}
+		os.Exit(1)
 	}
 
 	// 所有写入（Crawl 结果 + testfill 确认结果）完成后再汇总，count

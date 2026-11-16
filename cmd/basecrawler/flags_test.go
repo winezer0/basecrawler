@@ -443,6 +443,7 @@ func TestParseArgsCrawlTimeout(t *testing.T) {
 func TestParseArgsOutputType(t *testing.T) {
 	cases := map[string]string{
 		"json": "json",
+		"csv":  "csv",
 		"txt":  "txt",
 		"":     "json", // 默认
 	}
@@ -469,8 +470,8 @@ func TestParseArgsOutputType(t *testing.T) {
 		t.Errorf("-jsonl 应覆盖 -O txt 为 json，得到 %q", cfg.OutputType)
 	}
 	// 非法类型报错
-	if _, err := parseArgs([]string{"-u", "https://x/", "-O", "csv"}, &bytes.Buffer{}); err == nil {
-		t.Error("-O csv 应报错")
+	if _, err := parseArgs([]string{"-u", "https://x/", "-O", "yaml"}, &bytes.Buffer{}); err == nil {
+		t.Error("-O yaml 应报错")
 	}
 }
 
@@ -479,6 +480,7 @@ func TestDefaultOutputPath(t *testing.T) {
 	now := time.Date(2026, 11, 10, 21, 50, 0, 0, time.UTC)
 	cases := []struct{ seed, ext, want string }{
 		{"https://example.com/a/b", ".jsonl", "example.com_a_b_20261110-215000.jsonl"},
+		{"https://example.com/a/b", ".csv", "example.com_a_b_20261110-215000.csv"},
 		{"https://example.com:8080/x", ".txt", "example.com_8080_x_20261110-215000.txt"},
 		{"https://a.com/en-US/?q=1#f", ".jsonl", "a.com_en-US_20261110-215000.jsonl"},
 	}

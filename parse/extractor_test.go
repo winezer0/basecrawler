@@ -296,6 +296,27 @@ func TestIsStaticAsset(t *testing.T) {
 	}
 }
 
+func TestPublicParseAPIsReturnStaticReferences(t *testing.T) {
+	htmlRequests, err := ParseHTML([]byte(`<html><body><img src="/logo.png"><a href="/api/items">items</a></body></html>`), DefaultOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	htmlRefs := raws(htmlRequests)
+	for _, want := range []string{"/logo.png", "/api/items"} {
+		if !contains(htmlRefs, want) {
+			t.Errorf("ParseHTML omitted reference %q: %v", want, htmlRefs)
+		}
+	}
+
+	cssRequests := ParseCSS([]byte(`.logo{background:url("/image.png")} @font-face{src:url("/font.woff2")} .api{background:url("/api/theme")}`))
+	cssRefs := raws(cssRequests)
+	for _, want := range []string{"/image.png", "/font.woff2", "/api/theme"} {
+		if !contains(cssRefs, want) {
+			t.Errorf("ParseCSS omitted reference %q: %v", want, cssRefs)
+		}
+	}
+}
+
 // TestFromComments 覆盖注释里的路径提取。
 // 这类路径在浏览器里不可见，但恰恰常指向模板与 include 文件，
 // 是老 ASP/JSP 站点上很容易整体漏掉的一层资产。
