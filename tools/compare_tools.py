@@ -20,6 +20,7 @@ import json
 import sys
 import urllib.parse
 import url_metrics
+from url_contract import validate_rows
 
 
 def norm(url, target):
@@ -65,7 +66,7 @@ def load_crawlergo(path):
 
 def load_basecrawler(path):
     with open(path, encoding="utf-8-sig") as f:
-        return [json.loads(line) for line in f if line.strip()]
+        return validate_rows([json.loads(line) for line in f if line.strip()])
 
 
 def load_jsowl(path):
@@ -82,11 +83,12 @@ def load_jsowl(path):
         if not isinstance(items, list) or any(not isinstance(item, dict) or
                 not isinstance(item.get('url'), str) for item in items):
             raise ValueError(f'jsowl {field} must be an array of records with string url fields')
+        validate_rows(items)
         for item in items:
             rows.append(dict(item, source=item.get("source") or field,
                              **{"from": item.get("source_url", ""),
                                 '_observed': bool(item.get('status_code')) or item.get('source') == 'cdp'}))
-    return rows
+    return validate_rows(rows)
 
 
 def discovery_edges(rows, target, source=None):
@@ -101,7 +103,7 @@ def discovery_edges(rows, target, source=None):
             headers = row.get("request_headers") or {}
             for key, value in headers.items():
                 if key.lower() == "referer":
-                    origin = value[0] if isinstance(value, list) and value else value
+                    origin = (value[0] if value else '') if isinstance(value, list) else value
                     break
         how = row.get("source") or ("runtime-request" if "request_headers" in row else "unknown")
         if source and source not in how:

@@ -361,7 +361,7 @@ python tools/url_benchmark.py --basecrawler ../comparison-basecrawler.exe --brow
 每轮独立 run 目录保存命令、二进制 SHA256、框架锁文件 SHA256、原始结果与 `summary.json`。
 服务端另外保存 `<tool>-server.jsonl`，用于核对实际方法/query 请求，不依赖工具自己的分类。
 报告中的 `extra` 仅代表预期集合外的候选，不能全部视作误报。
-所有命中率只针对已知样本集合，不代表全站覆盖率。schema_version=2 要求来源侧车完整有效，
+所有命中率只针对已知样本集合，不代表全站覆盖率。schema_version>=2 要求来源侧车完整有效，
 结果缺失或损坏会标记工具失败并返回非零状态。
 
 ### 固定基线与回归门禁
@@ -370,6 +370,8 @@ python tools/url_benchmark.py --basecrawler ../comparison-basecrawler.exe --brow
 方法/query/hash、来源边和服务端请求证据。已有静态模式漏项仍保留为漏项，
 门禁检测基线曾命中的具体身份是否消失，新增项不能抵消旧项丢失。
 来源比较只覆盖预期 URL，父来源中的本地端口归一化；预期集合外的候选不作为门禁依据。
+同一 URL/来源机制/父来源下，未知方法补全为已知方法记入 `enhancements`，不算来源丢失。
+已知方法变更、退回未知，以及父来源消失仍算退化。
 
 在上面的完整采集命令末尾加 `--gate tools/url-baseline.json` 即可启用门禁。
 `--frameworks` 必须开启以覆盖九组样本；产物包含 `gate.json`，失败返回非零状态。
@@ -385,8 +387,14 @@ python tools/url_gate.py tools/samples/url-check/run-xxx --record tools/url-base
 
 报告状态分别为 `passed`、`regressed`、`execution_failed`、`invalid_configuration`。
 缺失/损坏输出、缺失请求日志和工具非零退出按执行失败处理；预期定义、样本集合、
-fixture_revision 或框架锁变化按配置变化处理，不能静默通过。修改夹具语义时需同步提升
-fixture_revision，并复核基线。工具版本允许变化，记录基线二进制 SHA256 供溯源。
+fixture_revision、框架锁、夹具源码/产物或扫描配置指纹变化按配置变化处理，不能静默通过。
+构建的 `dist/build-contract.json` 记录源文件和所有 JS 产物的 SHA256；过期或被修改的 dist
+会在开始采集前拒绝。输入 method/source/状态码/请求头等字段也会校验类型。
+当前采集格式为 manifest schema 4、基线 schema 2；旧门禁档案需重采，不能直接升级版本号。
+基线必须包含四个工具分组、八个指标维度、来源边及所需链路阶段；缺项或计数不一致直接拒绝。
+更新基线先写同目录临时文件并刷新，再原子替换；写入失败保留原基线。
+修改夹具语义时需同步提升 fixture_revision，并复核基线。
+工具版本允许变化，记录基线二进制 SHA256 供溯源。
 这些是受控样本的回归门禁，不代表全站覆盖率或噪声准确率。
 
 ### 运行时路由完整链路
@@ -406,3 +414,17 @@ jsowl browser 作为对照保留各阶段结果，门禁比较其已通过阶段
 对完整命令使用 `--cases runtime --gate tools/url-baseline.json` 可针对性复测。
 再加 `--runtime-negative-control` 会关闭 browcrawler 运行时捕获，预期链路失败并返回非零，
 用于验证门禁确实能识别“未进行路由回灌”。
+
+### Vue/React 视图执行链路
+
+两组框架继续保留五个已知 URL，同时增加五项链路检查：发现子路由、子路由激活、
+加载懒加载 chunk、视图携有效随机令牌请求接口、文档 → chunk → 接口顺序正确。
+支持整页导航和 SPA 客户端跳转，不要求客户端路由额外产生文档 HTTP 请求。
+令牌和 Cookie 文档标识在每次框架文档响应时签发，接口需报告当前子路由；
+chunk 与接口必须属于同一文档，避免拼接不同页面的请求产生假通过。
+静态工具直接探测接口仍计为“已请求”，但凭据缺失会返回 403，不能通过视图执行检查。
+
+使用完整命令加 `--frameworks --cases vue,react --gate tools/url-baseline.json` 复测。
+再加 `--framework-negative-control` 会故意不下发有效令牌，预期 URL 仍可命中但链路失败，
+门禁返回非零。专用负向开关在 manifest.controls 中明确记录，不改变普通采集配置契约，
+其产物禁止冻结为正常基线。

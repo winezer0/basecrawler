@@ -1,6 +1,6 @@
 {
-  "schema_version": 1,
-  "fixture_revision": 1,
+  "schema_version": 2,
+  "fixture_revision": 2,
   "frameworks": {
     "lock_sha256": "46db458b93e9b2584db10707d5c121c175382a9774eb7ccc5197d8e1be723998",
     "packages": {
@@ -541,7 +541,12 @@
           }
         }
       },
-      "runtime_chain": {}
+      "runtime_chain": {},
+      "failed_tools": [],
+      "fingerprints": {
+        "fixture": "fe4f4ba8adda8e63e336f8babc83c91b7bf0b3c635dc5f781c1c6d210efe4755",
+        "scan": "2d654a44ddddb60e138cc9c32b849809e8798e137bb45d2cd78d28b7ad1efad1"
+      }
     },
     "runtime": {
       "expected": [
@@ -1243,6 +1248,11 @@
             "ordered_requests": true
           }
         }
+      },
+      "failed_tools": [],
+      "fingerprints": {
+        "fixture": "fe4f4ba8adda8e63e336f8babc83c91b7bf0b3c635dc5f781c1c6d210efe4755",
+        "scan": "2d654a44ddddb60e138cc9c32b849809e8798e137bb45d2cd78d28b7ad1efad1"
       }
     },
     "spa": {
@@ -1896,7 +1906,12 @@
           }
         }
       },
-      "runtime_chain": {}
+      "runtime_chain": {},
+      "failed_tools": [],
+      "fingerprints": {
+        "fixture": "fe4f4ba8adda8e63e336f8babc83c91b7bf0b3c635dc5f781c1c6d210efe4755",
+        "scan": "2d654a44ddddb60e138cc9c32b849809e8798e137bb45d2cd78d28b7ad1efad1"
+      }
     },
     "interactive": {
       "expected": [
@@ -2598,7 +2613,12 @@
           }
         }
       },
-      "runtime_chain": {}
+      "runtime_chain": {},
+      "failed_tools": [],
+      "fingerprints": {
+        "fixture": "fe4f4ba8adda8e63e336f8babc83c91b7bf0b3c635dc5f781c1c6d210efe4755",
+        "scan": "2d654a44ddddb60e138cc9c32b849809e8798e137bb45d2cd78d28b7ad1efad1"
+      }
     },
     "button": {
       "expected": [
@@ -3154,7 +3174,12 @@
           }
         }
       },
-      "runtime_chain": {}
+      "runtime_chain": {},
+      "failed_tools": [],
+      "fingerprints": {
+        "fixture": "fe4f4ba8adda8e63e336f8babc83c91b7bf0b3c635dc5f781c1c6d210efe4755",
+        "scan": "2d654a44ddddb60e138cc9c32b849809e8798e137bb45d2cd78d28b7ad1efad1"
+      }
     },
     "form": {
       "expected": [
@@ -3720,7 +3745,12 @@
           }
         }
       },
-      "runtime_chain": {}
+      "runtime_chain": {},
+      "failed_tools": [],
+      "fingerprints": {
+        "fixture": "fe4f4ba8adda8e63e336f8babc83c91b7bf0b3c635dc5f781c1c6d210efe4755",
+        "scan": "2d654a44ddddb60e138cc9c32b849809e8798e137bb45d2cd78d28b7ad1efad1"
+      }
     },
     "hash": {
       "expected": [
@@ -4169,7 +4199,12 @@
           }
         }
       },
-      "runtime_chain": {}
+      "runtime_chain": {},
+      "failed_tools": [],
+      "fingerprints": {
+        "fixture": "fe4f4ba8adda8e63e336f8babc83c91b7bf0b3c635dc5f781c1c6d210efe4755",
+        "scan": "2d654a44ddddb60e138cc9c32b849809e8798e137bb45d2cd78d28b7ad1efad1"
+      }
     },
     "vue": {
       "expected": [
@@ -4189,7 +4224,7 @@
           "method": "GET"
         },
         {
-          "url": "/framework/chunks/vue-child-GX2TAG7X.js",
+          "url": "/framework/chunks/vue-child-ETNBSDED.js",
           "kind": "resource",
           "method": "GET"
         },
@@ -4244,9 +4279,9 @@
             }
           },
           "sources": [
-            "[\"/api/vue/child?mode=lazy\",\"GET\",\"js-ast:treesitter\",\"/framework/chunks/vue-child-GX2TAG7X.js\"]",
-            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"?\",\"js-ast:treesitter\",\"/framework/vue.js\"]",
-            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"GET\",\"chunk:dynamic-import\",\"/framework/vue.js\"]",
+            "[\"/api/vue/child?mode=lazy\",\"GET\",\"js-ast:treesitter\",\"/framework/chunks/vue-child-ETNBSDED.js\"]",
+            "[\"/framework/chunks/vue-child-ETNBSDED.js\",\"?\",\"js-ast:treesitter\",\"/framework/vue.js\"]",
+            "[\"/framework/chunks/vue-child-ETNBSDED.js\",\"GET\",\"chunk:dynamic-import\",\"/framework/vue.js\"]",
             "[\"/framework/vue.js\",\"?\",\"js-ast:treesitter\",\"/framework/vue.js\"]",
             "[\"/framework/vue.js\",\"GET\",\"script\",\"/vue\"]",
             "[\"/framework/vue.js\",\"GET\",\"script\",\"/vue/child\"]",
@@ -4301,11 +4336,11 @@
             }
           },
           "sources": [
-            "[\"/api/vue/child?mode=lazy\",\"GET\",\"ast:treesitter\",\"/framework/chunks/vue-child-GX2TAG7X.js\"]",
+            "[\"/api/vue/child?mode=lazy\",\"GET\",\"ast:treesitter\",\"/framework/chunks/vue-child-ETNBSDED.js\"]",
             "[\"/api/vue/child?mode=lazy\",\"GET\",\"runtime-request\",\"/vue/child\"]",
-            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"?\",\"bundle-chunk:dynamic-import\",\"/framework/vue.js\"]",
-            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"GET\",\"runtime-request\",\"/framework/vue.js\"]",
-            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"GET\",\"runtime-request\",\"/vue\"]",
+            "[\"/framework/chunks/vue-child-ETNBSDED.js\",\"?\",\"bundle-chunk:dynamic-import\",\"/framework/vue.js\"]",
+            "[\"/framework/chunks/vue-child-ETNBSDED.js\",\"GET\",\"runtime-request\",\"/framework/vue.js\"]",
+            "[\"/framework/chunks/vue-child-ETNBSDED.js\",\"GET\",\"runtime-request\",\"/vue\"]",
             "[\"/framework/vue.js\",\"?\",\"script@src\",\"/vue\"]",
             "[\"/framework/vue.js\",\"?\",\"script@src\",\"/vue/child\"]",
             "[\"/framework/vue.js\",\"GET\",\"runtime-request\",\"/vue\"]",
@@ -4342,7 +4377,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/vue-child-GX2TAG7X.js"
+                  "/framework/chunks/vue-child-ETNBSDED.js"
                 ],
                 [
                   "GET",
@@ -4360,7 +4395,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/vue-child-GX2TAG7X.js",
+                  "/framework/chunks/vue-child-ETNBSDED.js",
                   []
                 ],
                 [
@@ -4395,7 +4430,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/vue-child-GX2TAG7X.js"
+                  "/framework/chunks/vue-child-ETNBSDED.js"
                 ],
                 [
                   "GET",
@@ -4413,7 +4448,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/vue-child-GX2TAG7X.js",
+                  "/framework/chunks/vue-child-ETNBSDED.js",
                   []
                 ],
                 [
@@ -4430,9 +4465,9 @@
             }
           },
           "sources": [
-            "[\"/api/vue/child?mode=lazy\",\"?\",\"resources\",\"/framework/chunks/vue-child-GX2TAG7X.js\"]",
-            "[\"/api/vue/child?mode=lazy\",\"GET\",\"regex\",\"/framework/chunks/vue-child-GX2TAG7X.js\"]",
-            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"?\",\"resources\",\"/framework/vue.js\"]",
+            "[\"/api/vue/child?mode=lazy\",\"?\",\"resources\",\"/framework/chunks/vue-child-ETNBSDED.js\"]",
+            "[\"/api/vue/child?mode=lazy\",\"GET\",\"regex\",\"/framework/chunks/vue-child-ETNBSDED.js\"]",
+            "[\"/framework/chunks/vue-child-ETNBSDED.js\",\"?\",\"resources\",\"/framework/vue.js\"]",
             "[\"/framework/vue.js\",\"?\",\"regex\",\"/framework/vue.js\"]",
             "[\"/framework/vue.js\",\"?\",\"resources\",\"/vue\"]",
             "[\"/vue\",\"?\",\"regex\",\"/framework/vue.js\"]",
@@ -4458,7 +4493,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/vue-child-GX2TAG7X.js"
+                  "/framework/chunks/vue-child-ETNBSDED.js"
                 ],
                 [
                   "GET",
@@ -4476,7 +4511,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/vue-child-GX2TAG7X.js",
+                  "/framework/chunks/vue-child-ETNBSDED.js",
                   []
                 ],
                 [
@@ -4511,7 +4546,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/vue-child-GX2TAG7X.js"
+                  "/framework/chunks/vue-child-ETNBSDED.js"
                 ],
                 [
                   "GET",
@@ -4529,7 +4564,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/vue-child-GX2TAG7X.js",
+                  "/framework/chunks/vue-child-ETNBSDED.js",
                   []
                 ],
                 [
@@ -4548,7 +4583,7 @@
           "sources": [
             "[\"/api/vue/child?mode=lazy\",\"?\",\"resources\",\"/vue\"]",
             "[\"/api/vue/child?mode=lazy\",\"GET\",\"cdp\",\"\"]",
-            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"?\",\"resources\",\"/vue\"]",
+            "[\"/framework/chunks/vue-child-ETNBSDED.js\",\"?\",\"resources\",\"/vue\"]",
             "[\"/framework/vue.js\",\"?\",\"regex\",\"/framework/vue.js\"]",
             "[\"/framework/vue.js\",\"?\",\"resources\",\"/vue\"]",
             "[\"/vue\",\"?\",\"cdp-runtime\",\"vue::history-hook\"]",
@@ -4743,7 +4778,33 @@
           }
         }
       },
-      "runtime_chain": {}
+      "runtime_chain": {
+        "browcrawler": {
+          "passed": true,
+          "stages": {
+            "route_discovery": true,
+            "route_navigation": true,
+            "lazy_chunk": true,
+            "view_executed_api": true,
+            "ordered_requests": true
+          }
+        },
+        "jsowl-browser": {
+          "passed": true,
+          "stages": {
+            "route_discovery": true,
+            "route_navigation": true,
+            "lazy_chunk": true,
+            "view_executed_api": true,
+            "ordered_requests": true
+          }
+        }
+      },
+      "failed_tools": [],
+      "fingerprints": {
+        "fixture": "4834f66038a6cf0f5e05f7621a83ebab711583741a428dd9e1f262e19e5a7cde",
+        "scan": "2d654a44ddddb60e138cc9c32b849809e8798e137bb45d2cd78d28b7ad1efad1"
+      }
     },
     "react": {
       "expected": [
@@ -4763,7 +4824,7 @@
           "method": "GET"
         },
         {
-          "url": "/framework/chunks/react-child-65O7KPWU.js",
+          "url": "/framework/chunks/react-child-A7L4EIAG.js",
           "kind": "resource",
           "method": "GET"
         },
@@ -4818,9 +4879,9 @@
             }
           },
           "sources": [
-            "[\"/api/react/child?mode=lazy\",\"GET\",\"js-ast:treesitter\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
-            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"?\",\"js-ast:treesitter\",\"/framework/react.js\"]",
-            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"GET\",\"chunk:dynamic-import\",\"/framework/react.js\"]",
+            "[\"/api/react/child?mode=lazy\",\"GET\",\"js-ast:treesitter\",\"/framework/chunks/react-child-A7L4EIAG.js\"]",
+            "[\"/framework/chunks/react-child-A7L4EIAG.js\",\"?\",\"js-ast:treesitter\",\"/framework/react.js\"]",
+            "[\"/framework/chunks/react-child-A7L4EIAG.js\",\"GET\",\"chunk:dynamic-import\",\"/framework/react.js\"]",
             "[\"/framework/react.js\",\"?\",\"js-ast:treesitter\",\"/framework/react.js\"]",
             "[\"/framework/react.js\",\"GET\",\"script\",\"/react\"]",
             "[\"/framework/react.js\",\"GET\",\"script\",\"/react/child\"]",
@@ -4875,11 +4936,11 @@
             }
           },
           "sources": [
-            "[\"/api/react/child?mode=lazy\",\"GET\",\"ast:treesitter\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
+            "[\"/api/react/child?mode=lazy\",\"GET\",\"ast:treesitter\",\"/framework/chunks/react-child-A7L4EIAG.js\"]",
             "[\"/api/react/child?mode=lazy\",\"GET\",\"runtime-request\",\"/react/child\"]",
-            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"?\",\"bundle-chunk:dynamic-import\",\"/framework/react.js\"]",
-            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"GET\",\"runtime-request\",\"/framework/react.js\"]",
-            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"GET\",\"runtime-request\",\"/react\"]",
+            "[\"/framework/chunks/react-child-A7L4EIAG.js\",\"?\",\"bundle-chunk:dynamic-import\",\"/framework/react.js\"]",
+            "[\"/framework/chunks/react-child-A7L4EIAG.js\",\"GET\",\"runtime-request\",\"/framework/react.js\"]",
+            "[\"/framework/chunks/react-child-A7L4EIAG.js\",\"GET\",\"runtime-request\",\"/react\"]",
             "[\"/framework/react.js\",\"?\",\"script@src\",\"/react\"]",
             "[\"/framework/react.js\",\"?\",\"script@src\",\"/react/child\"]",
             "[\"/framework/react.js\",\"GET\",\"runtime-request\",\"/react\"]",
@@ -4912,7 +4973,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/react-child-65O7KPWU.js"
+                  "/framework/chunks/react-child-A7L4EIAG.js"
                 ],
                 [
                   "GET",
@@ -4930,7 +4991,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/react-child-65O7KPWU.js",
+                  "/framework/chunks/react-child-A7L4EIAG.js",
                   []
                 ],
                 [
@@ -4965,7 +5026,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/react-child-65O7KPWU.js"
+                  "/framework/chunks/react-child-A7L4EIAG.js"
                 ],
                 [
                   "GET",
@@ -4983,7 +5044,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/react-child-65O7KPWU.js",
+                  "/framework/chunks/react-child-A7L4EIAG.js",
                   []
                 ],
                 [
@@ -5000,9 +5061,9 @@
             }
           },
           "sources": [
-            "[\"/api/react/child?mode=lazy\",\"?\",\"resources\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
-            "[\"/api/react/child?mode=lazy\",\"GET\",\"regex\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
-            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"?\",\"resources\",\"/framework/react.js\"]",
+            "[\"/api/react/child?mode=lazy\",\"?\",\"resources\",\"/framework/chunks/react-child-A7L4EIAG.js\"]",
+            "[\"/api/react/child?mode=lazy\",\"GET\",\"regex\",\"/framework/chunks/react-child-A7L4EIAG.js\"]",
+            "[\"/framework/chunks/react-child-A7L4EIAG.js\",\"?\",\"resources\",\"/framework/react.js\"]",
             "[\"/framework/react.js\",\"?\",\"regex\",\"/framework/react.js\"]",
             "[\"/framework/react.js\",\"?\",\"resources\",\"/react\"]",
             "[\"/react\",\"?\",\"regex\",\"/framework/react.js\"]",
@@ -5028,7 +5089,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/react-child-65O7KPWU.js"
+                  "/framework/chunks/react-child-A7L4EIAG.js"
                 ],
                 [
                   "GET",
@@ -5046,7 +5107,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/react-child-65O7KPWU.js",
+                  "/framework/chunks/react-child-A7L4EIAG.js",
                   []
                 ],
                 [
@@ -5081,7 +5142,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/react-child-65O7KPWU.js"
+                  "/framework/chunks/react-child-A7L4EIAG.js"
                 ],
                 [
                   "GET",
@@ -5099,7 +5160,7 @@
               "missing": [
                 [
                   "GET",
-                  "/framework/chunks/react-child-65O7KPWU.js",
+                  "/framework/chunks/react-child-A7L4EIAG.js",
                   []
                 ],
                 [
@@ -5116,9 +5177,9 @@
             }
           },
           "sources": [
-            "[\"/api/react/child?mode=lazy\",\"?\",\"resources\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
-            "[\"/api/react/child?mode=lazy\",\"GET\",\"regex\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
-            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"?\",\"resources\",\"/framework/react.js\"]",
+            "[\"/api/react/child?mode=lazy\",\"?\",\"resources\",\"/framework/chunks/react-child-A7L4EIAG.js\"]",
+            "[\"/api/react/child?mode=lazy\",\"GET\",\"regex\",\"/framework/chunks/react-child-A7L4EIAG.js\"]",
+            "[\"/framework/chunks/react-child-A7L4EIAG.js\",\"?\",\"resources\",\"/framework/react.js\"]",
             "[\"/framework/react.js\",\"?\",\"regex\",\"/framework/react.js\"]",
             "[\"/framework/react.js\",\"?\",\"resources\",\"/react\"]",
             "[\"/react\",\"?\",\"cdp-runtime\",\"vue::history-hook\"]",
@@ -5313,11 +5374,37 @@
           }
         }
       },
-      "runtime_chain": {}
+      "runtime_chain": {
+        "browcrawler": {
+          "passed": true,
+          "stages": {
+            "route_discovery": true,
+            "route_navigation": true,
+            "lazy_chunk": true,
+            "view_executed_api": true,
+            "ordered_requests": true
+          }
+        },
+        "jsowl-browser": {
+          "passed": false,
+          "stages": {
+            "route_discovery": true,
+            "route_navigation": false,
+            "lazy_chunk": false,
+            "view_executed_api": false,
+            "ordered_requests": false
+          }
+        }
+      },
+      "failed_tools": [],
+      "fingerprints": {
+        "fixture": "4834f66038a6cf0f5e05f7621a83ebab711583741a428dd9e1f262e19e5a7cde",
+        "scan": "2d654a44ddddb60e138cc9c32b849809e8798e137bb45d2cd78d28b7ad1efad1"
+      }
     }
   },
   "provenance": {
-    "run": "run-98zltomu",
+    "run": "run-8jouj0tc",
     "versions": {
       "basecrawler": {
         "version": "dev (commit 2026-11-16T00:25:28Z)\n",

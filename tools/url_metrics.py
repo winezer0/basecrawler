@@ -5,6 +5,7 @@ of an HTTP request. Matching operates on in-origin HTTP URLs only.
 """
 from collections import Counter
 import urllib.parse as urlparse
+from url_contract import validate_rows
 
 
 def identity(raw, target):
@@ -61,6 +62,7 @@ def observed(row):
 
 
 def normalized(rows, target):
+    validate_rows(rows)
     out = []
     for row in rows:
         item = identity(row.get('url'), target)
@@ -72,9 +74,14 @@ def normalized(rows, target):
 
 
 def expected_rows(expected, target):
+    if not isinstance(expected, list):
+        raise ValueError('expectations must be an array')
     rows = []
     for value in expected:
+        if not isinstance(value, (str, dict)):
+            raise ValueError('expectations must contain strings or URL records')
         row = {'url': value} if isinstance(value, str) else dict(value)
+        validate_rows([row])
         row['url'] = urlparse.urljoin(target, row['url'])
         item = identity(row['url'], target)
         if item is None:

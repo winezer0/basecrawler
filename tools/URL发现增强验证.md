@@ -113,3 +113,35 @@ hash 也不会作为 HTTP fragment 发送到服务器。
 操作命令见 [固定基线与回归门禁](README.md#固定基线与回归门禁)。
 修改前检查点：basecrawler `6a70ed6`、browcrawler `b79c557`。
 本阶段只实施建议的第 1、2 项，噪声抽样治理及断点/上限等来源可靠性扩展留待后续。
+
+## 门禁审查问题修复与框架链路补齐（已实施）
+
+本阶段完成审查提出的四项任务，修改前检查点为 `23d0f82`。
+
+1. 基线完整性与输入校验：强制四个工具分组、八个指标维度、正确命中/缺失计数、
+   来源覆盖及链路阶段；缺项返回 invalid_configuration，不再跳过。
+   method/source/状态码/请求头等字段以及 manifest 类型错误统一识别为执行失败。
+2. 来源语义：相同 URL、机制、父来源的未知方法补全记入 enhancements；
+   已知方法丢失或变更、父来源消失仍报告退化。
+3. 测试条件固定：manifest schema 4、基线 schema 2，记录夹具内容、
+   所有框架源码/构建脚本/锁文件与 JS 产物摘要，以及普通扫描的参数和配置摘要。
+   build-contract.json 检测源码与 dist 不一致；基线以同目录临时文件刷新后原子替换，
+   替换失败测试确认原基线保持完整。负向对照产物不能冻结为普通基线。
+4. Vue/React 链路：支持整页与 SPA 客户端跳转，关联同一文档的懒加载 chunk、
+   当前子路由和携随机令牌的视图接口请求，避免仅凭静态 URL 命中判断渲染成功。
+
+验证结果：
+
+- [新基线采集](samples/url-gate-hardened-baseline/run-8jouj0tc/summary.json)：
+  36 次采集正常结束，browcrawler 的 runtime/Vue/React 五项链路均通过。
+- [独立复跑](samples/url-gate-hardened-check/run-tk0bph8h/gate.json)：
+  36 次采集通过，门禁 passed，执行错误、配置错误、退化均为零；离线重读也通过。
+- [Vue/React 负向对照](samples/framework-chain-negative-v2/run-7murd_ku/gate.json)：
+  8 个进程均正常结束，browcrawler 两组 URL 均命中 5/5，视图执行链路均未通过；
+  门禁返回 regressed 与退出码 1，执行错误和配置错误均为空。
+- Python 针对性测试：门禁/契约/链路 26 项、对照脚本 12 项、细分指标 4 项，
+  共 42 项通过；git diff --check 通过。本阶段未修改 Go 爬虫代码。
+
+本轮 jsowl browser 的 Vue 链路通过，React 的 URL 命中 5/5，但未满足本夹具的
+完整视图执行链路；该结果只针对当前版本、配置和样本，不能推断其所有 React 扫描能力。
+基线允许保留竞品已知缺项，同时会检测其已通过阶段是否退化。

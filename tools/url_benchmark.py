@@ -6,6 +6,7 @@ Not a comprehensive framework benchmark. Ports are dynamically allocated.
 """
 import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.cookies import SimpleCookie
 import hashlib
 import json
 import secrets
@@ -17,6 +18,8 @@ import threading
 import compare_tools
 import url_metrics
 import url_runtime_fixture as runtime_fixture
+import url_framework_chain as framework_chain
+import url_contract
 PAGES = {
     '/runtime': runtime_fixture.INITIAL_PAGE,
     "/plain": '<html><body><a href="/detail">detail</a></body></html>',
@@ -74,6 +77,10 @@ class Handler(BaseHTTPRequestHandler):
                'source': 'fixture-observed', '_observed': True,
                'kind': 'api' if path.startswith(('/api/', '/submit')) else 'resource' if path.endswith('.js') else 'page'}
         body = PAGES.get(path)
+        cookie = SimpleCookie()
+        cookie.load(self.headers.get('Cookie', ''))
+        document_id = cookie['fixture_document'].value if 'fixture_document' in cookie else ''
+        set_document_cookie = False
         runtime_response = runtime_fixture.response(path, self.server.runtime_nonce)
         if runtime_response:
             body, content_type = runtime_response
@@ -82,7 +89,13 @@ class Handler(BaseHTTPRequestHandler):
                             'application/json' if path.startswith('/api/') else 'text/html')
         if path in ('/vue', '/vue/child', '/react', '/react/child'):
             framework = path.split('/')[1]
-            body = f'<html><body><div id="app"></div><script type="module" src="/framework/{framework}.js"></script></body></html>'
+            token, document_id = secrets.token_hex(16), secrets.token_hex(8)
+            with self.server.observed_lock:
+                self.server.framework_proofs[token] = (framework, document_id)
+            delivered = '' if self.server.framework_negative_control else token
+            proof_script = '<script>window.__frameworkProof=' + json.dumps(delivered) + ';</script>'
+            set_document_cookie = True
+            body = f'<html><body><div id="app"></div>{proof_script}<script type="module" src="/framework/{framework}.js"></script></body></html>'
         if path.startswith('/framework/') and self.server.framework_dir:
             root = self.server.framework_dir.resolve()
             asset = (root / path[len('/framework/'):]).resolve()
@@ -95,6 +108,15 @@ class Handler(BaseHTTPRequestHandler):
             row['proof_valid'] = self.headers.get('X-Runtime-Proof') == self.server.runtime_nonce
             if not row['proof_valid']:
                 status = 403
+        if path in ('/api/vue/child', '/api/react/child'):
+            framework = path.split('/')[2]
+            with self.server.observed_lock:
+                proof = self.server.framework_proofs.get(self.headers.get('X-Framework-Proof'))
+            row['proof_valid'] = bool(proof and proof == (framework, document_id))
+            row['view_route'] = self.headers.get('X-View-Route', '')
+            if not row['proof_valid']:
+                status = 403
+        row['document_id'] = document_id
         row.update(status=status, fetch_dest=self.headers.get('Sec-Fetch-Dest', ''),
                    referer=self.headers.get('Referer', ''))
         with self.server.observed_lock:
@@ -103,6 +125,9 @@ class Handler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
+        self.send_header('Cache-Control', 'no-store')
+        if set_document_cookie:
+            self.send_header('Set-Cookie', 'fixture_document=' + document_id + '; Path=/; SameSite=Lax')
         self.end_headers()
         self.wfile.write(body)
 
@@ -119,8 +144,11 @@ def run(args, server):
     server.observed_lock = threading.Lock()
     server.observed = []
     server.runtime_nonce = secrets.token_hex(16)
+    server.framework_proofs = {}
+    server.framework_negative_control = args.framework_negative_control
     cases = dict(EXPECTED)
     if args.frameworks:
+        build = url_contract.framework_build(server.framework_dir)
         cases.update(framework_cases(server.framework_dir))
     if args.cases:
         requested = args.cases.split(',')
@@ -138,8 +166,9 @@ def run(args, server):
         '  crawl_timeout: 20s\nlimits:\n  max_depth: 3\n  max_resources: 100\n'
         'scope:\n  fetch_external_scripts: false\n  probe_external_endpoints: false\n'
         'output:\n  json: true\n  html: false\n', encoding='utf-8')
-    manifest = {'schema_version': 3, 'fixture_revision': 1, 'target': base, 'expected': cases, 'detailed_expected': detailed_expected,
-                'commands': [], 'versions': {}, 'frameworks': {}}
+    manifest = {'schema_version': 4, 'fixture_revision': 2, 'target': base, 'expected': cases, 'detailed_expected': detailed_expected,
+                'commands': [], 'versions': {}, 'frameworks': {}, 'fingerprints': {}, 'contract_details': {},
+                'controls': {'runtime': args.runtime_negative_control, 'framework': args.framework_negative_control}}
     if args.frameworks:
         package = server.framework_dir.parent / 'package-lock.json'
         manifest['frameworks'] = {'lock_sha256': hashlib.sha256(package.read_bytes()).hexdigest(),
@@ -171,6 +200,14 @@ def run(args, server):
             if mode == 'browser':
                 command += ['--aff', '--max-interactions', '5']
             jobs.append(('jsowl-' + mode, command))
+        config_contract = {'brow': brow_config.read_text(encoding='utf-8').replace(json.dumps(chrome), '"{chrome}"'),
+                           'owl': owl_config.read_text(encoding='utf-8').replace(json.dumps(chrome), '"{chrome}"')}
+        fixture_hash = url_contract.fixtures(PAGES, Handler, [runtime_fixture, framework_chain],
+                                            build if case in ('vue', 'react') else None)
+        manifest['fingerprints'][case] = {'fixture': fixture_hash,
+            'scan': url_contract.scan_contract(jobs, config_contract)}
+        manifest['contract_details'][case] = {'configs': config_contract,
+            'framework_build': build if case in ('vue', 'react') else None}
         if case == 'runtime' and args.runtime_negative_control:
             jobs[1][1].append('--no-runtime-route')
         for name, command in jobs:
@@ -178,6 +215,7 @@ def run(args, server):
             with server.observed_lock:
                 server.observed = []
                 server.runtime_nonce = secrets.token_hex(16)
+                server.framework_proofs = {}
             try:
                 proc = subprocess.run(command, capture_output=True, timeout=100, cwd=out)
                 code, log = proc.returncode, proc.stdout + proc.stderr
@@ -195,8 +233,8 @@ def run(args, server):
     summary = summarize(out)
     (out / 'summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
     failed = any(case['failed_tools'] for case in summary.values())
-    if 'runtime' in summary:
-        failed = failed or not summary['runtime'].get('runtime_chain', {}).get('browcrawler', {}).get('passed', False)
+    for case in {'runtime', 'vue', 'react'} & set(summary):
+        failed = failed or not summary[case].get('runtime_chain', {}).get('browcrawler', {}).get('passed', False)
     if args.gate:
         import url_gate
         gate = url_gate.check(out, Path(args.gate), list(cases) if args.cases else None)
@@ -215,7 +253,7 @@ def prepare_output(root):
 
 def summarize(out):
     """Do not convert startup failures or absent output into discovery misses."""
-    manifest = json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
+    manifest = url_contract.validate_manifest(json.loads((out / 'manifest.json').read_text(encoding='utf-8')))
     result = {}
     for case, expected in manifest['expected'].items():
         expected_paths = {item['path'] for item in url_metrics.expected_rows(expected, manifest['target'])}
@@ -226,9 +264,7 @@ def summarize(out):
         populations = {}
         def read_rows(path):
             rows = compare_tools.load_basecrawler(path)
-            if any(not isinstance(row, dict) or not isinstance(row.get('url'), str) for row in rows):
-                raise ValueError('expected JSONL records with string url fields')
-            return rows
+            return url_contract.validate_rows(rows)
 
         for tool, files in [('basecrawler', [('basecrawler', 'basecrawler.jsonl')]),
                             ('browcrawler', [('browcrawler_discovered', 'discovered.jsonl'),
@@ -297,6 +333,15 @@ def summarize(out):
                 path = directory / (name + '-server.jsonl')
                 if name not in failed and path.exists() and population in populations:
                     result[case]['runtime_chain'][name] = runtime_fixture.verify(populations[population], read_rows(path))
+        if case in ('vue', 'react'):
+            result[case]['runtime_chain'] = {}
+            chunks = [p for p in expected if p.startswith('/framework/chunks/' + case + '-child-')]
+            if len(chunks) != 1:
+                raise ValueError('framework expectations must contain one child chunk')
+            for name, population in [('browcrawler', 'browcrawler_discovered'), ('jsowl-browser', 'jsowl_browser')]:
+                path = directory / (name + '-server.jsonl')
+                if name not in failed and path.exists() and population in populations:
+                    result[case]['runtime_chain'][name] = framework_chain.verify(case, chunks[0], populations[population], read_rows(path), manifest['target'])
         result[case]['failed_tools'] = sorted(failed)
     return result
 
@@ -311,6 +356,8 @@ def main():
     parser.add_argument('--gate', help='check this run against a frozen URL regression baseline')
     parser.add_argument('--runtime-negative-control', action='store_true',
                         help='disable browcrawler runtime capture to verify the chain fails (expected nonzero exit)')
+    parser.add_argument('--framework-negative-control', action='store_true',
+                        help='withhold framework view proofs; URL hits must not make the chain pass')
     args = parser.parse_args()
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
