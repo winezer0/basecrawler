@@ -41,11 +41,13 @@ type Crawler struct {
 	// 与 frontier.seen（入队登记）独立：这里管「实际并发派发」。
 	dispatched map[string]struct{}
 
-	mu            sync.Mutex
-	emitMu        sync.Mutex
-	fetched       int
-	routeExpanded int
-	results       []Result
+	mu               sync.Mutex
+	emitMu           sync.Mutex
+	fetched          int
+	routeExpanded    int
+	results          []Result
+	discoveries      map[string]struct{}
+	discoveryDropped bool
 }
 
 // task 是一个待抓取项。来源字段会一路带到结果里，
@@ -554,6 +556,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		if base.IsStaticAsset(r.Raw) {
 			continue
 		}
+		c.recordDiscovery(r, baseURL, depth, referer)
 		u, ok := c.frontier.Push(r.Raw, baseURL)
 		if !ok {
 			continue
@@ -692,9 +695,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 
 // dedupeTasks 按规范化 URL 对同层任务去重，保留首次出现的那条。
 //
-// 保留首次出现而不是「合并来源」是有意的：来源标记用来排查误报，
-// 第一个发现者的上下文最有解释力；后来者的来源信息在 frontier 的
-// 入队去重里本就已丢弃，这里保持一致。
+// 导航保留首次出现的任务；其他来源由 OnDiscovery 独立保存，不重复抓取。
 //
 // 只做去重，不登记。纯函数，不修改入参。
 func dedupeTasks(tasks []task) []task {

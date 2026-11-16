@@ -6,6 +6,10 @@
 
 ## Unreleased（2026-11-16）
 
+- 增加可选 `--discoveries` / `Options.OnDiscovery` 来源边输出，保留导航去重前的不同父来源与方法；主输出保持兼容。
+- URL 对照新增完整 URL、方法、query 参数名、hash 与实际请求证据指标；增加按钮/表单拆分样本及锁版本 Vue/React 嵌套懒加载夹具。
+- 对照产物包含服务端请求日志；schema v2 下缺失或损坏的来源输出按失败处理。
+
 - 静态路由恢复增加 history.pushState / replaceState 第三个参数的字面量 URL，
   保留 `kind=route` 与 history 来源；复用现有 chunk/路由开关，不执行脚本。
 - URL 对照脚本每次使用独立 run 目录；成功退出但结果缺失、损坏或存在多份 jsowl 报告

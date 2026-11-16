@@ -117,6 +117,7 @@ type Options struct {
 
 	// Request generation and callbacks.
 	AllowUnsafeSend bool                        // Allow generated non-idempotent test requests to be sent.
+	OnDiscovery     func(Result)                // Serialized source-edge callback before navigation dedup; no request status.
 	OnResult        func(Result)                // Called after a URL has been fetched and processed.
 	OnError         func(url string, err error) // Called when a crawl request fails.
 }

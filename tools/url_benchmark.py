@@ -14,6 +14,7 @@ import tempfile
 import threading
 
 import compare_tools
+import url_metrics
 PAGES = {
     "/plain": '<html><body><a href="/detail">detail</a></body></html>',
     "/detail": '<html><body>detail</body></html>',
@@ -23,10 +24,40 @@ PAGES = {
     "/view": '<html><body>view</body></html>',
     "/interactive": '''<html><body><button onclick="fetch(['','api','click'].join('/'))">load</button>
         <form action="/submit" method="post"><input name="q"><button type="submit">search</button></form></body></html>''',
+    "/button": '''<html><body><button onclick="fetch(['','api','click'].join('/')+'?source=button')">load</button></body></html>''',
+    "/form": '''<html><body><form action="/submit?source=form" method="post"><input name="q"><button type="submit">search</button></form></body></html>''',
+    "/hash": '''<html><body><script>location.hash='/tab';</script></body></html>''',
 }
 EXPECTED = {"plain": ["/plain", "/detail"],
             "spa": ["/spa", "/entry.js", "/lazy.js", "/api/lazy", "/view"],
-            "interactive": ["/interactive", "/api/click", "/submit"]}
+            "interactive": ["/interactive", "/api/click", "/submit"],
+            "button": ["/button", "/api/click?source=button"],
+            "form": ["/form", "/submit?source=form"],
+            "hash": ["/hash", "/hash#/tab"]}
+
+
+def expectations(cases):
+    result = {}
+    for case, values in cases.items():
+        result[case] = []
+        for path in values:
+            kind = ('route' if '#' in path or path == '/view' or path.endswith('/child') and not path.startswith('/api/') else
+                    'resource' if path.endswith('.js') else 'api' if path.startswith(('/api/', '/submit')) else 'page')
+            result[case].append({'url': path, 'kind': kind,
+                'method': '?' if kind == 'route' else 'POST' if path.startswith('/submit') else 'GET'})
+    return result
+
+
+def framework_cases(dist):
+    cases = {}
+    for framework in ['vue', 'react']:
+        children = list((dist / 'chunks').glob(framework + '-child-*.js'))
+        if not (dist / (framework + '.js')).is_file() or len(children) != 1:
+            raise ValueError(f'build the pinned {framework} fixture first (npm ci && npm run build)')
+        cases[framework] = ['/' + framework, '/' + framework + '/child',
+            '/framework/' + framework + '.js', '/framework/chunks/' + children[0].name,
+            '/api/' + framework + '/child?mode=lazy']
+    return cases
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -35,7 +66,20 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split('?', 1)[0]
+        row = {'url': self.server.base_url + self.path, 'method': self.command,
+               'source': 'fixture-observed', '_observed': True,
+               'kind': 'api' if path.startswith(('/api/', '/submit')) else 'resource' if path.endswith('.js') else 'page'}
+        with self.server.observed_lock:
+            self.server.observed.append(row)
         body = PAGES.get(path)
+        if path in ('/vue', '/vue/child', '/react', '/react/child'):
+            framework = path.split('/')[1]
+            body = f'<html><body><div id="app"></div><script type="module" src="/framework/{framework}.js"></script></body></html>'
+        if path.startswith('/framework/') and self.server.framework_dir:
+            root = self.server.framework_dir.resolve()
+            asset = (root / path[len('/framework/'):]).resolve()
+            if asset.is_relative_to(root) and asset.is_file():
+                body = asset.read_text(encoding='utf-8')
         if path.startswith('/api/') or path == '/submit':
             body = '{}'
         status = 200 if body is not None else 404
@@ -55,6 +99,19 @@ class Handler(BaseHTTPRequestHandler):
 def run(args, server):
     out = prepare_output(args.output)
     base = f'http://127.0.0.1:{server.server_port}'
+    server.base_url = base
+    server.framework_dir = Path(args.framework_dir).resolve() if args.frameworks else None
+    server.observed_lock = threading.Lock()
+    server.observed = []
+    cases = dict(EXPECTED)
+    if args.frameworks:
+        cases.update(framework_cases(server.framework_dir))
+    if args.cases:
+        requested = args.cases.split(',')
+        if any(case not in cases for case in requested):
+            raise ValueError('unknown case: ' + args.cases)
+        cases = {case: cases[case] for case in requested}
+    detailed_expected = expectations(cases)
     chrome = str(Path(args.chrome).resolve()).replace('\\', '/')
     brow_config = out / 'brow.yaml'
     brow_config.write_text('browser_backend: chrome\nchrome_bin: ' + json.dumps(chrome) +
@@ -65,21 +122,28 @@ def run(args, server):
         '  crawl_timeout: 20s\nlimits:\n  max_depth: 3\n  max_resources: 100\n'
         'scope:\n  fetch_external_scripts: false\n  probe_external_endpoints: false\n'
         'output:\n  json: true\n  html: false\n', encoding='utf-8')
-    manifest = {'target': base, 'expected': EXPECTED, 'commands': [], 'versions': {}}
+    manifest = {'schema_version': 2, 'target': base, 'expected': cases, 'detailed_expected': detailed_expected,
+                'commands': [], 'versions': {}, 'frameworks': {}}
+    if args.frameworks:
+        package = server.framework_dir.parent / 'package-lock.json'
+        manifest['frameworks'] = {'lock_sha256': hashlib.sha256(package.read_bytes()).hexdigest(),
+            'packages': json.loads(package.read_text(encoding='utf-8'))['packages']['']['dependencies']}
     for name, binary in [('basecrawler', args.basecrawler), ('browcrawler', args.browcrawler), ('jsowl', args.jsowl)]:
         binary = str(Path(binary).resolve())
         proc = subprocess.run([binary, '--version'], capture_output=True, text=True, encoding='utf-8', errors='replace')
         manifest['versions'][name] = {'version': proc.stdout + proc.stderr,
             'sha256': hashlib.sha256(Path(binary).read_bytes()).hexdigest()}
-    for case, expected in EXPECTED.items():
+    for case, expected in cases.items():
         case_dir = out / case
         case_dir.mkdir(exist_ok=True)
         (case_dir / 'expected.json').write_text(json.dumps(expected), encoding='utf-8')
+        (case_dir / 'expected-detailed.json').write_text(json.dumps(detailed_expected[case]), encoding='utf-8')
         target = base + '/' + case
         jobs = [
             ('basecrawler', [args.basecrawler, '-u', target, '-d', '3', '-c', '1', '-s', 'all',
                 '--ct', '45s', '--scope', 'fqdn', '--no-robots', '--no-sitemap', '--no-fuzz',
-                '--no-probe-openapi', '--no-testfill', '-o', str(case_dir / 'basecrawler.jsonl')]),
+                '--no-probe-openapi', '--no-testfill', '--discoveries', str(case_dir / 'base-discovered.jsonl'),
+                '-o', str(case_dir / 'basecrawler.jsonl')]),
             ('browcrawler', [args.browcrawler, '--config', str(brow_config), '-u', target, '-d', '3',
                 '--max-pages', '20', '--settle-ms', '600', '--interactions', '5', '--upstream', 'none',
                 '--out', str(case_dir / 'traffic.jsonl'), '--discovered', str(case_dir / 'discovered.jsonl'),
@@ -93,12 +157,18 @@ def run(args, server):
             jobs.append(('jsowl-' + mode, command))
         for name, command in jobs:
             command[0] = str(Path(command[0]).resolve())
+            with server.observed_lock:
+                server.observed = []
             try:
-                proc = subprocess.run(command, capture_output=True, timeout=100)
+                proc = subprocess.run(command, capture_output=True, timeout=100, cwd=out)
                 code, log = proc.returncode, proc.stdout + proc.stderr
             except subprocess.TimeoutExpired as error:
                 code, log = -1, (error.stdout or b'') + (error.stderr or b'') + b'\nBENCHMARK TIMEOUT'
             (case_dir / (name + '.log')).write_bytes(log)
+            with server.observed_lock:
+                journal = list(server.observed)
+            (case_dir / (name + '-server.jsonl')).write_text(
+                ''.join(json.dumps(row) + '\n' for row in journal), encoding='utf-8')
             manifest['commands'].append({'case': case, 'name': name, 'argv': command, 'exit': code})
             print(f'{case}/{name}: exit={code}', flush=True)
             (out / 'manifest.json').write_text(json.dumps(manifest, indent=2), encoding='utf-8')
@@ -120,6 +190,7 @@ def summarize(out):
     manifest = json.loads((out / 'manifest.json').read_text(encoding='utf-8'))
     result = {}
     for case, expected in manifest['expected'].items():
+        expected_paths = {item['path'] for item in url_metrics.expected_rows(expected, manifest['target'])}
         directory = out / case
         failed = {j['name'] for j in manifest['commands'] if j['case'] == case and j['exit'] != 0}
         scheduled = {j['name'] for j in manifest['commands'] if j['case'] == case}
@@ -144,6 +215,16 @@ def summarize(out):
                 errors[tool] = str(error)
         if all(n in populations for n in ['browcrawler_discovered', 'browcrawler_requests']):
             populations['browcrawler_combined'] = populations['browcrawler_discovered'] + populations['browcrawler_requests']
+        if 'basecrawler' in populations and (manifest.get('schema_version', 1) >= 2 or
+                                             (directory / 'base-discovered.jsonl').exists()):
+            try:
+                populations['basecrawler_evidence'] = read_rows(directory / 'base-discovered.jsonl')
+                populations['basecrawler_combined'] = populations['basecrawler'] + populations['basecrawler_evidence']
+            except (OSError, ValueError, TypeError) as error:
+                failed.add('basecrawler')
+                errors['basecrawler'] = str(error)
+                for name in ('basecrawler', 'basecrawler_evidence', 'basecrawler_combined'):
+                    populations.pop(name, None)
         for mode in ['direct', 'browser']:
             tool = 'jsowl-' + mode
             if tool not in scheduled or tool in failed:
@@ -160,9 +241,19 @@ def summarize(out):
         for name, rows in populations.items():
             found = {compare_tools.strip_query(edge[0]) for edge in
                      compare_tools.discovery_edges(rows, manifest['target'])}
-            hits = found & set(expected)
-            result[case]['populations'][name] = {'hits': len(hits), 'expected': len(expected),
-                'missing': sorted(set(expected) - found), 'paths': sorted(found)}
+            hits = found & expected_paths
+            result[case]['populations'][name] = {'hits': len(hits), 'expected': len(expected_paths),
+                'missing': sorted(expected_paths - found), 'paths': sorted(found)}
+            # Legacy path count is retained for old runs; strict comparisons use
+            # independently specified methods, query values, hash and categories.
+            result[case]['populations'][name]['metrics'] = url_metrics.evaluate(rows,
+                manifest.get('detailed_expected', {}).get(case, expected), manifest['target'])
+        result[case]['server_observed'] = {}
+        for job in (j for j in manifest['commands'] if j['case'] == case):
+            path = directory / (job['name'] + '-server.jsonl')
+            if path.exists() and job['name'] not in failed:
+                result[case]['server_observed'][job['name']] = url_metrics.evaluate(read_rows(path),
+                    manifest.get('detailed_expected', {}).get(case, expected), manifest['target'])
     return result
 
 
@@ -170,6 +261,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ['basecrawler', 'browcrawler', 'jsowl', 'chrome', 'output']:
         parser.add_argument('--' + name, required=True)
+    parser.add_argument('--frameworks', action='store_true', help='include pinned Vue/React lazy-route fixtures')
+    parser.add_argument('--framework-dir', default=str(Path(__file__).resolve().parent.parent / 'testdata/url-frameworks/dist'))
+    parser.add_argument('--cases', help='comma-separated case names; default all enabled cases')
     args = parser.parse_args()
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)

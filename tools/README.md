@@ -326,3 +326,40 @@ python tools/drift.py --manifest tools/drift.example.json --run
 重采后的 `*.canonical.txt` 需人工核对再决定是否发布为正式基线。本轮**不建
 定时任务**，对拍由人工或外部调度触发。`gate.json` 是覆盖率/用例数门禁，与
 这里的 URL 召回基线是两套东西，别混。
+
+## URL 来源与 jsowl 对照验证
+
+basecrawler 使用 `--discoveries edges.jsonl` 输出独立来源证据，主输出格式不变。
+同一 URL 的不同来源、父页面/脚本、方法分别保留；相同来源边只输出一次。
+SDK 对应 `Options.OnDiscovery`，回调串行执行，不表示请求已经发出。
+边数量受独立的 `MaxSeen` 上限约束，超过时通过 `OnError` 与 CLI stderr 明确提示证据不完整。
+证据遵守当前作用域、包含/排除规则和静态资源过滤；只覆盖进入任务转换链的候选，
+种子、重定向等请求证据仍需合并主输出。导航去重与来源去重相互独立。
+
+```powershell
+basecrawler -u http://127.0.0.1:8080 --discoveries edges.jsonl -o requests.jsonl
+python tools/compare_tools.py --target http://127.0.0.1:8080 --show-sources basecrawler_edges=edges.jsonl
+python tools/compare_tools.py --target http://127.0.0.1:8080 --expected expected.json --detailed basecrawler_edges=edges.jsonl
+```
+
+`expected.json` 接受 URL 字符串或 `{ "url": "/api?q=1", "method": "GET", "kind": "api" }` 对象数组。
+字符串缺少方法时保持未知，不默认 GET。`--detailed` 同时显示路径、完整 URL（query 值与 hash）、
+方法 + URL、方法 + 路径 + query 参数名，以及按预期 page/resource/api/route 分组的命中数。
+query 顺序归一化，重复参数和值保留；query 参数名维度刻意忽略参数值和 hash。
+类别推断不确定的保留 unknown/api_candidate，不能用来断言接口已请求。
+`discovered` 包含全部发现，`observed` 只接收状态码、请求头或 CDP 请求记录等证据。
+观察到请求不等于成功响应，也不等于页面业务执行成功。
+
+受控样本包括普通页、SPA、按钮、表单、混合交互与 hash。
+真实框架样本先按 [构建说明](../testdata/url-frameworks/README.md) 安装锁定依赖并构建，再运行：
+
+```powershell
+python tools/url_benchmark.py --basecrawler ../comparison-basecrawler.exe --browcrawler ../comparison-browcrawler.exe --jsowl C:/ISEC/Deving/jsowl-comparison/jsowl.exe --chrome "C:/Program Files/Google/Chrome/Application/chrome.exe" --output tools/samples/url-check --frameworks
+```
+
+`--cases button,form,interactive` 可只复测交互；`--frameworks --cases vue,react` 可只复测框架。
+每轮独立 run 目录保存命令、二进制 SHA256、框架锁文件 SHA256、原始结果与 `summary.json`。
+服务端另外保存 `<tool>-server.jsonl`，用于核对实际方法/query 请求，不依赖工具自己的分类。
+报告中的 `extra` 仅代表预期集合外的候选，不能全部视作误报。
+所有命中率只针对已知样本集合，不代表全站覆盖率。schema_version=2 要求来源侧车完整有效，
+结果缺失或损坏会标记工具失败并返回非零状态。

@@ -12,6 +12,55 @@ import url_benchmark
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_detailed_cli_accepts_typed_expectations(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'rows.jsonl').write_text('{"url":"http://t/api?q=1","method":"POST","event":"discovery"}\n', encoding='utf-8')
+            (root / 'expected.json').write_text('[{"url":"/api?q=1","method":"POST","kind":"api"}]', encoding='utf-8')
+            output = io.StringIO()
+            with patch.object(sys, 'argv', ['compare', '--target', 'http://t', '--expected',
+                    str(root / 'expected.json'), '--detailed', f"basecrawler={root / 'rows.jsonl'}"]), contextlib.redirect_stdout(output):
+                c.main()
+            text = output.getvalue()
+            self.assertIn('"endpoint"', text)
+            self.assertIn('"observed"', text)
+            self.assertIn('"api"', text)
+
+    def test_framework_manifest_uses_built_lazy_chunk_names(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'chunks').mkdir()
+            with self.assertRaises(ValueError):
+                url_benchmark.framework_cases(root)
+            for framework in ('vue', 'react'):
+                (root / (framework + '.js')).touch()
+                (root / 'chunks' / (framework + '-child-ABC.js')).touch()
+            cases = url_benchmark.framework_cases(root)
+            self.assertIn('/framework/chunks/vue-child-ABC.js', cases['vue'])
+            self.assertIn('/api/react/child?mode=lazy', cases['react'])
+            self.assertEqual(len(cases['react']), 5)
+
+    def test_missing_or_broken_required_source_evidence_invalidates_base(self):
+        for content in (None, '{'):
+            with self.subTest(content=content), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / 'plain').mkdir()
+                (root / 'plain/basecrawler.jsonl').write_text('{"url":"http://t/plain"}\n', encoding='utf-8')
+                if content is not None:
+                    (root / 'plain/base-discovered.jsonl').write_text(content, encoding='utf-8')
+                (root / 'manifest.json').write_text(json.dumps({'schema_version': 2, 'target': 'http://t',
+                    'expected': {'plain': ['/plain']}, 'commands': [
+                        {'case': 'plain', 'name': 'basecrawler', 'exit': 0}]}), encoding='utf-8')
+                summary = url_benchmark.summarize(root)['plain']
+                self.assertEqual(summary['failed_tools'], ['basecrawler'])
+                self.assertEqual(summary['populations'], {})
+
+    def test_fixture_expectations_preserve_interaction_methods_and_hash(self):
+        expected = url_benchmark.expectations(url_benchmark.EXPECTED)
+        self.assertIn({'url': '/submit?source=form', 'method': 'POST', 'kind': 'api'}, expected['form'])
+        self.assertIn({'url': '/hash#/tab', 'method': '?', 'kind': 'route'}, expected['hash'])
+        self.assertNotEqual(expected['button'], expected['interactive'])
+
     def test_repeated_runs_have_isolated_directories(self):
         with tempfile.TemporaryDirectory() as directory:
             first = url_benchmark.prepare_output(directory)

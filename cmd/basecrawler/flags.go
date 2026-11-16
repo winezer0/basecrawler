@@ -34,7 +34,8 @@ type cliConfig struct {
 	// Opts 与命令行参数一一对应。
 	Opts *basecrawler.Options
 	// OutputPath 输出文件路径；空表示 stdout。
-	OutputPath string
+	OutputPath    string
+	DiscoveryPath string
 	// OutputType 输出格式：json（JSONL）| csv（CSV）| txt（纯 URL），默认 json。
 	OutputType string
 	// Silent 是否只输出 URL、不打汇总。
@@ -113,6 +114,7 @@ type cliSpec struct {
 
 	Proxy       string `kong:"name=proxy,default=,help='proxy URL, e.g. http://127.0.0.1:8080'"`
 	Output      string `kong:"name=o,short=o,default=,help=output file (parent dirs auto-created); default: <sanitized-seed-url>_<timestamp>.<ext>"`
+	Discoveries string `kong:"name=discoveries,help='optional JSONL source edges before navigation deduplication (no request status)'"`
 	OutType     string `kong:"name=O,short=O,default=json,help=output format: json (JSONL) | csv | txt (plain URLs)"`
 	AsJSONL     bool   `kong:"name=jsonl,help=legacy alias for -O json"`
 	Insecure    bool   `kong:"name=k,short=k,help=skip TLS verification"`
@@ -341,6 +343,7 @@ func parseArgs(args []string, errOut io.Writer) (*cliConfig, error) {
 		URLs:            spec.URLs,
 		Opts:            opts,
 		OutputPath:      outputPath,
+		DiscoveryPath:   spec.Discoveries,
 		OutputType:      outTypeName,
 		Silent:          spec.Silent,
 		Verbose:         spec.Verbose,

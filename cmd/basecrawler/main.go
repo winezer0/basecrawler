@@ -45,6 +45,16 @@ func main() {
 	}
 
 	opts := cfg.Opts
+	var discoveryFile *discoveryOutput
+	if cfg.DiscoveryPath != "" {
+		discoveryFile, err = openDiscoveries(cfg.DiscoveryPath, cfg.OutputPath)
+		if err != nil {
+			fmt.Fprintf(os.Stderr, "discovery output: %v\n", err)
+			os.Exit(1)
+		}
+		defer discoveryFile.file.Close()
+		opts.OnDiscovery = discoveryFile.write
+	}
 	// 混淆探测链、string-array 沙箱、路径探测、spec 探测、路由展开都在
 	// parseArgs 里按默认开启 / --no-* 关闭映射完毕，这里不再二次赋值。
 
@@ -146,9 +156,11 @@ func main() {
 		}
 	}
 	opts.OnResult = writeResult
-	if cfg.Verbose {
+	if cfg.Verbose || cfg.DiscoveryPath != "" {
 		opts.OnError = func(u string, err error) {
-			fmt.Fprintf(os.Stderr, "[err] %s: %v\n", u, err)
+			if cfg.Verbose || u == "discovery" {
+				fmt.Fprintf(os.Stderr, "[err] %s: %v\n", u, err)
+			}
 		}
 	}
 
@@ -262,6 +274,11 @@ func main() {
 		csvWriter.Flush()
 		if outputErr == nil {
 			outputErr = csvWriter.Error()
+		}
+	}
+	if discoveryFile != nil {
+		if err := discoveryFile.close(); err != nil {
+			outputErr = err
 		}
 	}
 	if outputErr != nil {

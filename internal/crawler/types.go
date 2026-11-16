@@ -211,6 +211,9 @@ type Options struct {
 	// OnResult 每抓取完一个 URL 回调一次。库内部已串行化，
 	// 调用方无需自行加锁即可直接写文件或 channel。
 	OnResult func(Result)
+	// OnDiscovery receives source edges before navigation deduplication. No status
+	// is attached: discovering a URL does not prove a request was sent.
+	OnDiscovery func(Result)
 	// OnError 错误回调。与 OnResult 一样由库串行化调用。
 	OnError func(url string, err error)
 }

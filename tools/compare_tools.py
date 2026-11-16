@@ -19,6 +19,7 @@ import argparse
 import json
 import sys
 import urllib.parse
+import url_metrics
 
 
 def norm(url, target):
@@ -83,7 +84,8 @@ def load_jsowl(path):
             raise ValueError(f'jsowl {field} must be an array of records with string url fields')
         for item in items:
             rows.append(dict(item, source=item.get("source") or field,
-                             **{"from": item.get("source_url", "")}))
+                             **{"from": item.get("source_url", ""),
+                                '_observed': bool(item.get('status_code')) or item.get('source') == 'cdp'}))
     return rows
 
 
@@ -138,12 +140,14 @@ def main():
     ap.add_argument("--target", required=True)
     ap.add_argument("--show-sources", action="store_true", help="列出 URL、方法、来源类型及直接父来源（不推测完整调用链）")
     ap.add_argument("--source", help="按 source 子串筛选发现记录")
+    ap.add_argument("--detailed", action="store_true", help="保留方法、query 与 hash，并区分实际请求；需 --expected")
     ap.add_argument("--expected", help="已知预期 URL 的 JSON 数组；仅此集合用于召回率计算")
     ap.add_argument("pairs", nargs="+", help="name=path")
     args = ap.parse_args()
 
     sets = {}
     meta = {}
+    raw_rows = {}
     for pair in args.pairs:
         name, _, path = pair.partition("=")
         kind = None
@@ -154,6 +158,7 @@ def main():
         if kind is None:
             kind = detect(path) or "basecrawler"
         rows = LOADERS[kind](path)
+        raw_rows[name] = [r for r in rows if not args.source or args.source in (r.get('source') or '')]
         paths = {}
         edges = discovery_edges(rows, args.target, args.source)
         for p, method, _, _ in edges:
@@ -180,10 +185,11 @@ def main():
     if args.expected:
         with open(args.expected, encoding="utf-8-sig") as f:
             expected = json.load(f)
-        if not isinstance(expected, list) or not expected or not all(isinstance(u, str) for u in expected):
-            ap.error("--expected 必须是非空 URL 字符串数组")
+        if not isinstance(expected, list) or not expected or not all(isinstance(u, str) or
+                (isinstance(u, dict) and isinstance(u.get('url'), str)) for u in expected):
+            ap.error("--expected 必须是非空 URL 字符串或 {url,method,kind} 对象数组")
         expected_paths = {strip_query(p) for u in expected
-                          if (p := norm(urllib.parse.urljoin(args.target, u), args.target))}
+                          if (p := norm(urllib.parse.urljoin(args.target, u if isinstance(u, str) else u['url']), args.target))}
         if not expected_paths:
             ap.error("--expected 没有目标作用域内的有效 URL")
         print("\n已知预期路径召回（不代表全站召回；不区分 query、方法或是否实际请求）:")
@@ -191,6 +197,12 @@ def main():
             hits = sets[name] & expected_paths
             print(f"  {name}: {len(hits)}/{len(expected_paths)} ({len(hits) / len(expected_paths):.1%})")
             print("    缺失: " + ", ".join(sorted(expected_paths - sets[name])))
+        if args.detailed:
+            for name in names:
+                print(f"\n{name} 精细指标（observed 仅表示已记录请求/响应，不代表接口成功）:")
+                print(json.dumps(url_metrics.evaluate(raw_rows[name], expected, args.target), ensure_ascii=False, indent=2))
+    elif args.detailed:
+        ap.error('--detailed requires --expected')
 
     print("\n各工具独有（只有它拿到）：")
     for n in names:

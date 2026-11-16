@@ -117,6 +117,10 @@ func (c *Crawler) Close() error {
 }
 
 func toEngineOptions(options *Options) *engine.Options {
+	var onDiscovery func(engine.Result)
+	if callback := options.OnDiscovery; callback != nil {
+		onDiscovery = func(result engine.Result) { callback(resultFromEngine(result)) }
+	}
 	var onResult func(engine.Result)
 	if callback := options.OnResult; callback != nil {
 		onResult = func(result engine.Result) {
@@ -170,6 +174,7 @@ func toEngineOptions(options *Options) *engine.Options {
 		ExcludeRegex:         append([]*regexp.Regexp(nil), options.ExcludeRegex...),
 		IncludeRegex:         append([]*regexp.Regexp(nil), options.IncludeRegex...),
 		OnResult:             onResult,
+		OnDiscovery:          onDiscovery,
 		OnError:              options.OnError,
 	}
 }

@@ -117,6 +117,18 @@ func (f *Frontier) AddSeed(u *url.URL) {
 // base 为解析相对路径的基准，可为 nil（此时 raw 必须是绝对地址）。
 // 返回 true 表示这是一个此前没见过且允许采集的新 URL。
 func (f *Frontier) Push(raw string, base *url.URL) (*url.URL, bool) {
+	u, ok := f.Resolve(raw, base)
+	if !ok {
+		return nil, false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.enqueueLocked(u)
+}
+
+// Resolve normalizes and checks a candidate without touching navigation state.
+// Discovery evidence must survive even when its destination was already queued.
+func (f *Frontier) Resolve(raw string, base *url.URL) (*url.URL, bool) {
 	u, ok := Normalize(raw, base)
 	if !ok {
 		return nil, false
@@ -128,7 +140,7 @@ func (f *Frontier) Push(raw string, base *url.URL) (*url.URL, bool) {
 	if !f.inScopeLocked(u) || !f.passFiltersLocked(u.String()) {
 		return nil, false
 	}
-	return f.enqueueLocked(u)
+	return u, true
 }
 
 // PushSeed 登记种子本身：去重与已见集合照常生效，但不做范围判定。
