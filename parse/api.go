@@ -83,5 +83,5 @@ func ParseBundle(src []byte, opts Options) BundleResult {
 	if !opts.ChunkRecover {
 		return BundleResult{}
 	}
-	return parseBundle(src)
+	return parseBundle([]byte(prepareJS(string(src), opts)))
 }

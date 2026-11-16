@@ -47,6 +47,19 @@ var jsNoiseRe = regexp.MustCompile(`(?i)^(/|//|/\*|\*/)$|[%$]\{|\$\{|%s|%d|\{\{`
 // 探针 4 条已知噪音全部反弹（goja 档还丢了一条真实 URL），故保持不叠加。
 // 只有 AST 明确解析失败（ESM 等）时才回退正则。
 func FromJS(content string, o Options) []Request {
+	content = prepareJS(content, o)
+	if o.JSMode == JSModeAST && o.JSExtract != nil {
+		if reqs, ok := o.JSExtract(content); ok {
+			return reqs
+		}
+	}
+	return fromJSRegex(content)
+}
+
+// prepareJS applies transformations shared by JavaScript extraction entry
+// points. Keep preprocessing before deobfuscation so callers can normalize or
+// inject source before the bounded static recovery pass.
+func prepareJS(content string, o Options) string {
 	if o.JSPreprocess != nil {
 		content = o.JSPreprocess(content)
 	}
@@ -55,12 +68,7 @@ func FromJS(content string, o Options) []Request {
 			content = t
 		}
 	}
-	if o.JSMode == JSModeAST && o.JSExtract != nil {
-		if reqs, ok := o.JSExtract(content); ok {
-			return reqs
-		}
-	}
-	return fromJSRegex(content)
+	return content
 }
 
 // FromCSS 从样式表内容中提取 url(...)。

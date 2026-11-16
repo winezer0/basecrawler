@@ -172,7 +172,7 @@ func keysOf(m map[string]Route) []string {
 // 完全无法区分「包里没有」和「没扫到」。
 func TestTruncationReported(t *testing.T) {
 	small := []byte(`o.p="/static/js/";o.u=function(e){return"chunk-"+e+"."+{1:"aa"}[e]+".js"}`)
-	if parseBundle(small).Truncated {
+	if ParseBundle(small, Options{ChunkRecover: true}).Truncated {
 		t.Fatal("小文件不应被标记截断")
 	}
 
@@ -182,7 +182,7 @@ func TestTruncationReported(t *testing.T) {
 	for len(big) < 6<<20 {
 		big = append(big, unit...)
 	}
-	res := parseBundle(big)
+	res := ParseBundle(big, Options{ChunkRecover: true})
 	if !res.Truncated {
 		t.Fatalf("6MB 输入应当标记截断（token 上限 %d）", maxTokens)
 	}

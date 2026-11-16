@@ -64,6 +64,8 @@ var bundleMarkers = [][]byte{
 	[]byte("__webpack_require__"), []byte("webpackJsonp"), []byte("webpackChunk"), []byte("miniCssF"),
 	// Vite / Rollup（`__vite__mapDeps` 已被 `__vite__` 覆盖）
 	[]byte("__vite__"), []byte("__vitePreload"),
+	// ESM lazy-loaded chunks without a bundler runtime marker.
+	[]byte("import("), []byte("import ("),
 	// 显式路由表
 	[]byte("createRouter"), []byte("createWebHistory"), []byte("createBrowserRouter"),
 	[]byte("routes:"), []byte("routes="),
@@ -89,6 +91,9 @@ var bundleMarkers = [][]byte{
 // 内容太短、或既没有运行时清单特征也没有路由特征时直接跳过，
 // 避免在每个小脚本上跑一遍词法分析。
 func LooksLikeBundle(src []byte) bool {
+	if hasDynamicImport(src) {
+		return true
+	}
 	if len(src) < 64 {
 		return false
 	}
@@ -100,4 +105,32 @@ func LooksLikeBundle(src []byte) bool {
 		}
 	}
 	return false
+}
+
+func hasDynamicImport(src []byte) bool {
+	for offset := 0; offset < len(src); {
+		relative := bytes.Index(src[offset:], []byte("import"))
+		if relative < 0 {
+			return false
+		}
+		start := offset + relative
+		pos := start + len("import")
+		if pos < len(src) && isIdentifierByte(src[pos]) {
+			offset = pos
+			continue
+		}
+		for pos < len(src) && (src[pos] == ' ' || src[pos] == '\t' || src[pos] == '\r' || src[pos] == '\n') {
+			pos++
+		}
+		if pos < len(src) && src[pos] == '(' {
+			return true
+		}
+		offset = pos
+	}
+	return false
+}
+
+func isIdentifierByte(c byte) bool {
+	return c == '_' || c == '$' || c >= '0' && c <= '9' ||
+		c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
 }
