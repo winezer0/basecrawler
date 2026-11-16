@@ -239,6 +239,8 @@ basecrawler -u https://target/ -O csv -o out/results.csv
 `--ct` 接受裸秒数或 Go duration 语法；0/省略不限。超时走与 Ctrl+C 相同的收敛路径，
 结果文件不含截断记录。`-o` 父目录不存在会自动创建；未指定 `-o` 时按
 种子 host+路径自动命名（特殊字符转下划线 + 时间戳后缀）。
+`-O csv` 按固定列导出全部 `Result` 字段：`url, method, source, attribute, tag, depth, status, content_type, referer, confidence, kind, params, param_values, raw`。
+`params` 与 `param_values` 单元格使用 JSON 编码；相同 URL 的不同来源或方法记录会分别保留。未指定 `-o` 时，自动生成的文件使用 `.csv` 扩展名。
 
 **状态码输出过滤（`-s` 白名单 / `-S` 黑名单，对齐 ffuf `-mc` / `-fc`）**
 
