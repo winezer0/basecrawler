@@ -136,6 +136,27 @@ python tools/compare_tools.py --target <目标> \
 支持解析 katana 的 `-jsonl`、crawlergo 的 `--output-mode json`、
 basecrawler 的 `-jsonl`、tanscan 的 `/api/v1/scan/task/urls` 响应。
 
+也支持 `jsowl=report.json` 和 `browcrawler=discovered.jsonl`（或 `traffic.jsonl`）。
+`--show-sources` 展示 URL、方法、发现方式及直接父来源；`--source ast` 可按来源子串筛选。
+运行时请求的 Referer 只代表请求头记录，不代表精确的脚本调用栈；未知方法显示 `?`。
+上游已去重丢失的证据无法由此恢复，完整链路仍需结合原始发现记录和流量记录。
+
+默认比较的是唯一路径（忽略 query、fragment 和方法），表中的占比仅指各工具结果并集，
+不是全站召回率。`--expected expected.json` 可指定非空的预期 URL 字符串数组，计算已知样本路径召回。
+不同方法、参数和“是否实际发出请求”需单独核对原始记录。
+
+本地小规模对照（不访问外部目标站点；浏览器自身仍可能产生后台请求）：
+
+```powershell
+python tools/url_benchmark.py --basecrawler ../comparison-basecrawler.exe --browcrawler ../comparison-browcrawler.exe --jsowl C:/ISEC/Deving/jsowl-comparison/jsowl.exe --chrome "C:/Program Files/Google/Chrome/Application/chrome.exe" --output tools/samples/jsowl-comparison
+```
+
+脚本内置普通链接、ESM 懒加载及 history 路由、按钮/表单三个可控页面，分别运行静态与浏览器模式，
+保存配置、命令、二进制版本及 SHA-256、原始输出、已知预期路径和 `summary.json`。
+浏览器交互预算均为 5，但两工具计数语义不同，结果不能作为性能或全框架覆盖排名。
+`browcrawler_combined` 为 discovered 与 traffic 的并集；请求记录单列，不把静态发现当成请求成功。
+失败任务记录在 `failed_tools`，不会按零召回统计，脚本在任务失败时返回非零状态。
+
 ## 现代站点基线（ESM / Vite）
 
 现行基线：`testasp-2026-11-06c`（传统站，67 条）、`vuejs.org-2026-11-06`（297）、

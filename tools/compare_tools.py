@@ -17,6 +17,7 @@
 """
 import argparse
 import json
+import sys
 import urllib.parse
 
 
@@ -62,14 +63,41 @@ def load_crawlergo(path):
 
 
 def load_basecrawler(path):
-    out = []
-    for line in open(path, encoding="utf-8"):
-        line = line.strip()
-        if not line:
+    with open(path, encoding="utf-8-sig") as f:
+        return [json.loads(line) for line in f if line.strip()]
+
+
+def load_jsowl(path):
+    """Only documented URL populations; never treat sensitive findings as URLs."""
+    with open(path, encoding="utf-8-sig") as f:
+        report = json.load(f)
+    rows = []
+    for field in ("endpoints", "resources"):
+        for item in report.get(field) or []:
+            rows.append(dict(item, source=item.get("source") or field,
+                             **{"from": item.get("source_url", "")}))
+    return rows
+
+
+def discovery_edges(rows, target, source=None):
+    """Preserve distinct evidence edges even when the destination is identical."""
+    edges = set()
+    for row in rows:
+        destination = norm(row.get("url"), target)
+        if not destination:
             continue
-        r = json.loads(line)
-        out.append({"url": r.get("url"), "method": r.get("method")})
-    return out
+        origin = row.get("from") or row.get("referer") or ""
+        if not origin:
+            headers = row.get("request_headers") or {}
+            for key, value in headers.items():
+                if key.lower() == "referer":
+                    origin = value[0] if isinstance(value, list) and value else value
+                    break
+        how = row.get("source") or ("runtime-request" if "request_headers" in row else "unknown")
+        if source and source not in how:
+            continue
+        edges.add((destination, row.get("method") or "?", how, origin))
+    return sorted(edges)
 
 
 def load_tanscan(path):
@@ -83,6 +111,8 @@ LOADERS = {
     "crawlergo": load_crawlergo,
     "basecrawler": load_basecrawler,
     "tanscan": load_tanscan,
+    "jsowl": load_jsowl,
+    "browcrawler": load_basecrawler,
 }
 
 
@@ -98,6 +128,9 @@ def detect(path):
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--target", required=True)
+    ap.add_argument("--show-sources", action="store_true", help="列出 URL、方法、来源类型及直接父来源（不推测完整调用链）")
+    ap.add_argument("--source", help="按 source 子串筛选发现记录")
+    ap.add_argument("--expected", help="已知预期 URL 的 JSON 数组；仅此集合用于召回率计算")
     ap.add_argument("pairs", nargs="+", help="name=path")
     args = ap.parse_args()
 
@@ -114,25 +147,42 @@ def main():
             kind = detect(path) or "basecrawler"
         rows = LOADERS[kind](path)
         paths = {}
-        for r in rows:
-            p = norm(r.get("url"), args.target)
-            if not p:
-                continue
-            paths.setdefault(strip_query(p), r.get("method") or "GET")
+        edges = discovery_edges(rows, args.target, args.source)
+        for p, method, _, _ in edges:
+            paths.setdefault(strip_query(p), method)
         sets[name] = set(paths)
         meta[name] = {"rows": len(rows), "uniq": len(sets[name]), "kind": kind}
+        if args.show_sources:
+            print(f"\n{name} 来源证据（当前文件保留的信息）:")
+            for p, method, source, origin in edges:
+                print(f"  {method} {p} [{source}] <- {origin or '(未记录)'}")
 
     names = list(sets)
     allu = set().union(*sets.values()) if sets else set()
 
     print(f"目标: {args.target}")
-    print(f"{'工具':<20}{'原始条数':>8}{'唯一路径':>9}{'独有':>7}{'覆盖全站':>10}")
+    print(f"{'工具':<20}{'原始条数':>8}{'唯一路径':>9}{'独有':>7}{'占结果并集':>10}")
     print("-" * 58)
     for n in names:
-        uniq = sets[n] - allu
+        uniq = sets[n] - set().union(*(sets[m] for m in names if m != n))
         print(f"{n:<20}{meta[n]['rows']:>8}{meta[n]['uniq']:>9}{len(uniq):>7}"
               f"{meta[n]['uniq'] * 100 // max(len(allu), 1):>9}%")
     print(f"{'合并去重':<20}{'':>8}{len(allu):>9}")
+
+    if args.expected:
+        with open(args.expected, encoding="utf-8-sig") as f:
+            expected = json.load(f)
+        if not isinstance(expected, list) or not expected or not all(isinstance(u, str) for u in expected):
+            ap.error("--expected 必须是非空 URL 字符串数组")
+        expected_paths = {strip_query(p) for u in expected
+                          if (p := norm(urllib.parse.urljoin(args.target, u), args.target))}
+        if not expected_paths:
+            ap.error("--expected 没有目标作用域内的有效 URL")
+        print("\n已知预期路径召回（不代表全站召回；不区分 query、方法或是否实际请求）:")
+        for name in names:
+            hits = sets[name] & expected_paths
+            print(f"  {name}: {len(hits)}/{len(expected_paths)} ({len(hits) / len(expected_paths):.1%})")
+            print("    缺失: " + ", ".join(sorted(expected_paths - sets[name])))
 
     print("\n各工具独有（只有它拿到）：")
     for n in names:
@@ -150,4 +200,6 @@ def main():
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")
     main()
