@@ -1,0 +1,5336 @@
+{
+  "schema_version": 1,
+  "fixture_revision": 1,
+  "frameworks": {
+    "lock_sha256": "46db458b93e9b2584db10707d5c121c175382a9774eb7ccc5197d8e1be723998",
+    "packages": {
+      "react": "19.3.1",
+      "react-dom": "19.3.1",
+      "react-router-dom": "7.18.5",
+      "vue": "3.5.45",
+      "vue-router": "5.5.1"
+    }
+  },
+  "cases": {
+    "plain": {
+      "expected": [
+        {
+          "url": "/plain",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "url": "/detail",
+          "kind": "page",
+          "method": "GET"
+        }
+      ],
+      "populations": {
+        "basecrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/detail\",\"GET\",\"a\",\"/plain\"]",
+            "[\"/plain\",\"GET\",\"seed\",\"\"]"
+          ]
+        },
+        "browcrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/detail\",\"?\",\"a@href\",\"/plain\"]",
+            "[\"/detail\",\"?\",\"runtime-route:generic\",\"/detail\"]",
+            "[\"/detail\",\"GET\",\"runtime-request\",\"\"]",
+            "[\"/plain\",\"?\",\"runtime-route:generic\",\"/plain\"]",
+            "[\"/plain\",\"GET\",\"runtime-request\",\"\"]"
+          ]
+        },
+        "jsowl_direct": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/detail"
+                ],
+                [
+                  "GET",
+                  "/plain"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/detail",
+                  []
+                ],
+                [
+                  "GET",
+                  "/plain",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/detail"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/detail"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/detail"
+                ],
+                [
+                  "GET",
+                  "/plain"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/detail",
+                  []
+                ],
+                [
+                  "GET",
+                  "/plain",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/detail\",\"?\",\"endpoints\",\"/plain\"]",
+            "[\"/plain\",\"?\",\"resources\",\"\"]"
+          ]
+        },
+        "jsowl_browser": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/detail"
+                ],
+                [
+                  "GET",
+                  "/plain"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/detail",
+                  []
+                ],
+                [
+                  "GET",
+                  "/plain",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/detail"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/detail"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/detail"
+                ],
+                [
+                  "GET",
+                  "/plain"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/detail",
+                  []
+                ],
+                [
+                  "GET",
+                  "/plain",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/detail\",\"?\",\"endpoints\",\"/plain\"]",
+            "[\"/plain\",\"?\",\"cdp-runtime\",\"vue::history-hook\"]",
+            "[\"/plain\",\"?\",\"resources\",\"\"]"
+          ]
+        }
+      },
+      "server_requests": {
+        "basecrawler": {
+          "discovered.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          }
+        },
+        "browcrawler": {
+          "discovered.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          }
+        },
+        "jsowl-browser": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/detail"
+            ]
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/detail"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/detail"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/detail",
+                []
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/detail"
+            ]
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/detail"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/detail"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/detail",
+                []
+              ]
+            ]
+          }
+        },
+        "jsowl-direct": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/detail"
+            ]
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/detail"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/detail"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/detail",
+                []
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/detail"
+            ]
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/detail"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/detail"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/detail",
+                []
+              ]
+            ]
+          }
+        }
+      },
+      "runtime_chain": {}
+    },
+    "runtime": {
+      "expected": [
+        {
+          "url": "/runtime",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "url": "/runtime-view",
+          "kind": "route",
+          "method": "?"
+        },
+        {
+          "url": "/runtime-only.js",
+          "kind": "resource",
+          "method": "GET"
+        },
+        {
+          "url": "/api/runtime-only",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "populations": {
+        "basecrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                "/api/runtime-only",
+                "/runtime-only.js",
+                "/runtime-view"
+              ]
+            },
+            "discovered.url": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                "/api/runtime-only",
+                "/runtime-only.js",
+                "/runtime-view"
+              ]
+            },
+            "discovered.endpoint": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/runtime-only"
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/runtime-only",
+                  []
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                "/api/runtime-only",
+                "/runtime-only.js",
+                "/runtime-view"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                "/api/runtime-only",
+                "/runtime-only.js",
+                "/runtime-view"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/runtime-only"
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/runtime-only",
+                  []
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/runtime\",\"GET\",\"seed\",\"\"]"
+          ]
+        },
+        "browcrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/api/runtime-only\",\"GET\",\"runtime-request\",\"/runtime-view\"]",
+            "[\"/runtime\",\"GET\",\"runtime-request\",\"\"]",
+            "[\"/runtime-only.js\",\"?\",\"script@src\",\"/runtime-view\"]",
+            "[\"/runtime-only.js\",\"GET\",\"runtime-request\",\"/runtime-view\"]",
+            "[\"/runtime-view\",\"?\",\"runtime-route:generic\",\"/runtime\"]",
+            "[\"/runtime-view\",\"?\",\"runtime-route:generic\",\"/runtime-view\"]",
+            "[\"/runtime-view\",\"GET\",\"runtime-request\",\"\"]"
+          ]
+        },
+        "jsowl_direct": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                "/api/runtime-only",
+                "/runtime-only.js",
+                "/runtime-view"
+              ]
+            },
+            "discovered.url": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                "/api/runtime-only",
+                "/runtime-only.js",
+                "/runtime-view"
+              ]
+            },
+            "discovered.endpoint": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/runtime-only"
+                ],
+                [
+                  "GET",
+                  "/runtime"
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/runtime-only",
+                  []
+                ],
+                [
+                  "GET",
+                  "/runtime",
+                  []
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                "/api/runtime-only",
+                "/runtime-only.js",
+                "/runtime-view"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                "/api/runtime-only",
+                "/runtime-only.js",
+                "/runtime-view"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/runtime-only"
+                ],
+                [
+                  "GET",
+                  "/runtime"
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/runtime-only",
+                  []
+                ],
+                [
+                  "GET",
+                  "/runtime",
+                  []
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/runtime\",\"?\",\"resources\",\"\"]"
+          ]
+        },
+        "jsowl_browser": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/runtime"
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/runtime",
+                  []
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 3,
+              "expected": 4,
+              "missing": [
+                "/runtime-view"
+              ]
+            },
+            "observed.url": {
+              "hits": 3,
+              "expected": 4,
+              "missing": [
+                "/runtime-view"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/runtime"
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/runtime",
+                  []
+                ],
+                [
+                  "GET",
+                  "/runtime-only.js",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/api/runtime-only\",\"?\",\"resources\",\"/runtime\"]",
+            "[\"/api/runtime-only\",\"GET\",\"cdp\",\"\"]",
+            "[\"/runtime\",\"?\",\"resources\",\"\"]",
+            "[\"/runtime-only.js\",\"?\",\"resources\",\"/runtime\"]",
+            "[\"/runtime-view\",\"?\",\"cdp-runtime\",\"vue::history-hook\"]"
+          ]
+        }
+      },
+      "server_requests": {
+        "basecrawler": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 4,
+            "missing": [
+              "/api/runtime-only",
+              "/runtime-only.js",
+              "/runtime-view"
+            ]
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 4,
+            "missing": [
+              "/api/runtime-only",
+              "/runtime-only.js",
+              "/runtime-view"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/runtime-only"
+              ],
+              [
+                "GET",
+                "/runtime-only.js"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/runtime-only",
+                []
+              ],
+              [
+                "GET",
+                "/runtime-only.js",
+                []
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 4,
+            "missing": [
+              "/api/runtime-only",
+              "/runtime-only.js",
+              "/runtime-view"
+            ]
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 4,
+            "missing": [
+              "/api/runtime-only",
+              "/runtime-only.js",
+              "/runtime-view"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/runtime-only"
+              ],
+              [
+                "GET",
+                "/runtime-only.js"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/runtime-only",
+                []
+              ],
+              [
+                "GET",
+                "/runtime-only.js",
+                []
+              ]
+            ]
+          }
+        },
+        "browcrawler": {
+          "discovered.path": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          }
+        },
+        "jsowl-browser": {
+          "discovered.path": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          }
+        },
+        "jsowl-direct": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 4,
+            "missing": [
+              "/api/runtime-only",
+              "/runtime-only.js",
+              "/runtime-view"
+            ]
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 4,
+            "missing": [
+              "/api/runtime-only",
+              "/runtime-only.js",
+              "/runtime-view"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/runtime-only"
+              ],
+              [
+                "GET",
+                "/runtime-only.js"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/runtime-only",
+                []
+              ],
+              [
+                "GET",
+                "/runtime-only.js",
+                []
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 4,
+            "missing": [
+              "/api/runtime-only",
+              "/runtime-only.js",
+              "/runtime-view"
+            ]
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 4,
+            "missing": [
+              "/api/runtime-only",
+              "/runtime-only.js",
+              "/runtime-view"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/runtime-only"
+              ],
+              [
+                "GET",
+                "/runtime-only.js"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/runtime-only",
+                []
+              ],
+              [
+                "GET",
+                "/runtime-only.js",
+                []
+              ]
+            ]
+          }
+        }
+      },
+      "runtime_chain": {
+        "browcrawler": {
+          "passed": true,
+          "stages": {
+            "runtime_discovery": true,
+            "document_navigation": true,
+            "lazy_chunk": true,
+            "view_executed_api": true,
+            "ordered_requests": true
+          }
+        },
+        "jsowl-browser": {
+          "passed": true,
+          "stages": {
+            "runtime_discovery": true,
+            "document_navigation": true,
+            "lazy_chunk": true,
+            "view_executed_api": true,
+            "ordered_requests": true
+          }
+        }
+      }
+    },
+    "spa": {
+      "expected": [
+        {
+          "url": "/spa",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "url": "/entry.js",
+          "kind": "resource",
+          "method": "GET"
+        },
+        {
+          "url": "/lazy.js",
+          "kind": "resource",
+          "method": "GET"
+        },
+        {
+          "url": "/api/lazy",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "url": "/view",
+          "kind": "route",
+          "method": "?"
+        }
+      ],
+      "populations": {
+        "basecrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/api/lazy"
+              ]
+            },
+            "discovered.url": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/api/lazy"
+              ]
+            },
+            "discovered.endpoint": {
+              "hits": 3,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/api/lazy"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 3,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/api/lazy",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/api/lazy"
+              ]
+            },
+            "observed.url": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/api/lazy"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 3,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/api/lazy"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 3,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/api/lazy",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/entry.js\",\"GET\",\"script\",\"/spa\"]",
+            "[\"/lazy.js\",\"?\",\"js-ast:treesitter\",\"/entry.js\"]",
+            "[\"/lazy.js\",\"GET\",\"chunk:dynamic-import\",\"/entry.js\"]",
+            "[\"/spa\",\"GET\",\"seed\",\"\"]",
+            "[\"/view\",\"GET\",\"route:history.pushState\",\"/lazy.js\"]"
+          ]
+        },
+        "browcrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/api/lazy\",\"GET\",\"runtime-request\",\"/spa\"]",
+            "[\"/entry.js\",\"?\",\"script@src\",\"/spa\"]",
+            "[\"/entry.js\",\"GET\",\"runtime-request\",\"/spa\"]",
+            "[\"/lazy.js\",\"?\",\"bundle-chunk:dynamic-import\",\"/entry.js\"]",
+            "[\"/lazy.js\",\"GET\",\"runtime-request\",\"/entry.js\"]",
+            "[\"/spa\",\"GET\",\"runtime-request\",\"\"]",
+            "[\"/view\",\"?\",\"bundle-route:history.pushState\",\"/lazy.js\"]",
+            "[\"/view\",\"?\",\"runtime-route:generic\",\"/spa\"]",
+            "[\"/view\",\"?\",\"runtime-route:generic\",\"/view\"]",
+            "[\"/view\",\"GET\",\"runtime-request\",\"\"]"
+          ]
+        },
+        "jsowl_direct": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/api/lazy"
+              ]
+            },
+            "discovered.url": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/api/lazy"
+              ]
+            },
+            "discovered.endpoint": {
+              "hits": 0,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/api/lazy"
+                ],
+                [
+                  "GET",
+                  "/entry.js"
+                ],
+                [
+                  "GET",
+                  "/lazy.js"
+                ],
+                [
+                  "GET",
+                  "/spa"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 0,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/api/lazy",
+                  []
+                ],
+                [
+                  "GET",
+                  "/entry.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/lazy.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/spa",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 3,
+              "expected": 5,
+              "missing": [
+                "/api/lazy",
+                "/view"
+              ]
+            },
+            "observed.url": {
+              "hits": 3,
+              "expected": 5,
+              "missing": [
+                "/api/lazy",
+                "/view"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 0,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/api/lazy"
+                ],
+                [
+                  "GET",
+                  "/entry.js"
+                ],
+                [
+                  "GET",
+                  "/lazy.js"
+                ],
+                [
+                  "GET",
+                  "/spa"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 0,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/api/lazy",
+                  []
+                ],
+                [
+                  "GET",
+                  "/entry.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/lazy.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/spa",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/entry.js\",\"?\",\"resources\",\"/spa\"]",
+            "[\"/lazy.js\",\"?\",\"resources\",\"/entry.js\"]",
+            "[\"/spa\",\"?\",\"resources\",\"\"]",
+            "[\"/view\",\"?\",\"regex\",\"/lazy.js\"]"
+          ]
+        },
+        "jsowl_browser": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/entry.js"
+                ],
+                [
+                  "GET",
+                  "/lazy.js"
+                ],
+                [
+                  "GET",
+                  "/spa"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/entry.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/lazy.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/spa",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/view"
+              ]
+            },
+            "observed.url": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/view"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/entry.js"
+                ],
+                [
+                  "GET",
+                  "/lazy.js"
+                ],
+                [
+                  "GET",
+                  "/spa"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/entry.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/lazy.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/spa",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/api/lazy\",\"?\",\"resources\",\"/spa\"]",
+            "[\"/api/lazy\",\"GET\",\"cdp\",\"\"]",
+            "[\"/entry.js\",\"?\",\"resources\",\"/spa\"]",
+            "[\"/lazy.js\",\"?\",\"resources\",\"/spa\"]",
+            "[\"/spa\",\"?\",\"resources\",\"\"]",
+            "[\"/view\",\"?\",\"cdp-runtime\",\"vue::history-hook\"]"
+          ]
+        }
+      },
+      "server_requests": {
+        "basecrawler": {
+          "discovered.path": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/api/lazy"
+            ]
+          },
+          "discovered.url": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/api/lazy"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 3,
+            "expected": 4,
+            "missing": [
+              [
+                "GET",
+                "/api/lazy"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 3,
+            "expected": 4,
+            "missing": [
+              [
+                "GET",
+                "/api/lazy",
+                []
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/api/lazy"
+            ]
+          },
+          "observed.url": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/api/lazy"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 3,
+            "expected": 4,
+            "missing": [
+              [
+                "GET",
+                "/api/lazy"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 3,
+            "expected": 4,
+            "missing": [
+              [
+                "GET",
+                "/api/lazy",
+                []
+              ]
+            ]
+          }
+        },
+        "browcrawler": {
+          "discovered.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          }
+        },
+        "jsowl-browser": {
+          "discovered.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          }
+        },
+        "jsowl-direct": {
+          "discovered.path": {
+            "hits": 3,
+            "expected": 5,
+            "missing": [
+              "/api/lazy",
+              "/view"
+            ]
+          },
+          "discovered.url": {
+            "hits": 3,
+            "expected": 5,
+            "missing": [
+              "/api/lazy",
+              "/view"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 3,
+            "expected": 4,
+            "missing": [
+              [
+                "GET",
+                "/api/lazy"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 3,
+            "expected": 4,
+            "missing": [
+              [
+                "GET",
+                "/api/lazy",
+                []
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 3,
+            "expected": 5,
+            "missing": [
+              "/api/lazy",
+              "/view"
+            ]
+          },
+          "observed.url": {
+            "hits": 3,
+            "expected": 5,
+            "missing": [
+              "/api/lazy",
+              "/view"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 3,
+            "expected": 4,
+            "missing": [
+              [
+                "GET",
+                "/api/lazy"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 3,
+            "expected": 4,
+            "missing": [
+              [
+                "GET",
+                "/api/lazy",
+                []
+              ]
+            ]
+          }
+        }
+      },
+      "runtime_chain": {}
+    },
+    "interactive": {
+      "expected": [
+        {
+          "url": "/interactive",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "url": "/api/click",
+          "kind": "api",
+          "method": "GET"
+        },
+        {
+          "url": "/submit",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "populations": {
+        "basecrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 3,
+              "missing": [
+                "/api/click"
+              ]
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 3,
+              "missing": [
+                "/api/click"
+              ]
+            },
+            "discovered.endpoint": {
+              "hits": 2,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 2,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                "/api/click",
+                "/submit"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                "/api/click",
+                "/submit"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click"
+                ],
+                [
+                  "POST",
+                  "/submit"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click",
+                  []
+                ],
+                [
+                  "POST",
+                  "/submit",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/interactive\",\"GET\",\"seed\",\"\"]",
+            "[\"/submit\",\"POST\",\"form\",\"/interactive\"]"
+          ]
+        },
+        "browcrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 3,
+              "expected": 3,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/api/click\",\"GET\",\"runtime-request\",\"/interactive\"]",
+            "[\"/interactive\",\"?\",\"runtime-route:generic\",\"/interactive\"]",
+            "[\"/interactive\",\"GET\",\"runtime-request\",\"\"]",
+            "[\"/submit\",\"?\",\"runtime-route:generic\",\"/interactive\"]",
+            "[\"/submit\",\"?\",\"runtime-route:generic\",\"/submit\"]",
+            "[\"/submit\",\"GET\",\"runtime-request\",\"\"]",
+            "[\"/submit\",\"POST\",\"form@action\",\"/interactive\"]",
+            "[\"/submit\",\"POST\",\"runtime-request\",\"/interactive\"]"
+          ]
+        },
+        "jsowl_direct": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 3,
+              "missing": [
+                "/api/click"
+              ]
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 3,
+              "missing": [
+                "/api/click"
+              ]
+            },
+            "discovered.endpoint": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click"
+                ],
+                [
+                  "GET",
+                  "/interactive"
+                ],
+                [
+                  "POST",
+                  "/submit"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click",
+                  []
+                ],
+                [
+                  "GET",
+                  "/interactive",
+                  []
+                ],
+                [
+                  "POST",
+                  "/submit",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                "/api/click",
+                "/submit"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                "/api/click",
+                "/submit"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click"
+                ],
+                [
+                  "GET",
+                  "/interactive"
+                ],
+                [
+                  "POST",
+                  "/submit"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click",
+                  []
+                ],
+                [
+                  "GET",
+                  "/interactive",
+                  []
+                ],
+                [
+                  "POST",
+                  "/submit",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/interactive\",\"?\",\"resources\",\"\"]",
+            "[\"/submit\",\"?\",\"endpoints\",\"/interactive\"]"
+          ]
+        },
+        "jsowl_browser": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 3,
+              "missing": [
+                "/api/click"
+              ]
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 3,
+              "missing": [
+                "/api/click"
+              ]
+            },
+            "discovered.endpoint": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click"
+                ],
+                [
+                  "GET",
+                  "/interactive"
+                ],
+                [
+                  "POST",
+                  "/submit"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click",
+                  []
+                ],
+                [
+                  "GET",
+                  "/interactive",
+                  []
+                ],
+                [
+                  "POST",
+                  "/submit",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                "/api/click",
+                "/submit"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 3,
+              "missing": [
+                "/api/click",
+                "/submit"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click"
+                ],
+                [
+                  "GET",
+                  "/interactive"
+                ],
+                [
+                  "POST",
+                  "/submit"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 0,
+              "expected": 3,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click",
+                  []
+                ],
+                [
+                  "GET",
+                  "/interactive",
+                  []
+                ],
+                [
+                  "POST",
+                  "/submit",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/interactive\",\"?\",\"cdp-runtime\",\"vue::history-hook\"]",
+            "[\"/interactive\",\"?\",\"resources\",\"\"]",
+            "[\"/submit\",\"?\",\"endpoints\",\"/interactive\"]"
+          ]
+        }
+      },
+      "server_requests": {
+        "basecrawler": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              "/api/click",
+              "/submit"
+            ]
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              "/api/click",
+              "/submit"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click"
+              ],
+              [
+                "POST",
+                "/submit"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click",
+                []
+              ],
+              [
+                "POST",
+                "/submit",
+                []
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              "/api/click",
+              "/submit"
+            ]
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              "/api/click",
+              "/submit"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click"
+              ],
+              [
+                "POST",
+                "/submit"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click",
+                []
+              ],
+              [
+                "POST",
+                "/submit",
+                []
+              ]
+            ]
+          }
+        },
+        "browcrawler": {
+          "discovered.path": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 3,
+            "expected": 3,
+            "missing": []
+          }
+        },
+        "jsowl-browser": {
+          "discovered.path": {
+            "hits": 2,
+            "expected": 3,
+            "missing": [
+              "/api/click"
+            ]
+          },
+          "discovered.url": {
+            "hits": 2,
+            "expected": 3,
+            "missing": [
+              "/api/click"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 2,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 2,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click",
+                []
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 2,
+            "expected": 3,
+            "missing": [
+              "/api/click"
+            ]
+          },
+          "observed.url": {
+            "hits": 2,
+            "expected": 3,
+            "missing": [
+              "/api/click"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 2,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 2,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click",
+                []
+              ]
+            ]
+          }
+        },
+        "jsowl-direct": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              "/api/click",
+              "/submit"
+            ]
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              "/api/click",
+              "/submit"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click"
+              ],
+              [
+                "POST",
+                "/submit"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click",
+                []
+              ],
+              [
+                "POST",
+                "/submit",
+                []
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              "/api/click",
+              "/submit"
+            ]
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              "/api/click",
+              "/submit"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click"
+              ],
+              [
+                "POST",
+                "/submit"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 3,
+            "missing": [
+              [
+                "GET",
+                "/api/click",
+                []
+              ],
+              [
+                "POST",
+                "/submit",
+                []
+              ]
+            ]
+          }
+        }
+      },
+      "runtime_chain": {}
+    },
+    "button": {
+      "expected": [
+        {
+          "url": "/button",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "url": "/api/click?source=button",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "populations": {
+        "basecrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/api/click"
+              ]
+            },
+            "discovered.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/api/click?source=button"
+              ]
+            },
+            "discovered.endpoint": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click?source=button"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click",
+                  [
+                    "source"
+                  ]
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/api/click"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/api/click?source=button"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click?source=button"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click",
+                  [
+                    "source"
+                  ]
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/button\",\"GET\",\"seed\",\"\"]"
+          ]
+        },
+        "browcrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/api/click?source=button\",\"GET\",\"runtime-request\",\"/button\"]",
+            "[\"/button\",\"?\",\"runtime-route:generic\",\"/button\"]",
+            "[\"/button\",\"GET\",\"runtime-request\",\"\"]"
+          ]
+        },
+        "jsowl_direct": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/api/click"
+              ]
+            },
+            "discovered.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/api/click?source=button"
+              ]
+            },
+            "discovered.endpoint": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click?source=button"
+                ],
+                [
+                  "GET",
+                  "/button"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click",
+                  [
+                    "source"
+                  ]
+                ],
+                [
+                  "GET",
+                  "/button",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/api/click"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/api/click?source=button"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click?source=button"
+                ],
+                [
+                  "GET",
+                  "/button"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/api/click",
+                  [
+                    "source"
+                  ]
+                ],
+                [
+                  "GET",
+                  "/button",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/button\",\"?\",\"resources\",\"\"]"
+          ]
+        },
+        "jsowl_browser": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/button"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/button",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/button"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/button",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/api/click?source=button\",\"?\",\"resources\",\"/button\"]",
+            "[\"/api/click?source=button\",\"GET\",\"cdp\",\"\"]",
+            "[\"/button\",\"?\",\"cdp-runtime\",\"vue::history-hook\"]",
+            "[\"/button\",\"?\",\"resources\",\"\"]"
+          ]
+        }
+      },
+      "server_requests": {
+        "basecrawler": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/api/click"
+            ]
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/api/click?source=button"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/api/click?source=button"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/api/click",
+                [
+                  "source"
+                ]
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/api/click"
+            ]
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/api/click?source=button"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/api/click?source=button"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/api/click",
+                [
+                  "source"
+                ]
+              ]
+            ]
+          }
+        },
+        "browcrawler": {
+          "discovered.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          }
+        },
+        "jsowl-browser": {
+          "discovered.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          }
+        },
+        "jsowl-direct": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/api/click"
+            ]
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/api/click?source=button"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/api/click?source=button"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/api/click",
+                [
+                  "source"
+                ]
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/api/click"
+            ]
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/api/click?source=button"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/api/click?source=button"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "GET",
+                "/api/click",
+                [
+                  "source"
+                ]
+              ]
+            ]
+          }
+        }
+      },
+      "runtime_chain": {}
+    },
+    "form": {
+      "expected": [
+        {
+          "url": "/form",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "url": "/submit?source=form",
+          "kind": "api",
+          "method": "POST"
+        }
+      ],
+      "populations": {
+        "basecrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/submit"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/submit?source=form"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                [
+                  "POST",
+                  "/submit?source=form"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                [
+                  "POST",
+                  "/submit",
+                  [
+                    "source"
+                  ]
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/form\",\"GET\",\"seed\",\"\"]",
+            "[\"/submit?source=form\",\"POST\",\"form\",\"/form\"]"
+          ]
+        },
+        "browcrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/form\",\"?\",\"runtime-route:generic\",\"/form\"]",
+            "[\"/form\",\"GET\",\"runtime-request\",\"\"]",
+            "[\"/submit?source=form\",\"?\",\"runtime-route:generic\",\"/form\"]",
+            "[\"/submit?source=form\",\"?\",\"runtime-route:generic\",\"/submit?source=form\"]",
+            "[\"/submit?source=form\",\"GET\",\"runtime-request\",\"\"]",
+            "[\"/submit?source=form\",\"POST\",\"form@action\",\"/form\"]",
+            "[\"/submit?source=form\",\"POST\",\"runtime-request\",\"/form\"]"
+          ]
+        },
+        "jsowl_direct": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/form"
+                ],
+                [
+                  "POST",
+                  "/submit?source=form"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/form",
+                  []
+                ],
+                [
+                  "POST",
+                  "/submit",
+                  [
+                    "source"
+                  ]
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/submit"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/submit?source=form"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/form"
+                ],
+                [
+                  "POST",
+                  "/submit?source=form"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/form",
+                  []
+                ],
+                [
+                  "POST",
+                  "/submit",
+                  [
+                    "source"
+                  ]
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/form\",\"?\",\"resources\",\"\"]",
+            "[\"/submit?source=form\",\"?\",\"endpoints\",\"/form\"]"
+          ]
+        },
+        "jsowl_browser": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/form"
+                ],
+                [
+                  "POST",
+                  "/submit?source=form"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/form",
+                  []
+                ],
+                [
+                  "POST",
+                  "/submit",
+                  [
+                    "source"
+                  ]
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/submit"
+              ]
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/submit?source=form"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/form"
+                ],
+                [
+                  "POST",
+                  "/submit?source=form"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 0,
+              "expected": 2,
+              "missing": [
+                [
+                  "GET",
+                  "/form",
+                  []
+                ],
+                [
+                  "POST",
+                  "/submit",
+                  [
+                    "source"
+                  ]
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/form\",\"?\",\"cdp-runtime\",\"vue::history-hook\"]",
+            "[\"/form\",\"?\",\"resources\",\"\"]",
+            "[\"/submit?source=form\",\"?\",\"endpoints\",\"/form\"]"
+          ]
+        }
+      },
+      "server_requests": {
+        "basecrawler": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/submit"
+            ]
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/submit?source=form"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "POST",
+                "/submit?source=form"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "POST",
+                "/submit",
+                [
+                  "source"
+                ]
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/submit"
+            ]
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/submit?source=form"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "POST",
+                "/submit?source=form"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "POST",
+                "/submit",
+                [
+                  "source"
+                ]
+              ]
+            ]
+          }
+        },
+        "browcrawler": {
+          "discovered.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          }
+        },
+        "jsowl-browser": {
+          "discovered.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 2,
+            "expected": 2,
+            "missing": []
+          }
+        },
+        "jsowl-direct": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/submit"
+            ]
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/submit?source=form"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "POST",
+                "/submit?source=form"
+              ]
+            ]
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "POST",
+                "/submit",
+                [
+                  "source"
+                ]
+              ]
+            ]
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/submit"
+            ]
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/submit?source=form"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "POST",
+                "/submit?source=form"
+              ]
+            ]
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              [
+                "POST",
+                "/submit",
+                [
+                  "source"
+                ]
+              ]
+            ]
+          }
+        }
+      },
+      "runtime_chain": {}
+    },
+    "hash": {
+      "expected": [
+        {
+          "url": "/hash",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "url": "/hash#/tab",
+          "kind": "route",
+          "method": "?"
+        }
+      ],
+      "populations": {
+        "basecrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/hash#/tab"
+              ]
+            },
+            "discovered.endpoint": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/hash#/tab"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/hash\",\"GET\",\"seed\",\"\"]"
+          ]
+        },
+        "browcrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/hash#/tab"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/hash\",\"GET\",\"runtime-request\",\"\"]",
+            "[\"/hash#/tab\",\"?\",\"runtime-route:generic\",\"/hash\"]"
+          ]
+        },
+        "jsowl_direct": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/hash#/tab"
+              ]
+            },
+            "discovered.endpoint": {
+              "hits": 0,
+              "expected": 1,
+              "missing": [
+                [
+                  "GET",
+                  "/hash"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 0,
+              "expected": 1,
+              "missing": [
+                [
+                  "GET",
+                  "/hash",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/hash#/tab"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 0,
+              "expected": 1,
+              "missing": [
+                [
+                  "GET",
+                  "/hash"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 0,
+              "expected": 1,
+              "missing": [
+                [
+                  "GET",
+                  "/hash",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/hash\",\"?\",\"resources\",\"\"]"
+          ]
+        },
+        "jsowl_browser": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 2,
+              "expected": 2,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 0,
+              "expected": 1,
+              "missing": [
+                [
+                  "GET",
+                  "/hash"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 0,
+              "expected": 1,
+              "missing": [
+                [
+                  "GET",
+                  "/hash",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 1,
+              "expected": 1,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 1,
+              "expected": 2,
+              "missing": [
+                "/hash#/tab"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 0,
+              "expected": 1,
+              "missing": [
+                [
+                  "GET",
+                  "/hash"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 0,
+              "expected": 1,
+              "missing": [
+                [
+                  "GET",
+                  "/hash",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/hash\",\"?\",\"resources\",\"\"]",
+            "[\"/hash#/tab\",\"?\",\"cdp-runtime\",\"vue::history-hook-hash\"]"
+          ]
+        }
+      },
+      "server_requests": {
+        "basecrawler": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/hash#/tab"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/hash#/tab"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          }
+        },
+        "browcrawler": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/hash#/tab"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/hash#/tab"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          }
+        },
+        "jsowl-browser": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/hash#/tab"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/hash#/tab"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          }
+        },
+        "jsowl-direct": {
+          "discovered.path": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/hash#/tab"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 1,
+            "expected": 2,
+            "missing": [
+              "/hash#/tab"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 1,
+            "expected": 1,
+            "missing": []
+          }
+        }
+      },
+      "runtime_chain": {}
+    },
+    "vue": {
+      "expected": [
+        {
+          "url": "/vue",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "url": "/vue/child",
+          "kind": "route",
+          "method": "?"
+        },
+        {
+          "url": "/framework/vue.js",
+          "kind": "resource",
+          "method": "GET"
+        },
+        {
+          "url": "/framework/chunks/vue-child-GX2TAG7X.js",
+          "kind": "resource",
+          "method": "GET"
+        },
+        {
+          "url": "/api/vue/child?mode=lazy",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "populations": {
+        "basecrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/api/vue/child?mode=lazy\",\"GET\",\"js-ast:treesitter\",\"/framework/chunks/vue-child-GX2TAG7X.js\"]",
+            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"?\",\"js-ast:treesitter\",\"/framework/vue.js\"]",
+            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"GET\",\"chunk:dynamic-import\",\"/framework/vue.js\"]",
+            "[\"/framework/vue.js\",\"?\",\"js-ast:treesitter\",\"/framework/vue.js\"]",
+            "[\"/framework/vue.js\",\"GET\",\"script\",\"/vue\"]",
+            "[\"/framework/vue.js\",\"GET\",\"script\",\"/vue/child\"]",
+            "[\"/vue\",\"?\",\"js-ast:treesitter\",\"/framework/vue.js\"]",
+            "[\"/vue\",\"GET\",\"route:route-table\",\"/framework/vue.js\"]",
+            "[\"/vue\",\"GET\",\"seed\",\"\"]",
+            "[\"/vue/child\",\"?\",\"js-ast:treesitter\",\"/framework/vue.js\"]",
+            "[\"/vue/child\",\"GET\",\"route:route-table\",\"/framework/vue.js\"]"
+          ]
+        },
+        "browcrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/api/vue/child?mode=lazy\",\"GET\",\"ast:treesitter\",\"/framework/chunks/vue-child-GX2TAG7X.js\"]",
+            "[\"/api/vue/child?mode=lazy\",\"GET\",\"runtime-request\",\"/vue/child\"]",
+            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"?\",\"bundle-chunk:dynamic-import\",\"/framework/vue.js\"]",
+            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"GET\",\"runtime-request\",\"/framework/vue.js\"]",
+            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"GET\",\"runtime-request\",\"/vue\"]",
+            "[\"/framework/vue.js\",\"?\",\"script@src\",\"/vue\"]",
+            "[\"/framework/vue.js\",\"?\",\"script@src\",\"/vue/child\"]",
+            "[\"/framework/vue.js\",\"GET\",\"runtime-request\",\"/vue\"]",
+            "[\"/framework/vue.js\",\"GET\",\"runtime-request\",\"/vue/child\"]",
+            "[\"/vue\",\"?\",\"bundle-route:route-table\",\"/framework/vue.js\"]",
+            "[\"/vue\",\"?\",\"runtime-route:generic\",\"/vue\"]",
+            "[\"/vue\",\"?\",\"runtime-route:vue\",\"/vue\"]",
+            "[\"/vue\",\"?\",\"runtime-route:vue\",\"/vue/child\"]",
+            "[\"/vue\",\"GET\",\"runtime-request\",\"\"]",
+            "[\"/vue/child\",\"?\",\"a@href\",\"/vue\"]",
+            "[\"/vue/child\",\"?\",\"a@href\",\"/vue/child\"]",
+            "[\"/vue/child\",\"?\",\"bundle-route:route-table\",\"/framework/vue.js\"]",
+            "[\"/vue/child\",\"?\",\"runtime-route:generic\",\"/vue/child\"]",
+            "[\"/vue/child\",\"?\",\"runtime-route:vue\",\"/vue\"]",
+            "[\"/vue/child\",\"?\",\"runtime-route:vue\",\"/vue/child\"]",
+            "[\"/vue/child\",\"GET\",\"runtime-request\",\"\"]"
+          ]
+        },
+        "jsowl_direct": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/vue-child-GX2TAG7X.js"
+                ],
+                [
+                  "GET",
+                  "/framework/vue.js"
+                ],
+                [
+                  "GET",
+                  "/vue"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/vue-child-GX2TAG7X.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/framework/vue.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/vue",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/vue/child"
+              ]
+            },
+            "observed.url": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/vue/child"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/vue-child-GX2TAG7X.js"
+                ],
+                [
+                  "GET",
+                  "/framework/vue.js"
+                ],
+                [
+                  "GET",
+                  "/vue"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/vue-child-GX2TAG7X.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/framework/vue.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/vue",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/api/vue/child?mode=lazy\",\"?\",\"resources\",\"/framework/chunks/vue-child-GX2TAG7X.js\"]",
+            "[\"/api/vue/child?mode=lazy\",\"GET\",\"regex\",\"/framework/chunks/vue-child-GX2TAG7X.js\"]",
+            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"?\",\"resources\",\"/framework/vue.js\"]",
+            "[\"/framework/vue.js\",\"?\",\"regex\",\"/framework/vue.js\"]",
+            "[\"/framework/vue.js\",\"?\",\"resources\",\"/vue\"]",
+            "[\"/vue\",\"?\",\"regex\",\"/framework/vue.js\"]",
+            "[\"/vue\",\"?\",\"resources\",\"\"]",
+            "[\"/vue/child\",\"?\",\"regex\",\"/framework/vue.js\"]"
+          ]
+        },
+        "jsowl_browser": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/vue-child-GX2TAG7X.js"
+                ],
+                [
+                  "GET",
+                  "/framework/vue.js"
+                ],
+                [
+                  "GET",
+                  "/vue"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/vue-child-GX2TAG7X.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/framework/vue.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/vue",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/vue/child"
+              ]
+            },
+            "observed.url": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/vue/child"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/vue-child-GX2TAG7X.js"
+                ],
+                [
+                  "GET",
+                  "/framework/vue.js"
+                ],
+                [
+                  "GET",
+                  "/vue"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/vue-child-GX2TAG7X.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/framework/vue.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/vue",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/api/vue/child?mode=lazy\",\"?\",\"resources\",\"/vue\"]",
+            "[\"/api/vue/child?mode=lazy\",\"GET\",\"cdp\",\"\"]",
+            "[\"/framework/chunks/vue-child-GX2TAG7X.js\",\"?\",\"resources\",\"/vue\"]",
+            "[\"/framework/vue.js\",\"?\",\"regex\",\"/framework/vue.js\"]",
+            "[\"/framework/vue.js\",\"?\",\"resources\",\"/vue\"]",
+            "[\"/vue\",\"?\",\"cdp-runtime\",\"vue::history-hook\"]",
+            "[\"/vue\",\"?\",\"resources\",\"\"]",
+            "[\"/vue/child\",\"?\",\"cdp-runtime\",\"vue::vue\"]"
+          ]
+        }
+      },
+      "server_requests": {
+        "basecrawler": {
+          "discovered.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          }
+        },
+        "browcrawler": {
+          "discovered.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          }
+        },
+        "jsowl-browser": {
+          "discovered.path": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/vue/child"
+            ]
+          },
+          "discovered.url": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/vue/child"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/vue/child"
+            ]
+          },
+          "observed.url": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/vue/child"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          }
+        },
+        "jsowl-direct": {
+          "discovered.path": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/vue/child"
+            ]
+          },
+          "discovered.url": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/vue/child"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/vue/child"
+            ]
+          },
+          "observed.url": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/vue/child"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          }
+        }
+      },
+      "runtime_chain": {}
+    },
+    "react": {
+      "expected": [
+        {
+          "url": "/react",
+          "kind": "page",
+          "method": "GET"
+        },
+        {
+          "url": "/react/child",
+          "kind": "route",
+          "method": "?"
+        },
+        {
+          "url": "/framework/react.js",
+          "kind": "resource",
+          "method": "GET"
+        },
+        {
+          "url": "/framework/chunks/react-child-65O7KPWU.js",
+          "kind": "resource",
+          "method": "GET"
+        },
+        {
+          "url": "/api/react/child?mode=lazy",
+          "kind": "api",
+          "method": "GET"
+        }
+      ],
+      "populations": {
+        "basecrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/api/react/child?mode=lazy\",\"GET\",\"js-ast:treesitter\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
+            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"?\",\"js-ast:treesitter\",\"/framework/react.js\"]",
+            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"GET\",\"chunk:dynamic-import\",\"/framework/react.js\"]",
+            "[\"/framework/react.js\",\"?\",\"js-ast:treesitter\",\"/framework/react.js\"]",
+            "[\"/framework/react.js\",\"GET\",\"script\",\"/react\"]",
+            "[\"/framework/react.js\",\"GET\",\"script\",\"/react/child\"]",
+            "[\"/react\",\"?\",\"js-ast:treesitter\",\"/framework/react.js\"]",
+            "[\"/react\",\"GET\",\"route:route-table\",\"/framework/react.js\"]",
+            "[\"/react\",\"GET\",\"seed\",\"\"]",
+            "[\"/react/child\",\"?\",\"js-ast:treesitter\",\"/framework/react.js\"]",
+            "[\"/react/child\",\"GET\",\"route:route-table\",\"/framework/react.js\"]"
+          ]
+        },
+        "browcrawler_combined": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "discovered.query_keys": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "observed.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "observed.endpoint": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            },
+            "observed.query_keys": {
+              "hits": 4,
+              "expected": 4,
+              "missing": []
+            }
+          },
+          "sources": [
+            "[\"/api/react/child?mode=lazy\",\"GET\",\"ast:treesitter\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
+            "[\"/api/react/child?mode=lazy\",\"GET\",\"runtime-request\",\"/react/child\"]",
+            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"?\",\"bundle-chunk:dynamic-import\",\"/framework/react.js\"]",
+            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"GET\",\"runtime-request\",\"/framework/react.js\"]",
+            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"GET\",\"runtime-request\",\"/react\"]",
+            "[\"/framework/react.js\",\"?\",\"script@src\",\"/react\"]",
+            "[\"/framework/react.js\",\"?\",\"script@src\",\"/react/child\"]",
+            "[\"/framework/react.js\",\"GET\",\"runtime-request\",\"/react\"]",
+            "[\"/framework/react.js\",\"GET\",\"runtime-request\",\"/react/child\"]",
+            "[\"/react\",\"?\",\"bundle-route:route-table\",\"/framework/react.js\"]",
+            "[\"/react\",\"?\",\"runtime-route:generic\",\"/react\"]",
+            "[\"/react\",\"GET\",\"runtime-request\",\"\"]",
+            "[\"/react/child\",\"?\",\"a@href\",\"/react\"]",
+            "[\"/react/child\",\"?\",\"a@href\",\"/react/child\"]",
+            "[\"/react/child\",\"?\",\"bundle-route:route-table\",\"/framework/react.js\"]",
+            "[\"/react/child\",\"?\",\"runtime-route:generic\",\"/react/child\"]",
+            "[\"/react/child\",\"GET\",\"runtime-request\",\"\"]"
+          ]
+        },
+        "jsowl_direct": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/react-child-65O7KPWU.js"
+                ],
+                [
+                  "GET",
+                  "/framework/react.js"
+                ],
+                [
+                  "GET",
+                  "/react"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/react-child-65O7KPWU.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/framework/react.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/react",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/react/child"
+              ]
+            },
+            "observed.url": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/react/child"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/react-child-65O7KPWU.js"
+                ],
+                [
+                  "GET",
+                  "/framework/react.js"
+                ],
+                [
+                  "GET",
+                  "/react"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/react-child-65O7KPWU.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/framework/react.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/react",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/api/react/child?mode=lazy\",\"?\",\"resources\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
+            "[\"/api/react/child?mode=lazy\",\"GET\",\"regex\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
+            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"?\",\"resources\",\"/framework/react.js\"]",
+            "[\"/framework/react.js\",\"?\",\"regex\",\"/framework/react.js\"]",
+            "[\"/framework/react.js\",\"?\",\"resources\",\"/react\"]",
+            "[\"/react\",\"?\",\"regex\",\"/framework/react.js\"]",
+            "[\"/react\",\"?\",\"resources\",\"\"]",
+            "[\"/react/child\",\"?\",\"regex\",\"/framework/react.js\"]"
+          ]
+        },
+        "jsowl_browser": {
+          "metrics": {
+            "discovered.path": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.url": {
+              "hits": 5,
+              "expected": 5,
+              "missing": []
+            },
+            "discovered.endpoint": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/react-child-65O7KPWU.js"
+                ],
+                [
+                  "GET",
+                  "/framework/react.js"
+                ],
+                [
+                  "GET",
+                  "/react"
+                ]
+              ]
+            },
+            "discovered.query_keys": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/react-child-65O7KPWU.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/framework/react.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/react",
+                  []
+                ]
+              ]
+            },
+            "observed.path": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/react/child"
+              ]
+            },
+            "observed.url": {
+              "hits": 4,
+              "expected": 5,
+              "missing": [
+                "/react/child"
+              ]
+            },
+            "observed.endpoint": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/react-child-65O7KPWU.js"
+                ],
+                [
+                  "GET",
+                  "/framework/react.js"
+                ],
+                [
+                  "GET",
+                  "/react"
+                ]
+              ]
+            },
+            "observed.query_keys": {
+              "hits": 1,
+              "expected": 4,
+              "missing": [
+                [
+                  "GET",
+                  "/framework/chunks/react-child-65O7KPWU.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/framework/react.js",
+                  []
+                ],
+                [
+                  "GET",
+                  "/react",
+                  []
+                ]
+              ]
+            }
+          },
+          "sources": [
+            "[\"/api/react/child?mode=lazy\",\"?\",\"resources\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
+            "[\"/api/react/child?mode=lazy\",\"GET\",\"regex\",\"/framework/chunks/react-child-65O7KPWU.js\"]",
+            "[\"/framework/chunks/react-child-65O7KPWU.js\",\"?\",\"resources\",\"/framework/react.js\"]",
+            "[\"/framework/react.js\",\"?\",\"regex\",\"/framework/react.js\"]",
+            "[\"/framework/react.js\",\"?\",\"resources\",\"/react\"]",
+            "[\"/react\",\"?\",\"cdp-runtime\",\"vue::history-hook\"]",
+            "[\"/react\",\"?\",\"resources\",\"\"]",
+            "[\"/react/child\",\"?\",\"endpoints\",\"/react\"]"
+          ]
+        }
+      },
+      "server_requests": {
+        "basecrawler": {
+          "discovered.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          }
+        },
+        "browcrawler": {
+          "discovered.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "discovered.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.url": {
+            "hits": 5,
+            "expected": 5,
+            "missing": []
+          },
+          "observed.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          }
+        },
+        "jsowl-browser": {
+          "discovered.path": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/react/child"
+            ]
+          },
+          "discovered.url": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/react/child"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/react/child"
+            ]
+          },
+          "observed.url": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/react/child"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          }
+        },
+        "jsowl-direct": {
+          "discovered.path": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/react/child"
+            ]
+          },
+          "discovered.url": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/react/child"
+            ]
+          },
+          "discovered.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "discovered.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.path": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/react/child"
+            ]
+          },
+          "observed.url": {
+            "hits": 4,
+            "expected": 5,
+            "missing": [
+              "/react/child"
+            ]
+          },
+          "observed.endpoint": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          },
+          "observed.query_keys": {
+            "hits": 4,
+            "expected": 4,
+            "missing": []
+          }
+        }
+      },
+      "runtime_chain": {}
+    }
+  },
+  "provenance": {
+    "run": "run-98zltomu",
+    "versions": {
+      "basecrawler": {
+        "version": "dev (commit 2026-11-16T00:25:28Z)\n",
+        "sha256": "3c450fbe369dc2f011d4e9d2417d388026725e5c44f1e3e5c98408c042a6aca4"
+      },
+      "browcrawler": {
+        "version": "dev (commit 2026-11-16T00:25:28Z)\n",
+        "sha256": "270e26c3924a2e391f6c077f100fc264f37a7767a5c7395f31ac624d3a933c7a"
+      },
+      "jsowl": {
+        "version": "JsOwl dev\n",
+        "sha256": "31497041063babaa5a1ac29a968447d80c1e682b21ee947afdd765568b55ab91"
+      }
+    }
+  }
+}

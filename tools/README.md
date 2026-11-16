@@ -363,3 +363,46 @@ python tools/url_benchmark.py --basecrawler ../comparison-basecrawler.exe --brow
 报告中的 `extra` 仅代表预期集合外的候选，不能全部视作误报。
 所有命中率只针对已知样本集合，不代表全站覆盖率。schema_version=2 要求来源侧车完整有效，
 结果缺失或损坏会标记工具失败并返回非零状态。
+
+### 固定基线与回归门禁
+
+`url-baseline.json` 固定原有八组样本及新增 runtime 样本的实际能力，含四种工具模式、
+方法/query/hash、来源边和服务端请求证据。已有静态模式漏项仍保留为漏项，
+门禁检测基线曾命中的具体身份是否消失，新增项不能抵消旧项丢失。
+来源比较只覆盖预期 URL，父来源中的本地端口归一化；预期集合外的候选不作为门禁依据。
+
+在上面的完整采集命令末尾加 `--gate tools/url-baseline.json` 即可启用门禁。
+`--frameworks` 必须开启以覆盖九组样本；产物包含 `gate.json`，失败返回非零状态。
+也可以离线重读原始结果检查，脚本不信任旧 summary.json：
+
+```powershell
+python tools/url_gate.py tools/samples/url-check/run-xxx --baseline tools/url-baseline.json
+# 只跑选定用例时显式传子集；框架子集仍需 --frameworks
+python tools/url_gate.py tools/samples/url-check/run-xxx --baseline tools/url-baseline.json --cases runtime
+# 审查结果后显式更新基线；日常检查不会覆盖基线
+python tools/url_gate.py tools/samples/url-check/run-xxx --record tools/url-baseline.json
+```
+
+报告状态分别为 `passed`、`regressed`、`execution_failed`、`invalid_configuration`。
+缺失/损坏输出、缺失请求日志和工具非零退出按执行失败处理；预期定义、样本集合、
+fixture_revision 或框架锁变化按配置变化处理，不能静默通过。修改夹具语义时需同步提升
+fixture_revision，并复核基线。工具版本允许变化，记录基线二进制 SHA256 供溯源。
+这些是受控样本的回归门禁，不代表全站覆盖率或噪声准确率。
+
+### 运行时路由完整链路
+
+`runtime` 入口通过请求配置获得数值编码路径，再调用 history.pushState；入口 HTML/JS
+没有可直接提取的目标路由字面量。捕获到路由后必须真正导航到视图，才获得脚本与本轮随机令牌。
+脚本计算接口 URL 并携令牌请求。服务端独立验证以下五项：
+
+1. 运行时发现路由（browcrawler 来源必须是入口页面）。
+2. 目标路由收到 `Sec-Fetch-Dest: document` 的成功 GET。
+3. 视图脚本收到 script 请求且 Referer 指向目标视图。
+4. 接口收到有效随机令牌、正确 Referer 与成功 GET。
+5. 文档 → 脚本 → 接口请求顺序正确。
+
+结果位于 summary.json 的 `runtime.runtime_chain`。browcrawler 链路缺项直接使采集命令失败；
+jsowl browser 作为对照保留各阶段结果，门禁比较其已通过阶段是否退化。
+对完整命令使用 `--cases runtime --gate tools/url-baseline.json` 可针对性复测。
+再加 `--runtime-negative-control` 会关闭 browcrawler 运行时捕获，预期链路失败并返回非零，
+用于验证门禁确实能识别“未进行路由回灌”。

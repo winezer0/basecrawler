@@ -84,3 +84,32 @@ hash 也不会作为 HTTP fragment 发送到服务器。
 - 工具目录测试额外暴露既有基线文件缺失：
   `tools/baseline/vite.dev-2026-11-06/urls-basecrawler.txt`，导致 test_baseline_sites 一项失败；
   本轮未生成或改写历史基线，不影响上述针对性测试结论。
+
+## 下一阶段：回归门禁与运行时链路（已实施）
+
+对应后续建议中的第 1、2 项，新增 `url_gate.py`、`url-baseline.json` 与 runtime 专用夹具。
+原有八组样本加 runtime 共九组，基线保留四种模式的已知命中与漏项，
+比较具体 URL/方法/query/hash、来源父边和服务端请求证据，新增命中不能抵消原有命中消失。
+工具异常、产物损坏与能力退化分别报告。选定用例检查必须显式指定子集，
+更新基线必须显式使用 `--record`，不会自动接受退化。
+
+运行时入口从编码配置生成路由，路由视图加载外部脚本，脚本携带当轮随机令牌请求接口。
+验证入口的运行时来源、真实 document 导航、script 请求、有效令牌接口请求和三者顺序。
+该夹具中 basecrawler/jsowl direct 仅命中入口 1/4；browcrawler/jsowl browser 均命中 4/4，
+五项链路检查全部通过。
+
+验证产物：
+
+- [冻结基线的完整采集](samples/url-gate-baseline/run-98zltomu/summary.json)：36 次采集正常完成。
+- [独立复跑门禁](samples/url-gate-check/run-n_ydyrba/gate.json)：36 次采集通过，
+  status=passed，执行错误、配置错误和退化均为零；离线重读原始产物检查也通过。
+- [关闭运行时捕获的负向对照](samples/url-gate-negative/run-pxz82nwi/gate.json)：
+  四个工具进程均正常退出，browcrawler 只命中 1/4，链路五项均未通过；
+  门禁准确报告 regressed 并返回 1，execution_errors 为空。
+  尝试将该失败链路冻结为基线时，脚本明确拒绝且返回 1。
+- Python 针对性测试：门禁/链路 14 项、对照脚本 12 项、细分指标 4 项，共 30 项通过。
+  本阶段未改动 Go 爬虫代码；git diff --check 通过。
+
+操作命令见 [固定基线与回归门禁](README.md#固定基线与回归门禁)。
+修改前检查点：basecrawler `6a70ed6`、browcrawler `b79c557`。
+本阶段只实施建议的第 1、2 项，噪声抽样治理及断点/上限等来源可靠性扩展留待后续。

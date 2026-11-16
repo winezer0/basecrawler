@@ -8,6 +8,7 @@ import argparse
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import hashlib
 import json
+import secrets
 from pathlib import Path
 import subprocess
 import tempfile
@@ -15,7 +16,9 @@ import threading
 
 import compare_tools
 import url_metrics
+import url_runtime_fixture as runtime_fixture
 PAGES = {
+    '/runtime': runtime_fixture.INITIAL_PAGE,
     "/plain": '<html><body><a href="/detail">detail</a></body></html>',
     "/detail": '<html><body>detail</body></html>',
     "/spa": '''<html><body><div id="app"></div><script type="module" src="/entry.js"></script></body></html>''',
@@ -29,6 +32,7 @@ PAGES = {
     "/hash": '''<html><body><script>location.hash='/tab';</script></body></html>''',
 }
 EXPECTED = {"plain": ["/plain", "/detail"],
+            'runtime': runtime_fixture.EXPECTED,
             "spa": ["/spa", "/entry.js", "/lazy.js", "/api/lazy", "/view"],
             "interactive": ["/interactive", "/api/click", "/submit"],
             "button": ["/button", "/api/click?source=button"],
@@ -41,7 +45,7 @@ def expectations(cases):
     for case, values in cases.items():
         result[case] = []
         for path in values:
-            kind = ('route' if '#' in path or path == '/view' or path.endswith('/child') and not path.startswith('/api/') else
+            kind = ('route' if '#' in path or path in ('/view', runtime_fixture.ROUTE) or path.endswith('/child') and not path.startswith('/api/') else
                     'resource' if path.endswith('.js') else 'api' if path.startswith(('/api/', '/submit')) else 'page')
             result[case].append({'url': path, 'kind': kind,
                 'method': '?' if kind == 'route' else 'POST' if path.startswith('/submit') else 'GET'})
@@ -69,9 +73,13 @@ class Handler(BaseHTTPRequestHandler):
         row = {'url': self.server.base_url + self.path, 'method': self.command,
                'source': 'fixture-observed', '_observed': True,
                'kind': 'api' if path.startswith(('/api/', '/submit')) else 'resource' if path.endswith('.js') else 'page'}
-        with self.server.observed_lock:
-            self.server.observed.append(row)
         body = PAGES.get(path)
+        runtime_response = runtime_fixture.response(path, self.server.runtime_nonce)
+        if runtime_response:
+            body, content_type = runtime_response
+        else:
+            content_type = ('application/javascript' if path.endswith('.js') else
+                            'application/json' if path.startswith('/api/') else 'text/html')
         if path in ('/vue', '/vue/child', '/react', '/react/child'):
             framework = path.split('/')[1]
             body = f'<html><body><div id="app"></div><script type="module" src="/framework/{framework}.js"></script></body></html>'
@@ -83,10 +91,17 @@ class Handler(BaseHTTPRequestHandler):
         if path.startswith('/api/') or path == '/submit':
             body = '{}'
         status = 200 if body is not None else 404
+        if path == runtime_fixture.API:
+            row['proof_valid'] = self.headers.get('X-Runtime-Proof') == self.server.runtime_nonce
+            if not row['proof_valid']:
+                status = 403
+        row.update(status=status, fetch_dest=self.headers.get('Sec-Fetch-Dest', ''),
+                   referer=self.headers.get('Referer', ''))
+        with self.server.observed_lock:
+            self.server.observed.append(row)
         body = (body or 'not found').encode()
         self.send_response(status)
-        self.send_header('Content-Type', 'application/javascript' if path.endswith('.js') else
-                         'application/json' if path.startswith('/api/') else 'text/html')
+        self.send_header('Content-Type', content_type)
         self.send_header('Content-Length', str(len(body)))
         self.end_headers()
         self.wfile.write(body)
@@ -103,6 +118,7 @@ def run(args, server):
     server.framework_dir = Path(args.framework_dir).resolve() if args.frameworks else None
     server.observed_lock = threading.Lock()
     server.observed = []
+    server.runtime_nonce = secrets.token_hex(16)
     cases = dict(EXPECTED)
     if args.frameworks:
         cases.update(framework_cases(server.framework_dir))
@@ -122,7 +138,7 @@ def run(args, server):
         '  crawl_timeout: 20s\nlimits:\n  max_depth: 3\n  max_resources: 100\n'
         'scope:\n  fetch_external_scripts: false\n  probe_external_endpoints: false\n'
         'output:\n  json: true\n  html: false\n', encoding='utf-8')
-    manifest = {'schema_version': 2, 'target': base, 'expected': cases, 'detailed_expected': detailed_expected,
+    manifest = {'schema_version': 3, 'fixture_revision': 1, 'target': base, 'expected': cases, 'detailed_expected': detailed_expected,
                 'commands': [], 'versions': {}, 'frameworks': {}}
     if args.frameworks:
         package = server.framework_dir.parent / 'package-lock.json'
@@ -155,10 +171,13 @@ def run(args, server):
             if mode == 'browser':
                 command += ['--aff', '--max-interactions', '5']
             jobs.append(('jsowl-' + mode, command))
+        if case == 'runtime' and args.runtime_negative_control:
+            jobs[1][1].append('--no-runtime-route')
         for name, command in jobs:
             command[0] = str(Path(command[0]).resolve())
             with server.observed_lock:
                 server.observed = []
+                server.runtime_nonce = secrets.token_hex(16)
             try:
                 proc = subprocess.run(command, capture_output=True, timeout=100, cwd=out)
                 code, log = proc.returncode, proc.stdout + proc.stderr
@@ -175,7 +194,16 @@ def run(args, server):
     print(f'Raw results and manifest: {out}', flush=True)
     summary = summarize(out)
     (out / 'summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
-    return any(case['failed_tools'] for case in summary.values())
+    failed = any(case['failed_tools'] for case in summary.values())
+    if 'runtime' in summary:
+        failed = failed or not summary['runtime'].get('runtime_chain', {}).get('browcrawler', {}).get('passed', False)
+    if args.gate:
+        import url_gate
+        gate = url_gate.check(out, Path(args.gate), list(cases) if args.cases else None)
+        (out / 'gate.json').write_text(json.dumps(gate, indent=2), encoding='utf-8')
+        print(f"Gate: {gate['status']}", flush=True)
+        failed = failed or gate['status'] != 'passed'
+    return failed
 
 
 def prepare_output(root):
@@ -251,9 +279,25 @@ def summarize(out):
         result[case]['server_observed'] = {}
         for job in (j for j in manifest['commands'] if j['case'] == case):
             path = directory / (job['name'] + '-server.jsonl')
-            if path.exists() and job['name'] not in failed:
-                result[case]['server_observed'][job['name']] = url_metrics.evaluate(read_rows(path),
-                    manifest.get('detailed_expected', {}).get(case, expected), manifest['target'])
+            if job['name'] in failed:
+                continue
+            if path.exists() or manifest.get('schema_version', 1) >= 3:
+                try:
+                    journal = read_rows(path)
+                    if any(not isinstance(row.get('method'), str) or not row.get('_observed') for row in journal):
+                        raise ValueError('server journal must contain methods and explicit observed evidence')
+                    result[case]['server_observed'][job['name']] = url_metrics.evaluate(journal,
+                        manifest.get('detailed_expected', {}).get(case, expected), manifest['target'])
+                except (OSError, ValueError, TypeError) as error:
+                    failed.add(job['name'])
+                    errors[job['name']] = 'server evidence: ' + str(error)
+        if case == 'runtime':
+            result[case]['runtime_chain'] = {}
+            for name, population in [('browcrawler', 'browcrawler_discovered'), ('jsowl-browser', 'jsowl_browser')]:
+                path = directory / (name + '-server.jsonl')
+                if name not in failed and path.exists() and population in populations:
+                    result[case]['runtime_chain'][name] = runtime_fixture.verify(populations[population], read_rows(path))
+        result[case]['failed_tools'] = sorted(failed)
     return result
 
 
@@ -264,6 +308,9 @@ def main():
     parser.add_argument('--frameworks', action='store_true', help='include pinned Vue/React lazy-route fixtures')
     parser.add_argument('--framework-dir', default=str(Path(__file__).resolve().parent.parent / 'testdata/url-frameworks/dist'))
     parser.add_argument('--cases', help='comma-separated case names; default all enabled cases')
+    parser.add_argument('--gate', help='check this run against a frozen URL regression baseline')
+    parser.add_argument('--runtime-negative-control', action='store_true',
+                        help='disable browcrawler runtime capture to verify the chain fails (expected nonzero exit)')
     args = parser.parse_args()
     server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
     thread = threading.Thread(target=server.serve_forever, daemon=True)
