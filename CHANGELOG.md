@@ -4,6 +4,16 @@
 `ROADMAP.md`；数字类指标（行数、用例数、二进制体积）以
 `python tools/metrics.py` 为准，不在本文件写死。
 
+## Unreleased（2026-11-16）
+
+- 静态路由恢复增加 history.pushState / replaceState 第三个参数的字面量 URL，
+  保留 `kind=route` 与 history 来源；复用现有 chunk/路由开关，不执行脚本。
+- URL 对照脚本每次使用独立 run 目录；成功退出但结果缺失、损坏或存在多份 jsowl 报告
+  时明确标记失败、记录 output_errors，并返回非零状态，不再静默漏统计。
+- 验证：8 项 Python 针对性测试；Go parse、internal/crawler 和 browcrawler/internal/crawl
+  包测试通过；本地三类样本的 12 次采集正常完成。SPA 样本 basecrawler 命中由 3/5 提升到 4/5，
+  本轮结果见 `tools/samples/jsowl-history-fix/run-061hwshp/summary.json`，不代表全站召回率。
+
 ## v0.5.0（2026-11-13）
 
 ### 发布与 CI 门禁（2026-11-13）

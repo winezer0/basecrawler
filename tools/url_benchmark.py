@@ -10,6 +10,7 @@ import hashlib
 import json
 from pathlib import Path
 import subprocess
+import tempfile
 import threading
 
 import compare_tools
@@ -52,8 +53,7 @@ class Handler(BaseHTTPRequestHandler):
 
 
 def run(args, server):
-    out = Path(args.output).resolve()
-    out.mkdir(parents=True, exist_ok=True)
+    out = prepare_output(args.output)
     base = f'http://127.0.0.1:{server.server_port}'
     chrome = str(Path(args.chrome).resolve()).replace('\\', '/')
     brow_config = out / 'brow.yaml'
@@ -105,7 +105,14 @@ def run(args, server):
     print(f'Raw results and manifest: {out}', flush=True)
     summary = summarize(out)
     (out / 'summary.json').write_text(json.dumps(summary, indent=2), encoding='utf-8')
-    return any(job['exit'] != 0 for job in manifest['commands'])
+    return any(case['failed_tools'] for case in summary.values())
+
+
+def prepare_output(root):
+    """Never reuse artifacts from an earlier invocation, even after a crash."""
+    root = Path(root).resolve()
+    root.mkdir(parents=True, exist_ok=True)
+    return Path(tempfile.mkdtemp(prefix='run-', dir=root))
 
 
 def summarize(out):
@@ -115,20 +122,41 @@ def summarize(out):
     for case, expected in manifest['expected'].items():
         directory = out / case
         failed = {j['name'] for j in manifest['commands'] if j['case'] == case and j['exit'] != 0}
+        scheduled = {j['name'] for j in manifest['commands'] if j['case'] == case}
+        errors = {}
         populations = {}
-        for name, filename in [('basecrawler', 'basecrawler.jsonl'),
-                               ('browcrawler_discovered', 'discovered.jsonl'),
-                               ('browcrawler_requests', 'traffic.jsonl')]:
-            tool = 'browcrawler' if name.startswith('browcrawler') else name
-            if tool not in failed and (directory / filename).exists():
-                populations[name] = compare_tools.load_basecrawler(directory / filename)
+        def read_rows(path):
+            rows = compare_tools.load_basecrawler(path)
+            if any(not isinstance(row, dict) or not isinstance(row.get('url'), str) for row in rows):
+                raise ValueError('expected JSONL records with string url fields')
+            return rows
+
+        for tool, files in [('basecrawler', [('basecrawler', 'basecrawler.jsonl')]),
+                            ('browcrawler', [('browcrawler_discovered', 'discovered.jsonl'),
+                                             ('browcrawler_requests', 'traffic.jsonl')])]:
+            if tool not in scheduled or tool in failed:
+                continue
+            try:
+                loaded = {name: read_rows(directory / filename) for name, filename in files}
+                populations.update(loaded)
+            except (OSError, ValueError, TypeError) as error:
+                failed.add(tool)
+                errors[tool] = str(error)
         if all(n in populations for n in ['browcrawler_discovered', 'browcrawler_requests']):
             populations['browcrawler_combined'] = populations['browcrawler_discovered'] + populations['browcrawler_requests']
         for mode in ['direct', 'browser']:
+            tool = 'jsowl-' + mode
+            if tool not in scheduled or tool in failed:
+                continue
             reports = list((directory / ('owl-' + mode)).glob('*/report.json'))
-            if 'jsowl-' + mode not in failed and len(reports) == 1:
+            try:
+                if len(reports) != 1:
+                    raise ValueError(f'expected exactly one report.json, found {len(reports)}')
                 populations['jsowl_' + mode] = compare_tools.load_jsowl(reports[0])
-        result[case] = {'failed_tools': sorted(failed), 'populations': {}}
+            except (OSError, ValueError, TypeError) as error:
+                failed.add(tool)
+                errors[tool] = str(error)
+        result[case] = {'failed_tools': sorted(failed), 'output_errors': errors, 'populations': {}}
         for name, rows in populations.items():
             found = {compare_tools.strip_query(edge[0]) for edge in
                      compare_tools.discovery_edges(rows, manifest['target'])}

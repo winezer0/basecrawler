@@ -12,6 +12,47 @@ import url_benchmark
 
 
 class ComparisonTests(unittest.TestCase):
+    def test_repeated_runs_have_isolated_directories(self):
+        with tempfile.TemporaryDirectory() as directory:
+            first = url_benchmark.prepare_output(directory)
+            (first / 'old-report.json').write_text('{}', encoding='utf-8')
+            second = url_benchmark.prepare_output(directory)
+            self.assertNotEqual(first, second)
+            self.assertFalse((second / 'old-report.json').exists())
+            self.assertTrue((first / 'old-report.json').exists())
+
+    def test_successful_process_with_invalid_results_is_failed(self):
+        for problem in ['missing', 'duplicate', 'bad-json', 'bad-schema', 'bad-rows']:
+            with self.subTest(problem=problem), tempfile.TemporaryDirectory() as directory:
+                root = Path(directory)
+                (root / 'manifest.json').write_text(json.dumps({'target': 'http://t',
+                    'expected': {'plain': ['/plain']}, 'commands': [
+                        {'case': 'plain', 'name': 'jsowl-direct', 'exit': 0}]}), encoding='utf-8')
+                if problem != 'missing':
+                    for index in range(2 if problem == 'duplicate' else 1):
+                        folder = root / 'plain' / 'owl-direct' / str(index)
+                        folder.mkdir(parents=True)
+                        content = {'bad-json': '{', 'bad-schema': '{}',
+                            'bad-rows': '{"endpoints":[false],"resources":[]}'}.get(problem,
+                            '{"endpoints":[],"resources":[]}')
+                        (folder / 'report.json').write_text(content, encoding='utf-8')
+                summary = url_benchmark.summarize(root)['plain']
+                self.assertEqual(summary['failed_tools'], ['jsowl-direct'])
+                self.assertTrue(summary['output_errors']['jsowl-direct'])
+                self.assertEqual(summary['populations'], {})
+
+    def test_partial_browcrawler_output_does_not_count_as_valid_population(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / 'plain').mkdir()
+            (root / 'plain' / 'discovered.jsonl').write_text('', encoding='utf-8')
+            (root / 'manifest.json').write_text(json.dumps({'target': 'http://t',
+                'expected': {'plain': ['/plain']}, 'commands': [
+                    {'case': 'plain', 'name': 'browcrawler', 'exit': 0}]}), encoding='utf-8')
+            summary = url_benchmark.summarize(root)['plain']
+            self.assertEqual(summary['failed_tools'], ['browcrawler'])
+            self.assertEqual(summary['populations'], {})
+
     def test_runtime_source_uses_referer_and_ignores_external_traffic(self):
         rows = [{"url": "http://t/api", "request_headers": {"Referer": ["http://t/page"]}},
                 {"url": "https://outside.test/api", "request_headers": {}}]

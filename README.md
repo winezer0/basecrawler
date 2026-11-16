@@ -137,6 +137,11 @@ JS 与 CSS 的 source map 声明都可触发解析，`.map` 文件也独立识�
 
 **打包产物里的 chunk 与前端路由（`parse` 包）**
 
+支持从 `history.pushState` / `history.replaceState` 的第三个参数提取字面量 URL，
+包括 `window.history` 和 `globalThis.history` 写法；结果标记为 `kind=route`，
+来源为 `route:history.pushState` / `route:history.replaceState`。
+复用 chunk/路由恢复流程，`--no-chunk-graph` 同时关闭；不求值变量、字符串拼接或带转义的 URL。
+
 懒加载 chunk 和 SPA 路由都不挂在任何静态链接上，普通爬虫看不到。从 bundle 的
 运行时清单里静态恢复两类目标：
 

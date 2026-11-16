@@ -35,6 +35,7 @@ func parseBundle(src []byte) BundleResult {
 	res.Chunks = dedupeChunks(res.Chunks)
 
 	res.Routes = tl.routeTables()
+	res.Routes = append(res.Routes, tl.historyRoutes()...)
 	res.Truncated = tl.truncated
 	return res
 }
@@ -91,6 +92,9 @@ var bundleMarkers = [][]byte{
 // 内容太短、或既没有运行时清单特征也没有路由特征时直接跳过，
 // 避免在每个小脚本上跑一遍词法分析。
 func LooksLikeBundle(src []byte) bool {
+	if bytes.Contains(src, []byte("pushState")) || bytes.Contains(src, []byte("replaceState")) {
+		return true // history calls may be shorter than the general bundle threshold
+	}
 	if hasDynamicImport(src) {
 		return true
 	}

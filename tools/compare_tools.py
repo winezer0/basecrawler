@@ -71,9 +71,17 @@ def load_jsowl(path):
     """Only documented URL populations; never treat sensitive findings as URLs."""
     with open(path, encoding="utf-8-sig") as f:
         report = json.load(f)
+    if not isinstance(report, dict) or not all(field in report for field in ('endpoints', 'resources')):
+        raise ValueError('jsowl report must contain endpoints and resources')
     rows = []
     for field in ("endpoints", "resources"):
-        for item in report.get(field) or []:
+        items = report[field]
+        if items is None:
+            items = []
+        if not isinstance(items, list) or any(not isinstance(item, dict) or
+                not isinstance(item.get('url'), str) for item in items):
+            raise ValueError(f'jsowl {field} must be an array of records with string url fields')
+        for item in items:
             rows.append(dict(item, source=item.get("source") or field,
                              **{"from": item.get("source_url", "")}))
     return rows

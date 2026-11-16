@@ -153,9 +153,11 @@ python tools/url_benchmark.py --basecrawler ../comparison-basecrawler.exe --brow
 
 脚本内置普通链接、ESM 懒加载及 history 路由、按钮/表单三个可控页面，分别运行静态与浏览器模式，
 保存配置、命令、二进制版本及 SHA-256、原始输出、已知预期路径和 `summary.json`。
+每次执行在 `--output` 下创建独立的 `run-*` 目录，实际路径在运行结束时输出，旧结果保留。
 浏览器交互预算均为 5，但两工具计数语义不同，结果不能作为性能或全框架覆盖排名。
 `browcrawler_combined` 为 discovered 与 traffic 的并集；请求记录单列，不把静态发现当成请求成功。
-失败任务记录在 `failed_tools`，不会按零召回统计，脚本在任务失败时返回非零状态。
+失败任务记录在 `failed_tools`，不会按零召回统计；结果文件缺失、格式损坏或 jsowl 报告数量异常
+同样判定失败，原因记录在 `output_errors`，脚本返回非零状态。browcrawler 的发现与流量文件需同时有效。
 
 ## 现代站点基线（ESM / Vite）
 
