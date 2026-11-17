@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/winezer0/basecrawler"
 )
@@ -33,13 +34,14 @@ func validateReportPath(path string, outputs ...string) error {
 	return nil
 }
 
-func writeCompletionReport(path string, r basecrawler.Completion) error {
+func writeCompletionReport(path string, r basecrawler.Completion, elapsed time.Duration) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(struct {
-		Completion basecrawler.Completion `json:"completion"`
-	}{r}, "", "  ")
+		Completion     basecrawler.Completion `json:"completion"`
+		ElapsedSeconds float64                `json:"elapsed_seconds"`
+	}{r, elapsed.Seconds()}, "", "  ")
 	if err != nil {
 		return err
 	}

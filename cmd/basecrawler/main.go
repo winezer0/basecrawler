@@ -23,6 +23,7 @@ import (
 	"strings"
 	"sync"
 	"syscall"
+	"time"
 
 	"github.com/winezer0/basecrawler"
 	"github.com/winezer0/basecrawler/fetcher"
@@ -43,6 +44,7 @@ func main() {
 	if maybePrintVersion(cfg) {
 		return
 	}
+	runStarted := time.Now()
 
 	opts := cfg.Opts
 	if err := validateReportPath(cfg.ReportPath, cfg.OutputPath, cfg.DiscoveryPath, cfg.TestDataOut); err != nil {
@@ -287,7 +289,7 @@ func main() {
 	}
 	completion := crawler.Completion()
 	if cfg.ReportPath != "" {
-		if err := writeCompletionReport(cfg.ReportPath, completion); err != nil {
+		if err := writeCompletionReport(cfg.ReportPath, completion, time.Since(runStarted)); err != nil {
 			outputErr = err
 		}
 	}
