@@ -39,7 +39,7 @@ var nextFlightPatterns = []*regexp.Regexp{
 var flightStringRe = regexp.MustCompile(`"((?:[^"\\]|\\.){2,200})"`)
 
 // maxFlightPaths 限制单页产出，避免超大 payload 把队列灌满。
-const maxFlightPaths = 400
+const maxFlightPaths = 800
 
 // LooksLikeNextFlight 判断一段内联脚本是否是 Next.js 的 RSC 流。
 func LooksLikeNextFlight(script string) bool {
@@ -65,7 +65,7 @@ func FromNextFlightWithLimits(script string, r *base.LimitReport) []base.Request
 		return nil
 	}
 
-	var out []base.Request
+	var routes, chunks []base.Request
 	seen := make(map[string]struct{}, 64)
 	candidates := 0
 	for _, m := range matches {
@@ -87,13 +87,27 @@ func FromNextFlightWithLimits(script string, r *base.LimitReport) []base.Request
 			}
 			seen[p] = struct{}{}
 			candidates++
-			if len(out) < maxFlightPaths {
-				out = append(out, base.Request{
-					Raw: p, Method: "GET", Source: "next-flight", Kind: kind,
-				})
+			request := base.Request{
+				Raw: p, Method: "GET", Source: "next-flight", Kind: kind,
+			}
+			if kind == "chunk" {
+				if len(chunks) < maxFlightPaths {
+					chunks = append(chunks, request)
+				}
+			} else if len(routes) < maxFlightPaths {
+				routes = append(routes, request)
 			}
 		}
 	}
+	// RSC payloads may list hundreds of build assets before their page routes.
+	// Keep the shared output cap, but spend it on navigable routes first.
+	out := make([]base.Request, 0, maxFlightPaths)
+	out = append(out, routes...)
+	chunkBudget := maxFlightPaths - len(out)
+	if chunkBudget > len(chunks) {
+		chunkBudget = len(chunks)
+	}
+	out = append(out, chunks[:chunkBudget]...)
 	r.Record(base.NewLimitEvent(base.LimitNextFlight, candidates, len(out)))
 	return out
 }

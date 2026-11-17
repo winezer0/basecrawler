@@ -24,6 +24,33 @@ func TestNextFlightTruncationStats(t *testing.T) {
 	assertOnlyEvent_nextjs(t, r, base.LimitNextFlight, maxFlightPaths+10, maxFlightPaths)
 }
 
+func TestNextFlightTruncationPrioritizesRoutes(t *testing.T) {
+	const chunkCount = maxFlightPaths + 10
+	const routeCount = 2
+	var b strings.Builder
+	b.WriteString(`self.__next_f.push([1,"`)
+	for i := 0; i < chunkCount; i++ {
+		fmt.Fprintf(&b, `\"/_next/static/chunks/%d.js\",`, i)
+	}
+	for i := 0; i < routeCount; i++ {
+		fmt.Fprintf(&b, `\"/docs/route-%d\",`, i)
+	}
+	b.WriteString(`"])`)
+
+	r := &base.LimitReport{}
+	got := FromNextFlightWithLimits(b.String(), r)
+	if len(got) != maxFlightPaths {
+		t.Fatalf("got %d requests, want %d", len(got), maxFlightPaths)
+	}
+	for i := 0; i < routeCount; i++ {
+		want := fmt.Sprintf("/docs/route-%d", i)
+		if got[i].Raw != want || got[i].Kind != "" {
+			t.Fatalf("request %d = %+v, want prioritized route %q", i, got[i], want)
+		}
+	}
+	assertOnlyEvent_nextjs(t, r, base.LimitNextFlight, chunkCount+routeCount, maxFlightPaths)
+}
+
 func assertOnlyEvent_nextjs(t *testing.T, r *base.LimitReport, kind base.LimitKind, candidates, emitted int) {
 	t.Helper()
 	events := r.Events()
