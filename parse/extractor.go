@@ -262,6 +262,7 @@ func FromHTML(doc *html.Node, o Options) []Request {
 	}
 
 	var out []Request
+	var nextFlightScripts []string
 
 	walkElements(doc, func(n *html.Node) {
 		tag := strings.ToLower(n.Data)
@@ -371,7 +372,14 @@ func FromHTML(doc *html.Node, o Options) []Request {
 				}
 			}
 			if sb.Len() > 0 {
-				out = append(out, fromInlineScript(n, sb.String(), o)...)
+				script := sb.String()
+				if _, inlineJSON := InlineJSONKind(n); inlineJSON {
+					out = append(out, fromInlineScript(n, script, o)...)
+				} else if LooksLikeNextFlight(script) {
+					nextFlightScripts = append(nextFlightScripts, script)
+				} else {
+					out = append(out, FromJS(script, o)...)
+				}
 			}
 		}
 
@@ -384,6 +392,16 @@ func FromHTML(doc *html.Node, o Options) []Request {
 	})
 
 	// 7) 注释里的路径
+	if len(nextFlightScripts) > 0 {
+		flightRequests := FromNextFlightWithLimits(strings.Join(nextFlightScripts, "\n"), o.Limits)
+		if len(flightRequests) > 0 {
+			out = append(out, flightRequests...)
+		} else {
+			for _, script := range nextFlightScripts {
+				out = append(out, FromJS(script, o)...)
+			}
+		}
+	}
 	out = append(out, fromComments(doc)...)
 
 	return out

@@ -84,3 +84,29 @@ func TestFromNextFlightInitStyle(t *testing.T) {
 		}
 	}
 }
+
+func TestFromNextFlightPrefersExplicitURLFields(t *testing.T) {
+	const script = `self.__next_f.push([1,"1:{\"url\":\"/docs/app/page\",\"href\":\"/docs/linked\",\"route\":\"/route-index\",\"file\":\"/source/page.mdx\"}\n"])`
+	got := raws(FromNextFlight(script))
+	for _, want := range []string{"/docs/app/page", "/docs/linked"} {
+		if !contains(got, want) {
+			t.Errorf("missing explicit URL field %q; got %v", want, got)
+		}
+	}
+	for _, ignored := range []string{"/route-index", "/source/page.mdx"} {
+		if contains(got, ignored) {
+			t.Errorf("non-navigation path %q leaked into candidates: %v", ignored, got)
+		}
+	}
+}
+
+func TestFromNextFlightExplicitURLFieldsSuppressBareStringsAcrossPayloads(t *testing.T) {
+	const script = `self.__next_f.push([1,"1:\"/route-index\"\n"]); self.__next_f.push([1,"2:{\"url\":\"/docs/canonical\"}\n"])`
+	got := raws(FromNextFlight(script))
+	if !contains(got, "/docs/canonical") {
+		t.Fatalf("missing explicit URL field: %v", got)
+	}
+	if contains(got, "/route-index") {
+		t.Fatalf("bare route index leaked despite explicit page URLs: %v", got)
+	}
+}

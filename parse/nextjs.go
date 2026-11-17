@@ -38,6 +38,11 @@ var nextFlightPatterns = []*regexp.Regexp{
 // flightStringRe 取 payload 里的字符串字面量。
 var flightStringRe = regexp.MustCompile(`"((?:[^"\\]|\\.){2,200})"`)
 
+// flightURLFieldRe prefers values assigned to navigation fields in serialized
+// React data. The payload also contains route indexes and source filenames
+// that look like paths but are not request URLs.
+var flightURLFieldRe = regexp.MustCompile(`(?i)"(?:url|href)"\s*:\s*"((?:[^"\\]|\\.)*)"`)
+
 // maxFlightPaths 限制单页产出，避免超大 payload 把队列灌满。
 const maxFlightPaths = 800
 
@@ -65,38 +70,36 @@ func FromNextFlightWithLimits(script string, r *base.LimitReport) []base.Request
 		return nil
 	}
 
+	var payloads []string
+	for _, match := range matches {
+		payload, ok := base.UnescapeJSString(match[1])
+		if ok {
+			payloads = append(payloads, payload)
+		}
+	}
+
 	var routes, chunks []base.Request
 	seen := make(map[string]struct{}, 64)
 	candidates := 0
-	for _, m := range matches {
-		payload, ok := base.UnescapeJSString(m[1])
+	for _, raw := range nextFlightCandidateStrings(payloads) {
+		p, kind, ok := nextFlightPath(raw)
 		if !ok {
 			continue
 		}
-		for _, lit := range flightStringRe.FindAllStringSubmatch(payload, -1) {
-			raw, ok := base.UnescapeJSString(lit[1])
-			if !ok {
-				continue
+		if _, dup := seen[p]; dup {
+			continue
+		}
+		seen[p] = struct{}{}
+		candidates++
+		request := base.Request{
+			Raw: p, Method: "GET", Source: "next-flight", Kind: kind,
+		}
+		if kind == "chunk" {
+			if len(chunks) < maxFlightPaths {
+				chunks = append(chunks, request)
 			}
-			p, kind, ok := nextFlightPath(raw)
-			if !ok {
-				continue
-			}
-			if _, dup := seen[p]; dup {
-				continue
-			}
-			seen[p] = struct{}{}
-			candidates++
-			request := base.Request{
-				Raw: p, Method: "GET", Source: "next-flight", Kind: kind,
-			}
-			if kind == "chunk" {
-				if len(chunks) < maxFlightPaths {
-					chunks = append(chunks, request)
-				}
-			} else if len(routes) < maxFlightPaths {
-				routes = append(routes, request)
-			}
+		} else if len(routes) < maxFlightPaths {
+			routes = append(routes, request)
 		}
 	}
 	// RSC payloads may list hundreds of build assets before their page routes.
@@ -110,6 +113,35 @@ func FromNextFlightWithLimits(script string, r *base.LimitReport) []base.Request
 	out = append(out, chunks[:chunkBudget]...)
 	r.Record(base.NewLimitEvent(base.LimitNextFlight, candidates, len(out)))
 	return out
+}
+
+func nextFlightCandidateStrings(payloads []string) []string {
+	var explicit []string
+	for _, payload := range payloads {
+		for _, match := range flightURLFieldRe.FindAllStringSubmatch(payload, -1) {
+			raw, ok := base.UnescapeJSString(match[1])
+			if !ok {
+				continue
+			}
+			if _, _, ok := nextFlightPath(raw); ok {
+				explicit = append(explicit, raw)
+			}
+		}
+	}
+	if len(explicit) > 0 {
+		return explicit
+	}
+
+	var fallback []string
+	for _, payload := range payloads {
+		for _, match := range flightStringRe.FindAllStringSubmatch(payload, -1) {
+			raw, ok := base.UnescapeJSString(match[1])
+			if ok {
+				fallback = append(fallback, raw)
+			}
+		}
+	}
+	return fallback
 }
 
 // nextFlightPath 判断一个 payload 字符串是否是可用地址，并补全缺失的前缀。

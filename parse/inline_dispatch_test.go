@@ -24,6 +24,20 @@ func TestInlineScriptFallsBackWithoutPayload(t *testing.T) {
 //
 // 只跑结构化解析会丢掉 payload 里的绝对外链：它们可能排在 200 条上限之后，
 // 或属于被我们过滤的静态资源，但旧版从同一份 payload 里是能拿到的。
+func TestHTMLCombinesSplitNextFlightURLFields(t *testing.T) {
+	doc := parseHTML(t, `<html><body>
+	<script>self.__next_f.push([1,"1:\"/route-index\"\n"])</script>
+	<script>self.__next_f.push([1,"2:{\"url\":\"/docs/canonical\"}\n"])</script>
+	</body></html>`)
+	got := raws(FromHTML(doc, DefaultOptions()))
+	if !contains(got, "/docs/canonical") {
+		t.Fatalf("missing explicit URL in combined Flight scripts: %v", got)
+	}
+	if contains(got, "/route-index") {
+		t.Fatalf("bare route index leaked from split Flight scripts: %v", got)
+	}
+}
+
 func TestInlineScriptMergesASTAndJSON(t *testing.T) {
 	const payload = `["/docs/4.x","https://scripts.example.com/a.js","/img/logo.svg"]`
 	doc := parseHTML(t, `<html><body><script id="__NUXT_DATA__" type="application/json">`+payload+`</script></body></html>`)
