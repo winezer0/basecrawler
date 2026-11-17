@@ -35,6 +35,7 @@ func parseBundle(src []byte) BundleResult {
 	res.Chunks = dedupeChunks(res.Chunks)
 
 	res.Routes = tl.routeTables()
+	res.Routes = append(res.Routes, tl.nextBuildManifestRoutes()...)
 	res.Routes = append(res.Routes, tl.historyRoutes()...)
 	res.Truncated = tl.truncated
 	return res
@@ -80,7 +81,7 @@ var bundleMarkers = [][]byte{
 	// 但纯 chunk 里可能只剩模块路径，补标记兜底（2026-11-11 对齐 Angular 做法）。
 	[]byte("vue-router"),
 	[]byte("__NUXT__"), []byte("_nuxt/"), []byte("_app/immutable/"),
-	[]byte("buildManifest"), []byte("__data.json"),
+	[]byte("buildManifest"), []byte("__data.json"), []byte("__BUILD_MANIFEST"),
 }
 
 // execMarkers 是「值得真跑一遍」的第二道粗筛。
