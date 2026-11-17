@@ -41,13 +41,17 @@ type Crawler struct {
 	// 与 frontier.seen（入队登记）独立：这里管「实际并发派发」。
 	dispatched map[string]struct{}
 
-	mu               sync.Mutex
-	emitMu           sync.Mutex
-	fetched          int
-	routeExpanded    int
-	results          []Result
-	discoveries      map[string]struct{}
-	discoveryDropped bool
+	mu                 sync.Mutex
+	emitMu             sync.Mutex
+	fetched            int
+	routeExpanded      int
+	results            []Result
+	discoveries        map[string]struct{}
+	discoveryDropped   bool
+	completionMu       sync.Mutex
+	completionReasons  map[string]int
+	completionFinished bool
+	requestsAttempted  int
 }
 
 // task 是一个待抓取项。来源字段会一路带到结果里，
@@ -126,7 +130,7 @@ func (c *Crawler) Close() error {
 // 契约：一实例一采集。Crawl 结束后结果集、已见集合与截断统计均不重置，
 // 第二次调用会直接报错——需要再采一次就再 New 一个实例。
 // Crawler 亦不支持多 goroutine 并发调用 Crawl。
-func (c *Crawler) Crawl(ctx context.Context, seeds ...string) ([]Result, error) {
+func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, runErr error) {
 	if len(seeds) == 0 {
 		return nil, fmt.Errorf("no seed URL provided")
 	}
@@ -137,6 +141,7 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) ([]Result, error) 
 		return nil, fmt.Errorf("crawler already used: one instance per crawl, create a new Crawler")
 	}
 	c.used = true
+	defer func() { c.finishCompletion(ctx, runErr) }()
 
 	current, err := c.seedTasks(seeds)
 	if err != nil {
@@ -197,7 +202,7 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) ([]Result, error) 
 	}
 
 	c.mu.Lock()
-	out := make([]Result, len(c.results))
+	out = make([]Result, len(c.results))
 	copy(out, c.results)
 	c.mu.Unlock()
 	return out, ctx.Err()
@@ -328,14 +333,22 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	// 预留即计数，含最终非 2xx 的页面——它们同样消耗了抓取配额。
 	if c.opts.MaxPagesPerHost > 0 && (t.method == "" || t.method == "GET") &&
 		!c.reservePageSlot(t.url.Host) {
+		c.noteCompletion("host_page_limit", 1)
 		return nil
 	}
+	c.completionMu.Lock()
+	c.requestsAttempted++
+	c.completionMu.Unlock()
 	res, err := c.fetcher.Get(ctx, t.url, t.referer)
 	if err != nil && !isCancellation(err) {
+		c.noteCompletion("request_failure", 1)
 		c.emitError(t.url.String(), err)
 	}
 	if res == nil {
 		return nil
+	}
+	if res.Truncated {
+		c.noteCompletion("response_body_incomplete", 1)
 	}
 
 	// 探测类任务（fuzz 字典 / openapi-probe / robots Disallow）404 即 miss，
@@ -349,6 +362,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 
 	nextDepth := t.depth + 1
 	if c.opts.MaxDepth > 0 && nextDepth > c.opts.MaxDepth {
+		c.noteCompletion("depth_boundary_uninspected", 1)
 		return nil
 	}
 	reqs, doc, base := c.extractAll(res)
@@ -501,6 +515,7 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 	}
 	res := parse2.ParseBundle(body, c.opts.parseOptions(c.limits))
 	if res.Truncated {
+		c.noteCompletion("bundle_scan_limit", 1)
 		// 明确报出来：静默截断会让人误以为「这个包里没有 chunk 清单」
 		c.emitError(source, errBundleTruncated)
 	}
@@ -513,6 +528,7 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 		if err != nil {
 			// 尽力而为的路径：源码形态不匹配时静默跳过，其它错误照常上报。
 			if !errors.Is(err, routeexec2.ErrSkipExec) {
+				c.noteCompletion("analysis_failure", 1)
 				c.emitError(source, err)
 			}
 		} else {
@@ -849,6 +865,7 @@ func (c *Crawler) reserveFetch() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.fetched >= c.opts.MaxURLs {
+		c.noteCompletion("url_limit", 1)
 		return false
 	}
 	c.fetched++
@@ -863,6 +880,7 @@ func (c *Crawler) reserveRouteExpand() bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.routeExpanded >= c.opts.MaxRouteExpand {
+		c.noteCompletion("route_expand_limit", 1)
 		return false
 	}
 	c.routeExpanded++

@@ -161,8 +161,9 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 			break
 		}
 
-		b, err := readBody(resp, f.opts.MaxBodySize)
+		b, truncated, err := readBodyLimited(resp, f.opts.MaxBodySize)
 		out := &Response{
+			Truncated:   truncated,
 			URL:         cur,
 			StatusCode:  resp.StatusCode,
 			Header:      lastHeader,

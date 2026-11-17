@@ -45,6 +45,10 @@ func main() {
 	}
 
 	opts := cfg.Opts
+	if err := validateReportPath(cfg.ReportPath, cfg.OutputPath, cfg.DiscoveryPath, cfg.TestDataOut); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(2)
+	}
 	var discoveryFile *discoveryOutput
 	if cfg.DiscoveryPath != "" {
 		discoveryFile, err = openDiscoveries(cfg.DiscoveryPath, cfg.OutputPath)
@@ -281,6 +285,12 @@ func main() {
 			outputErr = err
 		}
 	}
+	completion := crawler.Completion()
+	if cfg.ReportPath != "" {
+		if err := writeCompletionReport(cfg.ReportPath, completion); err != nil {
+			outputErr = err
+		}
+	}
 	if outputErr != nil {
 		fmt.Fprintf(os.Stderr, "output error: %v\n", outputErr)
 		if file != nil {
@@ -295,6 +305,7 @@ func main() {
 		file.Sync()
 	}
 	if !cfg.Silent {
+		fmt.Fprintf(os.Stderr, "[completion] %s complete=%t reasons=%v\n", completion.Status, completion.Complete, completion.Reasons)
 		fmt.Fprintf(os.Stderr, "\n[done] %d URLs collected", count)
 		if filteredInvalid > 0 {
 			fmt.Fprintf(os.Stderr, "（另有 %d 条被状态码过滤，-s all 可看全量）", filteredInvalid)

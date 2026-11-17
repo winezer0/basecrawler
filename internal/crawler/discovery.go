@@ -35,6 +35,7 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 		return
 	}
 	if c.opts.MaxSeen > 0 && len(c.discoveries) >= c.opts.MaxSeen {
+		c.noteCompletion("source_edge_limit", 1)
 		if !c.discoveryDropped && c.opts.OnError != nil {
 			c.opts.OnError("discovery", fmt.Errorf("source edge limit %d reached; evidence is incomplete", c.opts.MaxSeen))
 		}

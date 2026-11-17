@@ -30,6 +30,7 @@ type Response struct {
 	Header      http.Header
 	ContentType string
 	Body        []byte
+	Truncated   bool // Response body was cut by the byte limit or an interrupted read.
 	// Redirects 记录本次请求经过的每一跳 Location，跳转目标本身也是资产。
 	Redirects []string
 }
@@ -178,12 +179,17 @@ func drainClose(rc io.ReadCloser) {
 // readBody 读取响应体并做透明解压 + 长度截断。
 // 截断而不是报错，是为了拿到大页面的前半部分——资产提取通常在前若干 KB 就已足够。
 func readBody(resp *http.Response, limit int64) ([]byte, error) {
+	body, _, err := readBodyLimited(resp, limit)
+	return body, err
+}
+
+func readBodyLimited(resp *http.Response, limit int64) ([]byte, bool, error) {
 	var reader io.Reader = resp.Body
 	switch strings.ToLower(resp.Header.Get("Content-Encoding")) {
 	case "gzip":
 		zr, err := gzip.NewReader(resp.Body)
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
 		defer zr.Close()
 		reader = zr
@@ -201,14 +207,20 @@ func readBody(resp *http.Response, limit int64) ([]byte, error) {
 	}
 	defer resp.Body.Close()
 
-	buf, err := io.ReadAll(io.LimitReader(reader, limit))
+	buf, err := io.ReadAll(io.LimitReader(reader, limit+1))
 	if err != nil {
 		if len(buf) > 0 {
-			return buf, nil
+			if int64(len(buf)) > limit {
+				buf = buf[:limit]
+			}
+			return buf, true, nil
 		}
-		return nil, err
+		return nil, false, err
 	}
-	return buf, nil
+	if int64(len(buf)) > limit {
+		return buf[:limit], true, nil
+	}
+	return buf, false, nil
 }
 
 // rateLimiter 是一个朴素的令牌桶，按 QPS 匀速放行。

@@ -108,6 +108,16 @@ func (c *Crawler) Limits() []base.LimitEvent {
 	return c.engine.Limits()
 }
 
+type Completion = engine.Completion
+type CompletionReason = engine.CompletionReason
+
+func (c *Crawler) Completion() Completion {
+	if c == nil || c.engine == nil {
+		return Completion{Status: "not_started", Reasons: []CompletionReason{}}
+	}
+	return c.engine.Completion()
+}
+
 // Close releases crawler resources.
 func (c *Crawler) Close() error {
 	if c == nil || c.engine == nil {

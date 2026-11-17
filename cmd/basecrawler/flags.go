@@ -36,6 +36,7 @@ type cliConfig struct {
 	// OutputPath 输出文件路径；空表示 stdout。
 	OutputPath    string
 	DiscoveryPath string
+	ReportPath    string
 	// OutputType 输出格式：json（JSONL）| csv（CSV）| txt（纯 URL），默认 json。
 	OutputType string
 	// Silent 是否只输出 URL、不打汇总。
@@ -100,6 +101,7 @@ type cliSpec struct {
 	RateLimit    int    `kong:"name=rl,default=0,help=global requests per second (0 = unlimited)"`
 	Timeout      int    `kong:"name=timeout,default=10,help=per-request timeout in seconds"`
 	MaxURLs      int    `kong:"name=max-urls,default=2000,help=max pages to fetch"`
+	Report       string `kong:"name=report,help=write scan completion report as JSON"`
 	MaxBody      int64  `kong:"name=max-body,default=2097152,help=max response body bytes"`
 	Scope        string `kong:"name=scope,default=rdn,help=scope: rdn | fqdn | dn | regex | all (aliases: subdomain | same-host | any)"`
 	ScopeRegex   string `kong:"name=scope-regex,default=,help='custom scope regex, used with -scope regex (matches full URL)'"`
@@ -344,6 +346,7 @@ func parseArgs(args []string, errOut io.Writer) (*cliConfig, error) {
 		Opts:            opts,
 		OutputPath:      outputPath,
 		DiscoveryPath:   spec.Discoveries,
+		ReportPath:      spec.Report,
 		OutputType:      outTypeName,
 		Silent:          spec.Silent,
 		Verbose:         spec.Verbose,

@@ -164,6 +164,11 @@ func (e *extractor) collectCalls(root ast.Node) {
 
 func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	obj, name := calleeOf(ce.Callee)
+	// Symbol registry keys are identifiers, even when they contain dots/slashes.
+	// Keep the same literal when it appears in fetch/URL contexts elsewhere.
+	if obj == "Symbol" && name == "for" {
+		return jsext.Request{}, false
+	}
 	args := ce.ArgumentList
 	if len(args) == 0 || name == "" {
 		return jsext.Request{}, false
