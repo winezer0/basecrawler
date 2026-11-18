@@ -95,3 +95,16 @@ func AddParam(dst []string, name string) []string {
 	}
 	return append(dst, name)
 }
+
+// JoinBaseURL applies the static part of common Axios-style baseURL semantics.
+// Absolute request URLs keep their authority; relative endpoints are appended
+// to the configured base path instead of replacing it.
+func JoinBaseURL(baseURL, endpoint string) string {
+	baseURL = strings.TrimSpace(baseURL)
+	endpoint = strings.TrimSpace(endpoint)
+	if baseURL == "" || endpoint == "" || strings.HasPrefix(endpoint, "//") ||
+		strings.HasPrefix(strings.ToLower(endpoint), "http://") || strings.HasPrefix(strings.ToLower(endpoint), "https://") {
+		return endpoint
+	}
+	return strings.TrimRight(baseURL, "/") + "/" + strings.TrimLeft(endpoint, "/")
+}

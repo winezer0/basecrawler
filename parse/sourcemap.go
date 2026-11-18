@@ -27,14 +27,29 @@ func LooksLikeSourceMap(path string, body []byte) bool {
 	if len(head) > 512 {
 		head = head[:512]
 	}
-	return bytes.Contains(head, []byte(`"sources"`)) && bytes.Contains(head, []byte(`"version"`))
+	return bytes.Contains(head, []byte(`"version"`)) &&
+		(bytes.Contains(head, []byte(`"sources"`)) || bytes.Contains(head, []byte(`"sections"`)))
 }
 
 type sourceMapDoc struct {
-	Version        int       `json:"version"`
-	SourceRoot     string    `json:"sourceRoot"`
-	Sources        []string  `json:"sources"`
-	SourcesContent []*string `json:"sourcesContent"`
+	Version        int                `json:"version"`
+	SourceRoot     string             `json:"sourceRoot"`
+	Sources        []string           `json:"sources"`
+	SourcesContent []*string          `json:"sourcesContent"`
+	Sections       []sourceMapSection `json:"sections"`
+}
+
+type sourceMapSection struct {
+	Map json.RawMessage `json:"map"`
+	URL string          `json:"url"`
+}
+
+type sourceMapExtractor struct {
+	out        []base.Request
+	seen       map[string]struct{}
+	seenRaw    map[string]struct{}
+	seenShapes map[string]bool
+	candidates int
 }
 
 // FromSourceMap extracts URL candidates from embedded source code and source names.
@@ -53,48 +68,58 @@ func FromSourceMapWithOptionsAndLimits(body []byte, opts Options, r *base.LimitR
 }
 
 func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.Request {
-	var doc sourceMapDoc
-	if err := json.Unmarshal(body, &doc); err != nil {
-		return nil
-	}
-	if len(doc.Sources) == 0 && len(doc.SourcesContent) == 0 {
-		return nil
-	}
 	if opts.Limits == nil {
 		opts.Limits = limits
 	}
+	x := &sourceMapExtractor{
+		seen:       make(map[string]struct{}),
+		seenRaw:    make(map[string]struct{}),
+		seenShapes: make(map[string]bool),
+	}
+	x.parse(body, opts, 0)
+	if limits != nil {
+		limits.Record(base.NewLimitEvent(base.LimitSourceMap, x.candidates, len(x.out)))
+	}
+	return x.out
+}
 
-	capHint := len(doc.SourcesContent)
-	if len(doc.Sources) > capHint {
-		capHint = len(doc.Sources)
+const (
+	maxSourceMapDepth    = 8
+	maxSourceMapSections = 256
+)
+
+func (x *sourceMapExtractor) parse(body []byte, opts Options, depth int) {
+	var doc sourceMapDoc
+	if err := json.Unmarshal(body, &doc); err != nil {
+		return
 	}
-	if capHint > maxSourceMapEntries {
-		capHint = maxSourceMapEntries
-	}
-	out := make([]base.Request, 0, capHint)
-	seen := make(map[string]struct{}, capHint)
-	seenRaw := make(map[string]struct{}, capHint)
-	seenShapes := make(map[string]bool, capHint)
-	candidates := 0
-	add := func(req base.Request) {
-		req.Raw = strings.TrimSpace(req.Raw)
-		if req.Raw == "" {
+	if len(doc.Sections) > 0 {
+		if depth >= maxSourceMapDepth {
+			x.candidates++
 			return
 		}
-		if req.Method == "" {
-			req.Method = http.MethodGet
+		limit := len(doc.Sections)
+		if limit > maxSourceMapSections {
+			limit = maxSourceMapSections
 		}
-		key := req.Method + "\x00" + req.Raw + "\x00" + req.Confidence
-		if _, duplicate := seen[key]; duplicate {
-			return
+		for _, section := range doc.Sections[:limit] {
+			switch {
+			case len(section.Map) > 0:
+				x.parse(section.Map, opts, depth+1)
+			case usableSourceMapSectionURL(section.URL):
+				x.add(base.Request{
+					Raw: section.URL, Method: http.MethodGet,
+					Source: "sourcemap:section", Attribute: "section", Kind: "resource",
+				})
+			}
 		}
-		seen[key] = struct{}{}
-		seenRaw[req.Method+"\x00"+sourceMapTemplateShape(req.Raw)] = struct{}{}
-		seenShapes[sourceMapTemplateShape(req.Raw)] = true
-		candidates++
-		if len(out) < maxSourceMapEntries {
-			out = append(out, req)
+		if limit < len(doc.Sections) {
+			x.candidates += len(doc.Sections) - limit
 		}
+		return
+	}
+	if len(doc.Sources) == 0 && len(doc.SourcesContent) == 0 {
+		return
 	}
 
 	var literalCandidates []base.Request
@@ -144,7 +169,7 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 			req.Attribute = "sourcesContent"
 			req.Tag = sourceName
 			for _, bound := range bindMapClient(req, clientModules[path.Clean(strings.ReplaceAll(sourceName, `\`, "/"))]) {
-				add(bound)
+				x.add(bound)
 			}
 		}
 		literalCandidates = append(literalCandidates, literals...)
@@ -156,16 +181,16 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 	// broad JS regex results, which also include ordinary frontend routes.
 	for _, req := range literalCandidates {
 		key := req.Method + "\x00" + sourceMapTemplateShape(req.Raw)
-		if _, alreadyFound := seenRaw[key]; alreadyFound {
+		if _, alreadyFound := x.seenRaw[key]; alreadyFound {
 			continue
 		}
 		if req.Attribute == "api-literal" {
-			if seenShapes[sourceMapTemplateShape(req.Raw)] {
+			if x.seenShapes[sourceMapTemplateShape(req.Raw)] {
 				continue
 			}
 		}
 		for _, bound := range bindMapClient(req, clientModules[path.Clean(strings.ReplaceAll(req.Tag, `\`, "/"))]) {
-			add(bound)
+			x.add(bound)
 		}
 	}
 
@@ -180,16 +205,45 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 		if !ok {
 			continue
 		}
-		add(base.Request{
+		x.add(base.Request{
 			Raw: candidate, Method: http.MethodGet,
 			Source: "sourcemap", Attribute: "sources", Tag: "sourcemap",
 		})
 	}
+}
 
-	if limits != nil {
-		limits.Record(base.NewLimitEvent(base.LimitSourceMap, candidates, len(out)))
+func (x *sourceMapExtractor) add(req base.Request) {
+	req.Raw = strings.TrimSpace(req.Raw)
+	if req.Raw == "" {
+		return
 	}
-	return out
+	if req.Method == "" {
+		req.Method = http.MethodGet
+	}
+	key := req.Method + "\x00" + req.Raw + "\x00" + req.Confidence
+	if _, duplicate := x.seen[key]; duplicate {
+		return
+	}
+	x.seen[key] = struct{}{}
+	shape := sourceMapTemplateShape(req.Raw)
+	x.seenRaw[req.Method+"\x00"+shape] = struct{}{}
+	x.seenShapes[shape] = true
+	x.candidates++
+	if len(x.out) < maxSourceMapEntries {
+		x.out = append(x.out, req)
+	}
+}
+
+func usableSourceMapSectionURL(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 2048 {
+		return false
+	}
+	u, err := url.Parse(raw)
+	if err != nil || u.Scheme != "" && !strings.EqualFold(u.Scheme, "http") && !strings.EqualFold(u.Scheme, "https") {
+		return false
+	}
+	return true
 }
 
 // sourceMapAPILiterals recovers literal API paths that an AST extractor may

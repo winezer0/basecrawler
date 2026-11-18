@@ -1,6 +1,7 @@
 package routeexec
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -49,6 +50,8 @@ type ExecOptions struct {
 	// never performs HTTP itself; a missing dependency keeps the existing stub.
 	SourceURL string
 	Modules   map[string][]byte
+	// NuxtContext installs the minimal SSR bootstrap object read by Nuxt asset helpers.
+	NuxtContext bool
 	// OnLimit reports bounded dependency traversal without turning an otherwise
 	// usable static route result into an execution failure.
 	OnLimit func(string)
@@ -105,6 +108,20 @@ globalThis.Image = __stub;
 globalThis.__routers = [];
 globalThis.__exportedRoutes = [];
 ` + webAPIsSrc + timerPrelude + fwStubSrc
+
+const nuxtContextPrelude = `
+var __nuxtConfig = { app: { baseURL: "/", buildAssetsDir: "/_nuxt/", cdnURL: "" } };
+globalThis.__NUXT__ = { config: __nuxtConfig, payload: { config: __nuxtConfig } };
+globalThis.window.__NUXT__ = globalThis.__NUXT__;
+`
+
+func installNuxtContext(vm *goja.Runtime, opts ExecOptions) error {
+	if !opts.NuxtContext {
+		return nil
+	}
+	_, err := vm.RunString(nuxtContextPrelude)
+	return err
+}
 
 // routeCollectSrc 是两条执行路径共用的路由摊平逻辑：
 // children 递归拼接、alias 展开、懒加载字段触发（记 chunk id）。
@@ -244,6 +261,7 @@ JSON.stringify({ routes: __out, chunkIds: __chunkIds });
 // 连不受 vm.Interrupt 约束的解析/转译阶段也不会拖住调用方。
 func ExtractByExec(src []byte, opts ExecOptions) (Result, error) {
 	opts = opts.withDefaults()
+	opts.NuxtContext = opts.NuxtContext || bytes.Contains(src, []byte("__NUXT__"))
 	if len(src) > opts.MaxSourceBytes {
 		return Result{}, fmt.Errorf("%w: 源码 %d 字节超过执行上限 %d", ErrSourceLimit, len(src), opts.MaxSourceBytes)
 	}
@@ -311,6 +329,9 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 
 	if _, err := vm.RunString(execPrelude); err != nil {
 		return Result{}, fmt.Errorf("准备执行环境: %w", err)
+	}
+	if err := installNuxtContext(vm, opts); err != nil {
+		return Result{}, fmt.Errorf("prepare Nuxt context: %w", err)
 	}
 	if _, err := vm.RunString(string(src)); err != nil {
 		if timedOut.Load() {

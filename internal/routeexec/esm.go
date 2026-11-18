@@ -129,6 +129,9 @@ func extractByExecESM(cjs []byte, opts ExecOptions, deadline time.Time) (Result,
 		return Result{}, fmt.Errorf("准备执行环境: %w", err)
 	}
 	// fwStubSrc 必须先于 setup 定义：setup 里的 require 桩会调它。
+	if err := installNuxtContext(vm, opts); err != nil {
+		return Result{}, fmt.Errorf("prepare Nuxt context: %w", err)
+	}
 	if _, err := vm.RunString(fwStubSrc); err != nil {
 		return Result{}, fmt.Errorf("准备路由 stub: %w", err)
 	}

@@ -47,9 +47,13 @@ func Extract(src []byte) ([]jsext.Request, error) {
 		}
 		return nil, err
 	}
-	e := &extractor{vars: map[string]string{}, prefixVars: map[string]bool{}}
+	e := &extractor{
+		vars: map[string]string{}, prefixVars: map[string]bool{},
+		httpClients: map[string]bool{}, clientBases: map[string]string{}, unknownBases: map[string]bool{},
+	}
 	e.collectParameterScopes(f)
 	e.collectConsts(f)
+	e.collectHTTPClients(f)
 	e.collectPrefixVars(f)
 	e.collectCalls(f)
 	e.collectBinaries(f)
@@ -64,8 +68,56 @@ type extractor struct {
 	// var api = "/api/v3" 若后续出现 api + "/x"，它就是前缀而不是端点；
 	// 反之 var ep = "/api/hidden/endpoint" 从未参与拼接，本身就是一个地址。
 	prefixVars      map[string]bool
+	httpClients     map[string]bool
+	clientBases     map[string]string
+	unknownBases    map[string]bool
 	out             []jsext.Request
 	parameterScopes []parameterScope
+}
+
+func (e *extractor) collectHTTPClients(root ast.Node) {
+	capture := func(list []*ast.Binding) {
+		for _, binding := range list {
+			id, ok := binding.Target.(*ast.Identifier)
+			if !ok || binding.Initializer == nil {
+				continue
+			}
+			call, ok := binding.Initializer.(*ast.CallExpression)
+			if !ok {
+				continue
+			}
+			obj, name := calleeOf(call.Callee)
+			if !strings.EqualFold(name, "create") || !(strings.EqualFold(obj, "axios") || obj == "http" || obj == "request") {
+				continue
+			}
+			client := id.Name.String()
+			e.httpClients[client] = true
+			if len(call.ArgumentList) == 0 {
+				continue
+			}
+			baseExpr := e.objField(call.ArgumentList[0], "baseURL")
+			if baseExpr == nil {
+				continue
+			}
+			if raw, certain := e.eval(baseExpr); certain && raw != "" {
+				e.clientBases[client] = raw
+			} else {
+				e.unknownBases[client] = true
+			}
+		}
+	}
+	walk(root, func(n any) {
+		switch v := n.(type) {
+		case *ast.VariableStatement:
+			capture(v.List)
+		case *ast.LexicalDeclaration:
+			capture(v.List)
+		}
+	})
+}
+
+func (e *extractor) isHTTPClient(obj string) bool {
+	return httpClients[obj] || e.httpClients[obj]
 }
 
 type parameterScope struct {
@@ -275,6 +327,12 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	if !urlLike(raw) {
 		return jsext.Request{}, false
 	}
+	if _, verbCall := httpVerbs[strings.ToLower(name)]; verbCall && !strings.ContainsAny(raw, "/?#") && strings.Contains(raw, ".") {
+		return jsext.Request{}, false
+	}
+	if baseURL := e.clientBases[obj]; baseURL != "" {
+		raw = jsext.JoinBaseURL(baseURL, raw)
+	}
 
 	if method == "" {
 		method = e.methodOf(obj, name, args)
@@ -284,6 +342,9 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	conf := jsext.Certain
 	if !certain {
 		conf = jsext.Template
+	}
+	if e.unknownBases[obj] {
+		conf = "clue"
 	}
 	return jsext.Request{
 		URL:            raw,
@@ -448,7 +509,7 @@ func (e *extractor) methodOf(obj, name string, args []ast.Expression) string {
 	lower := strings.ToLower(name)
 
 	// 已知 HTTP 客户端对象上的动词方法：axios.post、$.get、http.delete ...
-	if httpClients[obj] {
+	if e.isHTTPClient(obj) {
 		if m, ok := httpVerbs[lower]; ok {
 			return m
 		}
@@ -498,7 +559,7 @@ func (e *extractor) jsonParamsOf(obj, name string, args []ast.Expression) []stri
 		return nil
 	}
 	lower := strings.ToLower(name)
-	if httpClients[obj] && obj != "$" && obj != "jQuery" && (lower == "post" || lower == "put" || lower == "patch") {
+	if e.isHTTPClient(obj) && obj != "$" && obj != "jQuery" && (lower == "post" || lower == "put" || lower == "patch") {
 		return e.objKeys(args[1])
 	}
 	if lower == "fetch" {
@@ -520,7 +581,7 @@ func (e *extractor) paramsOf(obj, name string, args []ast.Expression) (query, bo
 	second := args[1]
 	lower := strings.ToLower(name)
 
-	if httpClients[obj] {
+	if e.isHTTPClient(obj) {
 		switch lower {
 		case "get", "delete", "head", "options":
 			// axios.get(url, {params:{a,b}}) / $.get(url, {a,b})
@@ -707,13 +768,24 @@ func urlLike(s string) bool {
 	if strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "//") {
 		return true
 	}
-	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") {
+	if strings.HasPrefix(s, "/") {
+		// A single directory-like segment is usually a base path or a browser
+		// token (for example "Edge/"); API routes and module paths have more shape.
+		if strings.HasSuffix(s, "/") && strings.Count(strings.Trim(s, "/"), "/") == 0 {
+			return false
+		}
+		return len(s) > 1
+	}
+	if strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") {
 		return len(s) > 1
 	}
 	// 无前导斜杠时要求含 "/" 或形如 a.b 的扩展名。
 	// 以 "." 开头的字符串一律不认：那是 CSS 选择器（`.blocks`）、
 	// 相对模块（已在上面的分支处理）或省略号，都不是地址。
 	if strings.HasPrefix(s, ".") {
+		return false
+	}
+	if strings.HasSuffix(s, "/") && strings.Count(strings.Trim(s, "/"), "/") == 0 {
 		return false
 	}
 	return strings.Contains(s, "/") || strings.Contains(s, ".")

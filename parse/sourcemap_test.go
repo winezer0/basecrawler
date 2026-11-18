@@ -51,11 +51,47 @@ func TestLooksLikeSourceMap(t *testing.T) {
 		{"/api/orders", `{"version":"1.0","sources":[]}`, true},
 		{"/api/orders", `{"items":[1,2],"total":3}`, false},
 		{"/x", `{"sources":[]}`, false},
+		{"/api/map", `{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["a.js"]}}]}`, true},
 	}
 	for _, c := range cases {
 		if got := LooksLikeSourceMap(c.path, []byte(c.body)); got != c.want {
 			t.Errorf("LooksLikeSourceMap(%q, %q) = %v, want %v", c.path, c.body, got, c.want)
 		}
+	}
+}
+
+func TestFromIndexedSourceMapSections(t *testing.T) {
+	body := []byte(`{
+	  "version": 3,
+	  "sections": [
+	    {"offset":{"line":0,"column":0},"map":{"version":3,"sources":["src/users.ts"],"sourcesContent":["fetch('/api/users');"]}},
+	    {"offset":{"line":20,"column":0},"map":{"version":3,"sources":["src/orders.ts"],"sourcesContent":["axios.post('/api/orders', {id: 1});"]}}
+	  ]
+	}`)
+	got := FromSourceMap(body)
+	want := map[string]string{"GET\x00/api/users": "sourcemap:content", "POST\x00/api/orders": "sourcemap:content"}
+	for _, req := range got {
+		key := req.Method + "\x00" + req.Raw
+		if source, ok := want[key]; ok {
+			if req.Source != source {
+				t.Errorf("%s provenance = %q, want %q", key, req.Source, source)
+			}
+			delete(want, key)
+		}
+	}
+	if len(want) != 0 {
+		t.Fatalf("missing indexed-map API candidates %v; got %+v", want, got)
+	}
+}
+
+func TestIndexedSourceMapExternalSectionsAreResourceRequests(t *testing.T) {
+	body := []byte(`{"version":3,"sections":[{"offset":{"line":0,"column":0},"url":"../maps/part.map"},{"offset":{"line":10,"column":0},"url":"data:application/json,{}"}]}`)
+	got := FromSourceMap(body)
+	if len(got) != 1 {
+		t.Fatalf("got %d section requests, want one: %+v", len(got), got)
+	}
+	if got[0].Raw != "../maps/part.map" || got[0].Source != "sourcemap:section" || got[0].Kind != "resource" {
+		t.Fatalf("external map section metadata = %+v", got[0])
 	}
 }
 

@@ -43,14 +43,18 @@ func Extract(src []byte) ([]jsext.Request, error) {
 
 	e := &extractor{
 		src: src, lang: lang,
-		scopes:     newScopeTable(),
-		prefixVars: map[string]bool{},
-		imports:    map[string]importRef{},
+		scopes:       newScopeTable(),
+		prefixVars:   map[string]bool{},
+		imports:      map[string]importRef{},
+		httpClients:  map[string]bool{},
+		clientBases:  map[string]string{},
+		unknownBases: map[string]bool{},
 	}
 	root := tree.RootNode()
 	// 绑定先建：方法判定发生在收集调用点的当时，映射晚建等于没有。
 	e.collectImportBindings(root)
 	e.collectConsts(root)
+	e.collectHTTPClients(root)
 	e.collectCalls(root)
 	e.collectBinaries(root)
 	e.collectPrefixVars(root)
@@ -68,7 +72,10 @@ type extractor struct {
 	// curScope 是当前遍历位置所在的作用域，由 walk 维护。
 	curScope uint32
 	// prefixVars 记录被当作拼接前缀使用的变量，用于区分 base 常量与完整端点。
-	prefixVars map[string]bool
+	prefixVars   map[string]bool
+	httpClients  map[string]bool
+	clientBases  map[string]string
+	unknownBases map[string]bool
 	// imports 把 import 绑定还原成「本地名 → 来源」，供方法判定使用。
 	imports map[string]importRef
 	out     []jsext.Request
@@ -122,6 +129,43 @@ func (e *extractor) collectConsts(root *gotreesitter.Node) {
 			e.scopes.set(e.curScope, name.Text(e.src), v)
 		}
 	})
+}
+
+func (e *extractor) collectHTTPClients(root *gotreesitter.Node) {
+	e.walk(root, func(n *gotreesitter.Node) {
+		if n.Type(e.lang) != "variable_declarator" {
+			return
+		}
+		name := n.ChildByFieldName("name", e.lang)
+		value := n.ChildByFieldName("value", e.lang)
+		if name == nil || value == nil || name.Type(e.lang) != "identifier" || value.Type(e.lang) != "call_expression" {
+			return
+		}
+		fn := value.ChildByFieldName("function", e.lang)
+		obj, method := e.calleeOf(fn)
+		if !strings.EqualFold(method, "create") || !(strings.EqualFold(obj, "axios") || obj == "http" || obj == "request") {
+			return
+		}
+		client := name.Text(e.src)
+		e.httpClients[client] = true
+		args := namedChildren(value.ChildByFieldName("arguments", e.lang))
+		if len(args) == 0 {
+			return
+		}
+		baseExpr := e.objField(args[0], "baseURL")
+		if baseExpr == nil {
+			return
+		}
+		if raw, certain := e.eval(baseExpr); certain && raw != "" {
+			e.clientBases[client] = raw
+		} else {
+			e.unknownBases[client] = true
+		}
+	})
+}
+
+func (e *extractor) isHTTPClient(obj string) bool {
+	return httpClients[obj] || e.httpClients[obj]
 }
 
 // collectImports 提取静态 import 语句的模块路径（`import x from "./dep.mjs"`）。
@@ -238,6 +282,9 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 	if !urlLike(raw) {
 		return jsext.Request{}, false
 	}
+	if baseURL := e.clientBases[obj]; baseURL != "" {
+		raw = jsext.JoinBaseURL(baseURL, raw)
+	}
 	if method == "" {
 		method = e.methodOf(obj, name, args)
 	}
@@ -246,6 +293,9 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 	conf := jsext.Certain
 	if !certain {
 		conf = jsext.Template
+	}
+	if e.unknownBases[obj] {
+		conf = "clue"
 	}
 	return jsext.Request{
 		URL: raw, Method: method,
@@ -307,7 +357,7 @@ func (e *extractor) methodOf(obj, name string, args []*gotreesitter.Node) string
 		}
 	}
 	lower := strings.ToLower(name)
-	if httpClients[obj] {
+	if e.isHTTPClient(obj) {
 		if m, ok := httpVerbs[lower]; ok {
 			return m
 		}
@@ -351,7 +401,7 @@ func (e *extractor) jsonParamsOf(obj, name string, args []*gotreesitter.Node) []
 		return nil
 	}
 	lower := strings.ToLower(name)
-	if httpClients[obj] && obj != "$" && obj != "jQuery" && (lower == "post" || lower == "put" || lower == "patch") {
+	if e.isHTTPClient(obj) && obj != "$" && obj != "jQuery" && (lower == "post" || lower == "put" || lower == "patch") {
 		return e.objKeys(args[1])
 	}
 	if lower == "fetch" {
@@ -376,7 +426,7 @@ func (e *extractor) paramsOf(obj, name string, args []*gotreesitter.Node) (query
 	second := args[1]
 	lower := strings.ToLower(name)
 
-	if httpClients[obj] {
+	if e.isHTTPClient(obj) {
 		switch lower {
 		case "get", "delete", "head", "options":
 			if p := e.objField(second, "params"); p != nil {
@@ -746,14 +796,24 @@ func urlLike(s string) bool {
 	if strings.HasPrefix(s, "http://") || strings.HasPrefix(s, "https://") || strings.HasPrefix(s, "//") {
 		return true
 	}
-	if strings.HasPrefix(s, "/") || strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") {
+	if strings.HasPrefix(s, "/") {
+		if strings.HasSuffix(s, "/") && strings.Count(strings.Trim(s, "/"), "/") == 0 {
+			return false
+		}
 		return len(s) > 1
 	}
-	// 无前导斜杠时要求含 "/" 或形如 a.b 的扩展名。
+	if strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") {
+		return len(s) > 1
+	}
+	// 无前导斜杠时要求包含路径分隔符或查询串；单个带点的名称
+	// （例如 `nuxtSiteConfig.description`）通常是属性，不是 URL。
 	// 以 "." 开头的字符串一律不认：那是 CSS 选择器（`.blocks`）、
 	// 相对模块（已在上面的分支处理）或省略号，都不是地址。
 	if strings.HasPrefix(s, ".") {
 		return false
 	}
-	return strings.Contains(s, "/") || strings.Contains(s, ".")
+	if strings.HasSuffix(s, "/") && strings.Count(strings.Trim(s, "/"), "/") == 0 {
+		return false
+	}
+	return strings.Contains(s, "/") || strings.ContainsAny(s, "?")
 }
