@@ -362,15 +362,23 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	c.emit(c.resultOf(t, res))
 
 	nextDepth := t.depth + 1
+	reqs, doc, baseURL := c.extractAll(res)
 	if c.opts.MaxDepth > 0 && nextDepth > c.opts.MaxDepth {
-		c.noteCompletion("depth_boundary_uninspected", 1)
+		// Depth bounds navigation, not evidence extracted from a fetched page.
+		// Do not call toTasks here: it admits URLs into the frontier and can
+		// expose interface shapes to automatic testfill beyond this boundary.
+		for _, r := range reqs {
+			if !base.IsStaticAsset(r.Raw) {
+				c.recordDiscovery(r, baseURL, nextDepth, res.URL.String())
+			}
+		}
+		c.noteCompletion("depth_boundary", 1)
 		return nil
 	}
-	reqs, doc, base := c.extractAll(res)
 	// CSP 线索只报告不入队：它是「目标信任哪些域名」的清单，
 	// 抓取价值低（多为域名根，实测 5 个样本只 1 个 200）而信息价值高。
 	if c.opts.CSPHints {
-		c.emitCSPHints(res.Header, base, t.depth, res.URL.String())
+		c.emitCSPHints(res.Header, baseURL, t.depth, res.URL.String())
 	}
 	// curl 代码块只报告不入队：文档里的 endpoint 常在外域
 	// （api.openai.com 之于文档站），且抓了等于真发请求。
@@ -388,7 +396,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 			})
 		}
 	}
-	return c.toTasks(reqs, base, nextDepth, res.URL.String())
+	return c.toTasks(reqs, baseURL, nextDepth, res.URL.String())
 }
 
 // extractAll 从一次响应里穷尽式提取 URL 候选，并返回相对路径的解析基准。

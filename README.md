@@ -527,6 +527,10 @@ basecrawler -u https://target/ --testdata curl --no-testfill -o test.sh
 ```
 
 常用参数（GNU 风格：多字符一律 `--xx`，单字符短名保留 `-u/-d/-c/-o/-O/-s/-v/-k/-i/-H`）：
+深度限制只限制后续导航。已抓取的最大深度页面仍解析链接，并通过
+`--discoveries discoveries.jsonl` 保留未访问候选及来源；这些候选没有 HTTP 状态码，
+不会因边界解析而自动发送 testfill。完成报告以 `depth_boundary` 标记深度限制。
+
 `-d` 深度、`-c` 并发、`-O json|csv|txt` 输出格式、
 `-s` 状态码白名单（默认 ffuf 码表，支持 `200-399` / `all` / `0`）、
 `-S` 状态码黑名单（如 `404,500-599`）、
