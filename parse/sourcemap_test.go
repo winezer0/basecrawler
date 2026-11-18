@@ -146,7 +146,7 @@ func TestSourceMapAPILiteralsRecoversStaticAndTemplateRoutes(t *testing.T) {
 			t.Errorf("missing API literal %q in %+v", raw, got)
 		}
 	}
-	if req := byRaw["/api/users/EXPR?page=EXPR"]; req.Confidence != "template" {
+	if req := byRaw["/api/users/{id}?page={page}"]; req.Confidence != "template" {
 		t.Errorf("dynamic route should be retained as an emit-only template: %+v", req)
 	}
 	for _, raw := range []string{
@@ -156,6 +156,21 @@ func TestSourceMapAPILiteralsRecoversStaticAndTemplateRoutes(t *testing.T) {
 		if _, ok := byRaw[raw]; ok {
 			t.Errorf("unexpected API literal %q in %+v", raw, got)
 		}
+	}
+}
+
+func TestSourceMapMethodsAndNamedTemplates(t *testing.T) {
+	content := "api.get(`/api/widgets/${id}`); api.post<Result<X>>(`/api/widgets/${id}`, {name: value}); api.delete(`/api/widgets/${id}`);"
+	reqs := sourceMapAPILiterals(content, "api.ts")
+	methods := map[string]bool{}
+	for _, req := range reqs {
+		if req.Raw != "/api/widgets/{id}" || req.Attribute != "api-call" {
+			t.Fatalf("lost method/template evidence: %+v", req)
+		}
+		methods[req.Method] = true
+	}
+	if len(methods) != 3 || !methods["GET"] || !methods["POST"] || !methods["DELETE"] {
+		t.Fatalf("lost same-path methods: %+v", reqs)
 	}
 }
 

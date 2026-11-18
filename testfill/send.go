@@ -2,8 +2,10 @@ package testfill
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
 	"net/url"
+	"strings"
 
 	"github.com/winezer0/basecrawler/fetcher"
 	"github.com/winezer0/basecrawler/safety"
@@ -30,10 +32,14 @@ type SendOptions struct {
 // Confirmation 是一条测试请求的发送结论。
 type Confirmation struct {
 	TestRequest
-	StatusCode int    `json:"status_code,omitempty"`
-	Sent       bool   `json:"sent"`
-	SkipReason string `json:"skip_reason,omitempty"`
-	Error      string `json:"error,omitempty"`
+	StatusCode    int    `json:"status_code,omitempty"`
+	Sent          bool   `json:"sent"`
+	SkipReason    string `json:"skip_reason,omitempty"`
+	Error         string `json:"error,omitempty"`
+	ContentType   string `json:"content_type,omitempty"`
+	ResponseBytes int    `json:"response_bytes,omitempty"`
+	BodySHA256    string `json:"body_sha256,omitempty"`
+	ResponseKind  string `json:"response_kind,omitempty"`
 }
 
 // SendRequests 逐条发送测试请求，返回发送结论（顺序与入参一致）。
@@ -44,6 +50,12 @@ func SendRequests(ctx context.Context, reqs []TestRequest, opts SendOptions) []C
 	for _, r := range reqs {
 		c := Confirmation{TestRequest: r}
 		switch {
+		case r.UnresolvedReason != "":
+			c.SkipReason = r.UnresolvedReason
+		case unresolvedURL(r.SentURL()):
+			c.SkipReason = "unresolved_template: URL still contains placeholders"
+		case ctx.Err() != nil:
+			c.SkipReason = "context_cancelled: " + ctx.Err().Error()
 		case opts.Fetcher == nil:
 			c.SkipReason = "无 fetcher，未发送"
 		case !safety.IsSafeMethod(r.Method) && !opts.AllowUnsafe:
@@ -75,12 +87,46 @@ func SendRequests(ctx context.Context, reqs []TestRequest, opts SendOptions) []C
 			c.Sent = true
 			if resp != nil {
 				c.StatusCode = resp.StatusCode
+				c.ContentType = resp.ContentType
+				c.ResponseBytes = len(resp.Body)
+				c.BodySHA256 = fmt.Sprintf("%x", sha256.Sum256(resp.Body))
+				switch {
+				case strings.Contains(strings.ToLower(resp.ContentType), "text/html"):
+					c.ResponseKind = "html_unverified"
+				case strings.Contains(strings.ToLower(resp.ContentType), "json"):
+					c.ResponseKind = "json_response"
+				default:
+					c.ResponseKind = "other_response"
+				}
 			}
 			if err != nil {
 				c.Error = err.Error()
 			}
 		}
 		out = append(out, c)
+	}
+	// Identical HTML from distinct paths is a fallback clue, never proof that
+	// the discovered API exists. Keep the status and fingerprint as evidence.
+	groups := make(map[string]map[string]bool)
+	for _, c := range out {
+		if c.ResponseKind != "html_unverified" || c.Error != "" {
+			continue
+		}
+		u, _ := url.Parse(c.URL)
+		key := u.Scheme + "://" + u.Host + "\x00" + c.BodySHA256
+		if groups[key] == nil {
+			groups[key] = make(map[string]bool)
+		}
+		groups[key][u.Path] = true
+	}
+	for i, c := range out {
+		if c.ResponseKind == "html_unverified" {
+			u, _ := url.Parse(c.URL)
+			key := u.Scheme + "://" + u.Host + "\x00" + c.BodySHA256
+			if len(groups[key]) > 1 {
+				out[i].ResponseKind = "repeated_html"
+			}
+		}
 	}
 	return out
 }

@@ -59,7 +59,8 @@ type Result struct {
 	Kind string `json:"kind,omitempty"`
 	// Params 是从上下文推断出的参数名（表单控件、JS 调用参数对象）。
 	// 只有名字没有取值：真实取值要么在客户端生成，要么需要交互才能得到。
-	Params []string `json:"params,omitempty"`
+	Params         []string `json:"params,omitempty"`
+	JSONBodyParams []string `json:"json_body_params,omitempty"`
 	// ParamValues 是「值可静态确定」的那部分参数：hidden 的默认值、
 	// select/radio/checkbox 的候选集合。只报告候选，不合成 URL——
 	// hidden 值常带 csrf/session，拼出来的地址必然失败。

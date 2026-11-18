@@ -53,7 +53,8 @@ type Result struct {
 	// Kind marks special assets such as bundle chunks, routes, or curl examples.
 	Kind string `json:"kind,omitempty"`
 	// Params contains parameter names inferred from the surrounding context.
-	Params []string `json:"params,omitempty"`
+	Params         []string `json:"params,omitempty"`
+	JSONBodyParams []string `json:"json_body_params,omitempty"`
 	// ParamValues contains statically known form values; these are not appended
 	// to the URL because hidden values commonly contain session or CSRF tokens.
 	ParamValues []base.ParamValue `json:"param_values,omitempty"`

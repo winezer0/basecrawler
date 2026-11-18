@@ -24,7 +24,7 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 	}
 	result := Result{URL: u.String(), Method: r.Method, Source: r.Source, Referer: parent,
 		Depth: depth, Kind: r.Kind, Confidence: r.Confidence, Tag: r.Tag, Attribute: r.Attribute,
-		Params: r.Params, ParamValues: r.ParamValues}
+		Params: r.Params, JSONBodyParams: r.JSONBodyParams, ParamValues: r.ParamValues}
 	key, _ := json.Marshal([]string{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute})
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()

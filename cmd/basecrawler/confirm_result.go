@@ -19,10 +19,11 @@ func confirmResults(cfs []testfill.Confirmation) []basecrawler.Result {
 			continue
 		}
 		out = append(out, basecrawler.Result{
-			URL:        c.SentURL(),
-			Method:     c.Method,
-			Source:     "testfill",
-			StatusCode: c.StatusCode,
+			URL:         c.SentURL(),
+			Method:      c.Method,
+			Source:      "testfill",
+			StatusCode:  c.StatusCode,
+			ContentType: c.ContentType,
 		})
 	}
 	return out

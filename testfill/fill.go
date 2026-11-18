@@ -36,7 +36,7 @@ const (
 
 // kindExact 精确名 → 形态。key 是归一化后的名字。
 var kindExact = map[string]string{
-	"id": kindInt, "page": kindInt, "limit": kindInt, "size": kindInt,
+	"id": kindInt, "page": kindInt, "p": kindInt, "limit": kindInt, "size": kindInt,
 	"count": kindInt, "perpage": kindInt, "pagesize": kindInt,
 	"offset": kindInt, "skip": kindInt, "start": kindInt, "from": kindInt,
 	"uuid": kindUUID, "guid": kindUUID,

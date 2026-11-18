@@ -43,15 +43,20 @@ type Config struct {
 // TestRequest 是一条可执行的测试请求。JSON 字段即 -testdata 的
 // jsonl 输出契约。
 type TestRequest struct {
-	FromURL string            `json:"from_url"`
-	Method  string            `json:"method"`
-	URL     string            `json:"url"`
-	Headers map[string]string `json:"headers,omitempty"`
-	Query   map[string]string `json:"query,omitempty"`
-	Body    string            `json:"body,omitempty"`
-	Notes   []string          `json:"notes,omitempty"`
+	FromURL    string            `json:"from_url"`
+	Method     string            `json:"method"`
+	URL        string            `json:"url"`
+	Headers    map[string]string `json:"headers,omitempty"`
+	Query      map[string]string `json:"query,omitempty"`
+	Body       string            `json:"body,omitempty"`
+	Notes      []string          `json:"notes,omitempty"`
+	Source     string            `json:"source,omitempty"`
+	Confidence string            `json:"confidence,omitempty"`
 	// Fields 是这条请求携带的字段名/参数名，供 safety 做动作关键字判定。
 	Fields []string `json:"fields,omitempty"`
+	// UnresolvedReason keeps an unfillable discovery visible without sending
+	// literal placeholders to the target.
+	UnresolvedReason string `json:"unresolved_reason,omitempty"`
 }
 
 // SentURL 返回这条测试请求实际发出的 URL：把 Query 里填充的测试值合并进
@@ -78,6 +83,7 @@ var assetExts = map[string]struct{}{
 	".webp": {}, ".ico": {}, ".css": {}, ".js": {}, ".mjs": {},
 	".woff": {}, ".woff2": {}, ".ttf": {}, ".otf": {}, ".eot": {},
 	".mp4": {}, ".webm": {}, ".mp3": {}, ".pdf": {},
+	".map": {},
 }
 
 // assetBaseNames 是站点级资产文件名（无扩展名信息也认）。
@@ -177,6 +183,15 @@ func GenerateRequests(results []basecrawler.Result, cfg Config) []TestRequest {
 		cfg.DefaultMethod = "GET"
 	}
 	out := make([]TestRequest, 0, len(results))
+	seen := make(map[string]bool)
+	appendRequest := func(tr TestRequest) {
+		keyData, _ := json.Marshal([]any{tr.Method, tr.SentURL(), tr.Body, tr.Headers})
+		key := string(keyData)
+		if !seen[key] {
+			seen[key] = true
+			out = append(out, tr)
+		}
+	}
 	for _, r := range results {
 		if cfg.MaxRequests > 0 && len(out) >= cfg.MaxRequests {
 			break
@@ -210,11 +225,11 @@ func GenerateRequests(results []basecrawler.Result, cfg Config) []TestRequest {
 		}
 		if r.Kind == "curl" && r.Raw != "" {
 			if tr, ok := fromCurl(r, cfg, src); ok {
-				out = append(out, tr)
+				appendRequest(tr)
 			}
 			continue
 		}
-		out = append(out, fromPlain(r, cfg, src))
+		appendRequest(fromPlain(r, cfg, src))
 	}
 	return out
 }
@@ -226,6 +241,7 @@ func fromCurl(r basecrawler.Result, cfg Config, src ValueSource) (TestRequest, b
 	}
 	tr := TestRequest{
 		FromURL: r.URL,
+		Source:  r.Source, Confidence: r.Confidence,
 		Method:  cmd.Method,
 		URL:     cmd.URL,
 		Headers: map[string]string{},
@@ -234,7 +250,7 @@ func fromCurl(r basecrawler.Result, cfg Config, src ValueSource) (TestRequest, b
 	for k, v := range cmd.Headers {
 		tr.Headers[k] = v
 	}
-	tr.URL = FillTemplate(tr.URL, src)
+	tr.URL, tr.UnresolvedReason = fillURLTemplate(tr.URL, src)
 	if cmd.Body != "" {
 		filled, err := FillJSON(cmd.Body, src)
 		if err == nil && filled != cmd.Body {
@@ -258,8 +274,28 @@ func fromPlain(r basecrawler.Result, cfg Config, src ValueSource) TestRequest {
 	if method == "" {
 		method = cfg.DefaultMethod
 	}
-	tr := TestRequest{FromURL: r.URL, Method: method, URL: r.URL, Headers: map[string]string{}}
-	tr.URL = FillTemplate(tr.URL, src)
+	tr := TestRequest{FromURL: r.URL, Method: method, URL: r.URL, Headers: map[string]string{}, Source: r.Source, Confidence: r.Confidence}
+	tr.URL, tr.UnresolvedReason = fillURLTemplate(tr.URL, src)
+	if r.Source == "sourcemap:content" && r.Attribute == "api-literal" {
+		tr.Notes = append(tr.Notes, "GET probe inferred from an API path literal; source method is unknown")
+	}
+	if len(r.JSONBodyParams) > 0 {
+		body := FillParamsSafe(r.JSONBodyParams, nil, src)
+		encoded, _ := json.Marshal(body)
+		tr.Body = string(encoded)
+		tr.Headers["Content-Type"] = "application/json"
+		tr.Fields = append(tr.Fields, r.JSONBodyParams...)
+		var queryNames []string
+		for _, name := range r.Params {
+			if _, inBody := body[name]; !inBody {
+				queryNames = append(queryNames, name)
+			}
+		}
+		tr.Query = FillParamsSafe(queryNames, nil, src)
+		tr.Notes = append(tr.Notes, "JSON body filled from source object keys; original values are not replayed")
+		applyAuth(&tr, cfg)
+		return tr
+	}
 	if len(r.Params) > 0 || len(r.ParamValues) > 0 {
 		filled := FillParamsSafe(r.Params, r.ParamValues, src)
 		if cfg.UseHiddenValues {

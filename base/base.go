@@ -22,6 +22,8 @@ type Request struct {
 	// Params 是从上下文推断出的参数名（表单控件、JS 调用参数对象）。
 	// 只有名字没有取值——取不到真实值，编造一个反而会污染结果。
 	Params []string
+	// JSONBodyParams are keys of an explicit JSON object passed to an HTTP call.
+	JSONBodyParams []string
 	// ParamValues 是「值可静态确定」的那部分参数：hidden 的默认值、
 	// select/radio/checkbox 的候选集合。只报告候选，不合成 URL。
 	ParamValues []ParamValue

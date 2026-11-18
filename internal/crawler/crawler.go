@@ -57,16 +57,17 @@ type Crawler struct {
 // task 是一个待抓取项。来源字段会一路带到结果里，
 // 便于事后区分「这条 URL 是从 a 标签来的，还是从 JS 里抠出来的」。
 type task struct {
-	url         *url.URL
-	depth       int
-	referer     string
-	source      string
-	attribute   string
-	tag         string
-	method      string
-	kind        string
-	params      []string
-	paramValues []base.ParamValue
+	url            *url.URL
+	depth          int
+	referer        string
+	source         string
+	attribute      string
+	tag            string
+	method         string
+	kind           string
+	params         []string
+	jsonBodyParams []string
+	paramValues    []base.ParamValue
 	// deferPage 表示「同层里可以晚一点抓」的页面类任务。
 	// 静态资源优先，避免大批导航路径把 JS/CSS 的配额抢光（见 orderTasks）。
 	deferPage bool
@@ -573,7 +574,16 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			continue
 		}
 		c.recordDiscovery(r, baseURL, depth, referer)
-		u, ok := c.frontier.Push(r.Raw, baseURL)
+		// Interface shapes are input to testfill, which distinguishes HTTP
+		// methods. Navigation deduplication only keys on URL and would drop
+		// POST/DELETE variants sharing a path with GET.
+		var u *url.URL
+		var ok bool
+		if r.Confidence == "template" || r.Method != "" && r.Method != "GET" {
+			u, ok = c.frontier.Resolve(r.Raw, baseURL)
+		} else {
+			u, ok = c.frontier.Push(r.Raw, baseURL)
+		}
 		if !ok {
 			continue
 		}
@@ -647,17 +657,18 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// 的意义正是「形状 + 参数名」，丢了参数名就只剩一条半成品地址。
 		if r.Confidence == "template" {
 			c.emit(Result{
-				URL:         u.String(),
-				Method:      r.Method,
-				Source:      r.Source,
-				Attribute:   r.Attribute,
-				Tag:         r.Tag,
-				Depth:       depth,
-				Referer:     referer,
-				Confidence:  "template",
-				Kind:        r.Kind,
-				Params:      r.Params,
-				ParamValues: r.ParamValues,
+				URL:            u.String(),
+				Method:         r.Method,
+				Source:         r.Source,
+				Attribute:      r.Attribute,
+				Tag:            r.Tag,
+				Depth:          depth,
+				Referer:        referer,
+				Confidence:     "template",
+				Kind:           r.Kind,
+				Params:         r.Params,
+				JSONBodyParams: r.JSONBodyParams,
+				ParamValues:    r.ParamValues,
 			})
 			continue
 		}
@@ -667,17 +678,18 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// testfill 填充与发送确认的输入（P-2 修正）。
 		if r.Method != "" && r.Method != "GET" {
 			c.emit(Result{
-				URL:         u.String(),
-				Method:      r.Method,
-				Source:      r.Source,
-				Attribute:   r.Attribute,
-				Tag:         r.Tag,
-				Depth:       depth,
-				Referer:     referer,
-				Confidence:  "interface",
-				Kind:        r.Kind,
-				Params:      r.Params,
-				ParamValues: r.ParamValues,
+				URL:            u.String(),
+				Method:         r.Method,
+				Source:         r.Source,
+				Attribute:      r.Attribute,
+				Tag:            r.Tag,
+				Depth:          depth,
+				Referer:        referer,
+				Confidence:     "interface",
+				Kind:           r.Kind,
+				Params:         r.Params,
+				JSONBodyParams: r.JSONBodyParams,
+				ParamValues:    r.ParamValues,
 			})
 			// 授权场景下库调用方可额外按 GET 语义抓一次 action 地址，
 			// 用于发现页面背后的链接；404 由 isProbeSource 丢弃。
@@ -686,24 +698,25 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 					url: u, depth: depth, referer: referer,
 					source: "form-action", method: "GET",
 					attribute: r.Attribute, tag: r.Tag,
-					kind: r.Kind, params: r.Params, paramValues: r.ParamValues,
+					kind: r.Kind, params: r.Params, jsonBodyParams: r.JSONBodyParams, paramValues: r.ParamValues,
 				})
 			}
 			continue
 		}
 		next = append(next, task{
-			url:         u,
-			depth:       depth,
-			referer:     referer,
-			source:      r.Source,
-			attribute:   r.Attribute,
-			tag:         r.Tag,
-			method:      r.Method,
-			kind:        r.Kind,
-			params:      r.Params,
-			paramValues: r.ParamValues,
-			deferPage:   shouldDeferPage(r.Source, r.Attribute, noisy),
-			boost:       r.Source == "json-pagination",
+			url:            u,
+			depth:          depth,
+			referer:        referer,
+			source:         r.Source,
+			attribute:      r.Attribute,
+			tag:            r.Tag,
+			method:         r.Method,
+			kind:           r.Kind,
+			params:         r.Params,
+			jsonBodyParams: r.JSONBodyParams,
+			paramValues:    r.ParamValues,
+			deferPage:      shouldDeferPage(r.Source, r.Attribute, noisy),
+			boost:          r.Source == "json-pagination",
 		})
 	}
 	return next
@@ -796,18 +809,19 @@ func (c *Crawler) resultOf(t task, res *fetcher.Response) Result {
 		method = "GET"
 	}
 	return Result{
-		URL:         res.URL.String(),
-		Method:      method,
-		Source:      src,
-		Attribute:   t.attribute,
-		Tag:         t.tag,
-		Depth:       t.depth,
-		StatusCode:  res.StatusCode,
-		ContentType: res.ContentType,
-		Referer:     t.referer,
-		Kind:        t.kind,
-		Params:      t.params,
-		ParamValues: t.paramValues,
+		URL:            res.URL.String(),
+		Method:         method,
+		Source:         src,
+		Attribute:      t.attribute,
+		Tag:            t.tag,
+		Depth:          t.depth,
+		StatusCode:     res.StatusCode,
+		ContentType:    res.ContentType,
+		Referer:        t.referer,
+		Kind:           t.kind,
+		Params:         t.params,
+		JSONBodyParams: t.jsonBodyParams,
+		ParamValues:    t.paramValues,
 	}
 }
 

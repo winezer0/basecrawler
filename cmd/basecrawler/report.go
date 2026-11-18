@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/winezer0/basecrawler"
+	"github.com/winezer0/basecrawler/testfill"
 )
 
 func validateReportPath(path string, outputs ...string) error {
@@ -34,14 +35,26 @@ func validateReportPath(path string, outputs ...string) error {
 	return nil
 }
 
-func writeCompletionReport(path string, r basecrawler.Completion, elapsed time.Duration) error {
+type runDiagnostics struct {
+	CrawlSeconds    float64           `json:"crawl_seconds"`
+	GenerateSeconds float64           `json:"generate_seconds"`
+	SendSeconds     float64           `json:"send_seconds"`
+	Testfill        *testfill.Summary `json:"testfill,omitempty"`
+}
+
+func writeCompletionReport(path string, r basecrawler.Completion, elapsed time.Duration, diagnostics ...runDiagnostics) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
 		return err
+	}
+	var detail *runDiagnostics
+	if len(diagnostics) > 0 {
+		detail = &diagnostics[0]
 	}
 	data, err := json.MarshalIndent(struct {
 		Completion     basecrawler.Completion `json:"completion"`
 		ElapsedSeconds float64                `json:"elapsed_seconds"`
-	}{r, elapsed.Seconds()}, "", "  ")
+		Diagnostics    *runDiagnostics        `json:"diagnostics,omitempty"`
+	}{r, elapsed.Seconds(), detail}, "", "  ")
 	if err != nil {
 		return err
 	}

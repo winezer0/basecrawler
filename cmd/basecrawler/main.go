@@ -188,7 +188,9 @@ func main() {
 		defer cancelTimeout()
 	}
 
+	crawlStarted := time.Now()
 	results, err := crawler.Crawl(ctx, cfg.URLs...)
+	diagnostics := runDiagnostics{CrawlSeconds: time.Since(crawlStarted).Seconds()}
 	if err != nil && !errors.Is(err, context.Canceled) {
 		fmt.Fprintf(os.Stderr, "crawl error: %v\n", err)
 	}
@@ -197,11 +199,13 @@ func main() {
 	// 不再区分幂等/非幂等方法；发送前由 safety 公共工具包按关键字拦截
 	// 危险动作，并受 --max-testfill 条数上限约束。
 	// 发送不再依赖 --testdata 产物格式，两者可独立使用。
+	generateStarted := time.Now()
 	reqs := testfill.GenerateRequests(results, testfill.Config{
 		AuthHeader:      cfg.TestDataAuth,
 		SiteHosts:       seedHosts(cfg.URLs),
 		UseHiddenValues: cfg.UseHiddenValues,
 	})
+	diagnostics.GenerateSeconds = time.Since(generateStarted).Seconds()
 	var cfs []testfill.Confirmation
 	if cfg.TestFill {
 		f, err := fetcher.New(fetcher.Options{
@@ -221,12 +225,20 @@ func main() {
 			os.Exit(1)
 		}
 		defer f.Close()
+		sendStarted := time.Now()
 		cfs = testfill.SendRequests(ctx, reqs, testfill.SendOptions{
 			Fetcher:     f,
 			AllowUnsafe: cfg.Opts.AllowUnsafeSend,
 			MaxSend:     cfg.MaxTestFill,
 			Safety:      cfg.Safety,
 		})
+		diagnostics.SendSeconds = time.Since(sendStarted).Seconds()
+		summary := testfill.Summarize(cfs)
+		diagnostics.Testfill = &summary
+		if !cfg.Silent {
+			fmt.Fprintf(os.Stderr, "[testfill-detail] generated=%d filled=%d sent=%d skipped=%d unresolved=%d failed=%d responses=%v skip_reasons=%v\n",
+				summary.Generated, summary.Filled, summary.Sent, summary.Skipped, summary.Unresolved, summary.Failed, summary.ResponseKinds, summary.SkipReasons)
+		}
 		if !cfg.Silent {
 			sent, blocked := 0, 0
 			for _, c := range cfs {
@@ -289,7 +301,7 @@ func main() {
 	}
 	completion := crawler.Completion()
 	if cfg.ReportPath != "" {
-		if err := writeCompletionReport(cfg.ReportPath, completion, time.Since(runStarted)); err != nil {
+		if err := writeCompletionReport(cfg.ReportPath, completion, time.Since(runStarted), diagnostics); err != nil {
 			outputErr = err
 		}
 	}
@@ -307,6 +319,7 @@ func main() {
 		file.Sync()
 	}
 	if !cfg.Silent {
+		fmt.Fprintf(os.Stderr, "[timing] crawl=%.3fs generate=%.3fs testfill=%.3fs total=%.3fs\n", diagnostics.CrawlSeconds, diagnostics.GenerateSeconds, diagnostics.SendSeconds, time.Since(runStarted).Seconds())
 		fmt.Fprintf(os.Stderr, "[completion] %s complete=%t reasons=%v\n", completion.Status, completion.Complete, completion.Reasons)
 		fmt.Fprintf(os.Stderr, "\n[done] %d URLs collected", count)
 		if filteredInvalid > 0 {

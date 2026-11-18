@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/url"
 	"path"
+	"regexp"
 	"strings"
 
 	"github.com/winezer0/basecrawler/base"
@@ -73,6 +74,7 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 	out := make([]base.Request, 0, capHint)
 	seen := make(map[string]struct{}, capHint)
 	seenRaw := make(map[string]struct{}, capHint)
+	seenShapes := make(map[string]bool, capHint)
 	candidates := 0
 	add := func(req base.Request) {
 		req.Raw = strings.TrimSpace(req.Raw)
@@ -87,7 +89,8 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 			return
 		}
 		seen[key] = struct{}{}
-		seenRaw[req.Raw] = struct{}{}
+		seenRaw[req.Method+"\x00"+sourceMapTemplateShape(req.Raw)] = struct{}{}
+		seenShapes[sourceMapTemplateShape(req.Raw)] = true
 		candidates++
 		if len(out) < maxSourceMapEntries {
 			out = append(out, req)
@@ -107,21 +110,41 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 			continue
 		}
 
-		var reqs []base.Request
+		var reqs, literals []base.Request
 		if strings.EqualFold(path.Ext(sourceName), ".css") {
 			reqs = FromCSS(*content)
 		} else {
 			reqs = FromJS(*content, opts)
+			literals = sourceMapAPILiterals(*content, sourceName)
 		}
 		for _, req := range reqs {
+			for _, literal := range literals {
+				if sourceMapTemplateShape(req.Raw) == sourceMapTemplateShape(literal.Raw) &&
+					(literal.Attribute == "api-literal" || literal.Method == req.Method) {
+					// Preserve the AST method and parameters; recover the variable
+					// names that the AST's EXPR representation no longer carries.
+					req.Raw = literal.Raw
+					req.JSONBodyParams = append([]string(nil), literal.JSONBodyParams...)
+					break
+				}
+			}
+			// Regex fallback has no request-method knowledge. A recognized
+			// member call takes precedence over its generic GET literal.
+			if req.Source == "js" {
+				for _, literal := range literals {
+					if literal.Attribute == "api-call" && sourceMapTemplateShape(req.Raw) == sourceMapTemplateShape(literal.Raw) {
+						req.Method = literal.Method
+						req.JSONBodyParams = append([]string(nil), literal.JSONBodyParams...)
+						break
+					}
+				}
+			}
 			req.Source = "sourcemap:content"
 			req.Attribute = "sourcesContent"
 			req.Tag = sourceName
 			add(req)
 		}
-		if !strings.EqualFold(path.Ext(sourceName), ".css") {
-			literalCandidates = append(literalCandidates, sourceMapAPILiterals(*content, sourceName)...)
-		}
+		literalCandidates = append(literalCandidates, literals...)
 	}
 
 	// AST extraction combines expressions and understands request methods, while
@@ -129,8 +152,14 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 	// Recover only API/version-prefixed string literals here; do not union the
 	// broad JS regex results, which also include ordinary frontend routes.
 	for _, req := range literalCandidates {
-		if _, alreadyFound := seenRaw[req.Raw]; alreadyFound {
+		key := req.Method + "\x00" + sourceMapTemplateShape(req.Raw)
+		if _, alreadyFound := seenRaw[key]; alreadyFound {
 			continue
+		}
+		if req.Attribute == "api-literal" {
+			if seenShapes[sourceMapTemplateShape(req.Raw)] {
+				continue
+			}
 		}
 		add(req)
 	}
@@ -160,14 +189,20 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 
 // sourceMapAPILiterals recovers literal API paths that an AST extractor may
 // miss. The JS lexer keeps comments and regular-expression bodies out of the
-// candidate stream. Templates are emitted as EXPR-shaped clues and remain
-// emit-only through Confidence="template".
+// candidate stream. Named templates remain emit-only in the crawl queue and
+// are passed to the CLI's automatic testfill stage.
 func sourceMapAPILiterals(content, sourceName string) []base.Request {
 	src := []byte(content)
 	lexer := NewLexer(src)
+	var tokens []Token
+	for token := lexer.Next(); token.Kind != TokEOF; token = lexer.Next() {
+		if token.Kind != TokComment {
+			tokens = append(tokens, token)
+		}
+	}
 	seen := make(map[string]struct{})
 	var out []base.Request
-	for token := lexer.Next(); token.Kind != TokEOF; token = lexer.Next() {
+	for index, token := range tokens {
 		if token.Kind != TokString && token.Kind != TokTemplate {
 			continue
 		}
@@ -201,21 +236,70 @@ func sourceMapAPILiterals(content, sourceName string) []base.Request {
 		if base.IsStaticAsset(raw) {
 			continue
 		}
-		if _, duplicate := seen[raw]; duplicate {
+		method := sourceMapCallMethod(tokens, index, src)
+		attribute := "api-call"
+		if method == "" {
+			method, attribute = http.MethodGet, "api-literal"
+		}
+		key := method + "\x00" + raw
+		if _, duplicate := seen[key]; duplicate {
 			continue
 		}
-		seen[raw] = struct{}{}
+		seen[key] = struct{}{}
 		confidence := ""
 		if dynamic {
 			confidence = "template"
 		}
 		out = append(out, base.Request{
-			Raw: raw, Method: http.MethodGet,
-			Source: "sourcemap:content", Attribute: "api-literal", Tag: sourceName,
-			Confidence: confidence,
+			Raw: raw, Method: method,
+			Source: "sourcemap:content", Attribute: attribute, Tag: sourceName,
+			Confidence:     confidence,
+			JSONBodyParams: sourceMapJSONKeys(tokens, index, src, method),
 		})
 	}
 	return out
+}
+
+func sourceMapJSONKeys(tokens []Token, index int, src []byte, method string) []string {
+	if method != "POST" && method != "PUT" && method != "PATCH" {
+		return nil
+	}
+	if index+2 >= len(tokens) || tokens[index+1].Text(src) != "," || tokens[index+2].Text(src) != "{" {
+		return nil
+	}
+	var keys []string
+	depth, expectKey := 1, true
+	for i := index + 3; i < len(tokens) && depth > 0; i++ {
+		token := tokens[i]
+		text := token.Text(src)
+		if depth == 1 && expectKey && (token.Kind == TokIdent || token.Kind == TokString) && i+1 < len(tokens) {
+			next := tokens[i+1].Text(src)
+			if next == ":" || next == "," || next == "}" {
+				name := token.Value(src)
+				found := false
+				for _, key := range keys {
+					if key == name {
+						found = true
+					}
+				}
+				if !found {
+					keys = append(keys, name)
+				}
+			}
+			expectKey = false
+		}
+		switch text {
+		case "{", "[", "(":
+			depth++
+		case "}", "]", ")":
+			depth--
+		case ",":
+			if depth == 1 {
+				expectKey = true
+			}
+		}
+	}
+	return keys
 }
 
 func normalizeSourceMapLiteral(value string) string {
@@ -250,10 +334,56 @@ func replaceSourceMapExpressions(value string) (string, bool) {
 		if depth != 0 {
 			return "", false
 		}
-		out.WriteString("EXPR")
+		expression := strings.TrimSpace(value[i+2 : j-1])
+		if sourceMapVariable.MatchString(expression) {
+			parts := strings.Split(expression, ".")
+			out.WriteString("{" + parts[len(parts)-1] + "}")
+		} else {
+			out.WriteString("EXPR")
+		}
 		i = j
 	}
 	return out.String(), true
+}
+
+var sourceMapVariable = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*$`)
+var sourceMapNamedSlot = regexp.MustCompile(`\{[A-Za-z_][A-Za-z0-9_]*\}`)
+
+func sourceMapTemplateShape(raw string) string {
+	return sourceMapNamedSlot.ReplaceAllString(raw, "EXPR")
+}
+
+// Recognize obj.post<T>('/api/...') without executing TypeScript. This is
+// deliberately limited to an explicit HTTP member call and its first argument.
+func sourceMapCallMethod(tokens []Token, index int, src []byte) string {
+	i := index - 1
+	if i < 0 || tokens[i].Text(src) != "(" {
+		return ""
+	}
+	i--
+	if i >= 0 && tokens[i].Text(src) == ">" {
+		depth := 1
+		for i--; i >= 0 && depth > 0; i-- {
+			switch tokens[i].Text(src) {
+			case ">":
+				depth++
+			case "<":
+				depth--
+			}
+		}
+		if depth != 0 {
+			return ""
+		}
+	}
+	if i < 2 || tokens[i].Kind != TokIdent || tokens[i-1].Text(src) != "." {
+		return ""
+	}
+	method := strings.ToUpper(tokens[i].Text(src))
+	switch method {
+	case "GET", "POST", "PUT", "PATCH", "DELETE", "HEAD", "OPTIONS":
+		return method
+	}
+	return ""
 }
 
 func sourceMapAPIPath(raw string) bool {
