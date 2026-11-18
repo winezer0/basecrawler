@@ -282,6 +282,9 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 	if !urlLike(raw) {
 		return jsext.Request{}, false
 	}
+	if _, verbCall := httpVerbs[strings.ToLower(name)]; verbCall && !strings.ContainsAny(raw, "/?#") && strings.Contains(raw, ".") {
+		return jsext.Request{}, false
+	}
 	if baseURL := e.clientBases[obj]; baseURL != "" {
 		raw = jsext.JoinBaseURL(baseURL, raw)
 	}
@@ -805,15 +808,13 @@ func urlLike(s string) bool {
 	if strings.HasPrefix(s, "./") || strings.HasPrefix(s, "../") {
 		return len(s) > 1
 	}
-	// 无前导斜杠时要求包含路径分隔符或查询串；单个带点的名称
-	// （例如 `nuxtSiteConfig.description`）通常是属性，不是 URL。
-	// 以 "." 开头的字符串一律不认：那是 CSS 选择器（`.blocks`）、
-	// 相对模块（已在上面的分支处理）或省略号，都不是地址。
+	// Bare dotted tokens remain candidates in URL-taking calls for parity with Goja.
+	// HTTP verb calls filter property-shaped tokens in fromCall.
 	if strings.HasPrefix(s, ".") {
 		return false
 	}
 	if strings.HasSuffix(s, "/") && strings.Count(strings.Trim(s, "/"), "/") == 0 {
 		return false
 	}
-	return strings.Contains(s, "/") || strings.ContainsAny(s, "?")
+	return strings.Contains(s, "/") || strings.Contains(s, ".")
 }

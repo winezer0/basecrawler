@@ -217,6 +217,12 @@ func bindMapClient(req base.Request, m *mapModule) []base.Request {
 		if b == "" {
 			if unsafeBinding || len(m.clients) > 1 || !m.environment[binding] {
 				copy.Confidence = "clue"
+			} else if copy.Confidence == "clue" {
+				// A single recognized API client whose baseURL comes from a build
+				// environment variable is unresolved here, but the crawler can
+				// correlate it with a sibling compiled bundle. Keep it eligible for
+				// that context pass instead of dropping it as an ordinary clue.
+				copy.Confidence = ""
 			}
 		} else {
 			u, e := url.Parse(req.Raw)

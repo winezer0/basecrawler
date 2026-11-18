@@ -43,7 +43,7 @@ func TestUnknownAxiosBaseURLIsAClue(t *testing.T) {
 }
 
 func TestURLLikeRejectsPropertyNamesAndSingleSegmentFolders(t *testing.T) {
-	got, err := Extract([]byte(`fetch("Comlink.endpoint"); fetch("Edge/"); fetch("/api/orders");`))
+	got, err := Extract([]byte(`client.get("Comlink.endpoint"); fetch("Edge/"); fetch("/api/orders");`))
 	if err != nil {
 		t.Fatal(err)
 	}

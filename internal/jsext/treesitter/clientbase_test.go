@@ -43,11 +43,18 @@ func TestUnknownAxiosBaseURLIsAClue(t *testing.T) {
 }
 
 func TestURLLikeRejectsPropertyNamesAndSingleSegmentFolders(t *testing.T) {
-	got, err := Extract([]byte(`fetch("Comlink.endpoint"); fetch("Edge/"); fetch("/api/orders");`))
+	got, err := Extract([]byte(`client.get("Comlink.endpoint"); fetch("react.element"); fetch("Edge/"); fetch("/api/orders");`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].URL != "/api/orders" {
+	if len(got) != 2 {
 		t.Fatalf("unexpected URL candidates: %+v", got)
+	}
+	seen := map[string]bool{}
+	for _, req := range got {
+		seen[req.URL] = true
+	}
+	if !seen["react.element"] || !seen["/api/orders"] {
+		t.Fatalf("dotted fetch endpoint was dropped or property name leaked: %+v", got)
 	}
 }

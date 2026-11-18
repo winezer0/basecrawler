@@ -10,10 +10,11 @@ import (
 )
 
 type parserGoldCase struct {
-	name   string
-	parse  func() []parse.Request
-	want   []string
-	params map[string][]string
+	name           string
+	parse          func() []parse.Request
+	want           []string
+	params         map[string][]string
+	jsonBodyParams map[string][]string
 }
 
 func TestParserGoldset(t *testing.T) {
@@ -34,7 +35,7 @@ func TestParserGoldset(t *testing.T) {
 		{
 			name: "javascript-methods-and-static-prefix",
 			parse: func() []parse.Request {
-				return parse.ParseJS(`fetch("/api/users?page=1"); axios.post("/api/orders", {id: 1}); const API="/api/v2"; fetch(API+"/health");`, astOptions)
+				return parse.ParseJS([]byte(`fetch("/api/users?page=1"); axios.post("/api/orders", {id: 1}); const API="/api/v2"; fetch(API+"/health");`), astOptions)
 			},
 			want:   []string{"GET /api/users?page=1", "POST /api/orders", "GET /api/v2/health"},
 			params: map[string][]string{"POST /api/orders": {"id"}},
@@ -59,8 +60,8 @@ func TestParserGoldset(t *testing.T) {
 				body := []byte(`{"version":3,"sections":[{"offset":{"line":0,"column":0},"map":{"version":3,"sources":["users.ts"],"sourcesContent":["fetch('/api/users')"]}},{"offset":{"line":1,"column":0},"map":{"version":3,"sources":["orders.ts"],"sourcesContent":["axios.post('/api/orders',{id:1})"]}}]}`)
 				return parse.ParseSourceMap(body)
 			},
-			want:   []string{"GET /api/users", "POST /api/orders"},
-			params: map[string][]string{"POST /api/orders": {"id"}},
+			want:           []string{"GET /api/users", "POST /api/orders"},
+			jsonBodyParams: map[string][]string{"POST /api/orders": {"id"}},
 		},
 		{
 			name: "openapi-methods",
@@ -107,6 +108,14 @@ func TestParserGoldset(t *testing.T) {
 					sort.Strings(wantParams)
 					if fmt.Sprint(gotParams) != fmt.Sprint(wantParams) {
 						t.Errorf("%q parameters = %v, want %v", key, gotParams, wantParams)
+					}
+				}
+				if wantParams, ok := tc.jsonBodyParams[key]; ok {
+					gotParams := append([]string(nil), req.JSONBodyParams...)
+					sort.Strings(gotParams)
+					sort.Strings(wantParams)
+					if fmt.Sprint(gotParams) != fmt.Sprint(wantParams) {
+						t.Errorf("%q JSON body parameters = %v, want %v", key, gotParams, wantParams)
 					}
 				}
 			}
