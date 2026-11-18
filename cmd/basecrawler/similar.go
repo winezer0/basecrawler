@@ -4,9 +4,13 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"os"
+	"sort"
+	"strings"
 
+	"github.com/winezer0/basecrawler"
 	"github.com/winezer0/requestfilter"
 )
 
@@ -20,6 +24,43 @@ type similarFilter struct {
 	session *requestfilter.Session
 	allowed int
 	dropped int
+	shapes  map[string]*similarFilter
+}
+
+// AllowResult keeps methods and known parameter contracts separate. Treating
+// every result as a bodyless GET would hide POST/DELETE and JSON-body variants.
+func (f *similarFilter) AllowResult(r basecrawler.Result) bool {
+	method := strings.ToUpper(r.Method)
+	if method == "" {
+		method = "GET"
+	}
+	params := append([]string(nil), r.Params...)
+	body := append([]string(nil), r.JSONBodyParams...)
+	sort.Strings(params)
+	sort.Strings(body)
+	if method == "GET" && len(params) == 0 && len(body) == 0 {
+		return f.Allow(r.URL)
+	}
+	key, _ := json.Marshal([]any{method, params, body})
+	if f.shapes == nil {
+		f.shapes = make(map[string]*similarFilter)
+	}
+	child := f.shapes[string(key)]
+	if child == nil {
+		var err error
+		child, err = newSimilarFilter()
+		if err != nil {
+			f.allowed++
+			return true
+		}
+		f.shapes[string(key)] = child
+	}
+	if child.Allow(r.URL) {
+		f.allowed++
+		return true
+	}
+	f.dropped++
+	return false
 }
 
 // newSimilarFilter 建立覆盖参数策略会话。
@@ -72,6 +113,9 @@ func (f *similarFilter) Allow(rawURL string) bool {
 
 // Close 释放会话资源。
 func (f *similarFilter) Close() {
+	for _, child := range f.shapes {
+		child.Close()
+	}
 	if f.session != nil {
 		f.session.Close()
 	}

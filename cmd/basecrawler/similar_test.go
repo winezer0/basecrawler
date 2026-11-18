@@ -1,6 +1,31 @@
 package main
 
-import "testing"
+import (
+	"github.com/winezer0/basecrawler"
+	"testing"
+)
+
+func TestSimilarFilterPreservesInterfaceContracts(t *testing.T) {
+	f, err := newSimilarFilter()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	rows := []basecrawler.Result{
+		{URL: "https://x/api/items", Method: "GET"},
+		{URL: "https://x/api/items", Method: "POST", JSONBodyParams: []string{"name"}},
+		{URL: "https://x/api/items", Method: "DELETE"},
+		{URL: "https://x/api/items", Method: "POST", JSONBodyParams: []string{"name", "type"}},
+	}
+	for _, r := range rows {
+		if !f.AllowResult(r) {
+			t.Fatalf("distinct contract filtered: %+v", r)
+		}
+		if f.AllowResult(r) {
+			t.Fatalf("duplicate contract allowed: %+v", r)
+		}
+	}
+}
 
 // TestSimilarFilterCollapsesPathIDs 验证同形状动态段被归并。
 func TestSimilarFilterCollapsesPathIDs(t *testing.T) {

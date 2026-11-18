@@ -48,6 +48,7 @@ func Extract(src []byte) ([]jsext.Request, error) {
 		return nil, err
 	}
 	e := &extractor{vars: map[string]string{}, prefixVars: map[string]bool{}}
+	e.collectParameterScopes(f)
 	e.collectConsts(f)
 	e.collectPrefixVars(f)
 	e.collectCalls(f)
@@ -62,8 +63,50 @@ type extractor struct {
 	// prefixVars 记录「被当作拼接前缀使用」的变量名。
 	// var api = "/api/v3" 若后续出现 api + "/x"，它就是前缀而不是端点；
 	// 反之 var ep = "/api/hidden/endpoint" 从未参与拼接，本身就是一个地址。
-	prefixVars map[string]bool
-	out        []jsext.Request
+	prefixVars      map[string]bool
+	out             []jsext.Request
+	parameterScopes []parameterScope
+}
+
+type parameterScope struct {
+	start, end int
+	names      map[string]bool
+}
+
+func (e *extractor) collectParameterScopes(root ast.Node) {
+	walk(root, func(n any) {
+		var params *ast.ParameterList
+		var node ast.Node
+		switch v := n.(type) {
+		case *ast.FunctionLiteral:
+			params = v.ParameterList
+			node = v
+		case *ast.ArrowFunctionLiteral:
+			params = v.ParameterList
+			node = v
+		default:
+			return
+		}
+		if params == nil {
+			return
+		}
+		names := map[string]bool{}
+		for _, b := range params.List {
+			walk(b.Target, func(x any) {
+				if id, ok := x.(*ast.Identifier); ok {
+					names[id.Name.String()] = true
+				}
+			})
+		}
+		if params.Rest != nil {
+			walk(params.Rest, func(x any) {
+				if id, ok := x.(*ast.Identifier); ok {
+					names[id.Name.String()] = true
+				}
+			})
+		}
+		e.parameterScopes = append(e.parameterScopes, parameterScope{int(node.Idx0()), int(node.Idx1()), names})
+	})
 }
 
 // collectConsts 收集 `var X = "字面量"`，供常量传播使用。
@@ -131,6 +174,9 @@ func endpointShaped(s string) bool {
 	if strings.ContainsAny(s, "?#") {
 		return true
 	}
+	if strings.HasSuffix(s, "/") {
+		return false
+	}
 	trimmed := strings.Trim(s, "/")
 	if segs := strings.Count(trimmed, "/") + 1; segs >= 3 {
 		return true
@@ -139,8 +185,10 @@ func endpointShaped(s string) bool {
 	if i := strings.LastIndex(trimmed, "/"); i >= 0 {
 		last = trimmed[i+1:]
 	}
-	return strings.Contains(last, ".")
+	return strings.Contains(last, ".") || (strings.Count(trimmed, "/") >= 1 && !versionSegment.MatchString(last))
 }
+
+var versionSegment = regexp.MustCompile(`^v\d+(\.\d+)*$`)
 
 // markIdent 把表达式里的标识符记进集合。
 func markIdent(set map[string]bool, x ast.Expression) {
@@ -515,6 +563,11 @@ func (e *extractor) eval(n ast.Expression) (string, bool) {
 	case *ast.StringLiteral:
 		return v.Value.String(), true
 	case *ast.Identifier:
+		for _, scope := range e.parameterScopes {
+			if int(v.Idx0()) >= scope.start && int(v.Idx0()) < scope.end && scope.names[v.Name.String()] {
+				return "EXPR", false
+			}
+		}
 		if s, ok := e.vars[v.Name.String()]; ok {
 			return s, true
 		}

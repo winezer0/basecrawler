@@ -18,13 +18,15 @@ type scopeTable struct {
 	// vars 是 scopeID → 名字 → 字面值。
 	vars map[uint32]map[string]string
 	// parent 是 scopeID → 父作用域 ID，用于沿链向上查找。
-	parent map[uint32]uint32
+	parent     map[uint32]uint32
+	parameters map[uint32]map[string]bool
 }
 
 func newScopeTable() *scopeTable {
 	return &scopeTable{
-		vars:   map[uint32]map[string]string{},
-		parent: map[uint32]uint32{},
+		vars:       map[uint32]map[string]string{},
+		parent:     map[uint32]uint32{},
+		parameters: map[uint32]map[string]bool{},
 	}
 }
 
@@ -58,6 +60,9 @@ func (s *scopeTable) lookup(name string, scope uint32) (string, bool) {
 				return v, true
 			}
 		}
+		if s.parameters[cur][name] {
+			return "", false
+		}
 		next, ok := s.parent[cur]
 		if !ok || next == cur {
 			return "", false
@@ -83,6 +88,28 @@ func (e *extractor) enterScope(n *gotreesitter.Node) (uint32, bool) {
 		"method_definition":
 		id := n.StartByte()
 		e.scopes.declare(id, e.curScope)
+		if e.scopes.parameters[id] == nil {
+			e.scopes.parameters[id] = map[string]bool{}
+			var bind func(*gotreesitter.Node)
+			bind = func(p *gotreesitter.Node) {
+				if p == nil {
+					return
+				}
+				if p.Type(e.lang) == "identifier" {
+					e.scopes.parameters[id][p.Text(e.src)] = true
+					return
+				}
+				if p.Type(e.lang) == "assignment_pattern" {
+					bind(p.ChildByFieldName("left", e.lang))
+					return
+				}
+				for _, ch := range namedChildren(p) {
+					bind(ch)
+				}
+			}
+			bind(n.ChildByFieldName("parameters", e.lang))
+			bind(n.ChildByFieldName("parameter", e.lang))
+		}
 		return id, true
 	}
 	return 0, false

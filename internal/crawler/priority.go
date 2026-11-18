@@ -1,6 +1,9 @@
 package crawler
 
-import "sort"
+import (
+	"sort"
+	"strings"
+)
 
 // orderTasks 在每一层内做稳定分区：静态资源与常规链接在前，
 // 「可以晚一点抓」的页面类任务在后。
@@ -14,7 +17,7 @@ import "sort"
 // 也不会改变既有任务的相对次序。
 func orderTasks(in []task) []task {
 	primary, deferred := partitionTasks(in)
-	return append(primary, deferred...)
+	return append(balanceResources(primary), deferred...)
 }
 
 // orderTasksStable 在分区之后把每个分区的顺序确定下来。
@@ -29,7 +32,66 @@ func orderTasks(in []task) []task {
 // 分区语义不变：deferPage 仍然整体排在资源类之后。
 func orderTasksStable(in []task) []task {
 	primary, deferred := partitionTasks(in)
-	return append(interleaveHosts(primary), interleaveHosts(deferred)...)
+	return append(balanceResources(interleaveHosts(primary)), interleaveHosts(deferred)...)
+}
+
+// A large chunk graph must not exhaust the entire URL budget before any page
+// can expose its links. Keep resource priority, but admit one page after each
+// four resources. Ordering within each lane remains deterministic.
+func balanceResources(in []task) []task {
+	var assets, pages []task
+	for _, t := range in {
+		path := ""
+		if t.url != nil {
+			path = strings.ToLower(t.url.Path)
+		}
+		if strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".mjs") || strings.HasSuffix(path, ".css") || strings.HasSuffix(path, ".map") || t.kind == "chunk" {
+			assets = append(assets, t)
+		} else {
+			pages = append(pages, t)
+		}
+	}
+	if len(assets) < 4 || len(pages) == 0 {
+		return in
+	}
+	// Rotate first-level page branches so a dense /docs tree cannot exhaust
+	// navigation slots before an observed /playground or /blog entry is read.
+	branches := map[string][]task{}
+	var branchKeys []string
+	for _, t := range pages {
+		key := ""
+		if t.url != nil {
+			key = t.url.Host + "/" + strings.Split(strings.Trim(t.url.Path, "/"), "/")[0]
+		}
+		if _, ok := branches[key]; !ok {
+			branchKeys = append(branchKeys, key)
+		}
+		branches[key] = append(branches[key], t)
+	}
+	if len(branchKeys) > 1 {
+		rotated := make([]task, 0, len(pages))
+		for n := 0; len(rotated) < len(pages); n++ {
+			for _, key := range branchKeys {
+				if n < len(branches[key]) {
+					rotated = append(rotated, branches[key][n])
+				}
+			}
+		}
+		pages = rotated
+	}
+	out := make([]task, 0, len(in))
+	a, p := 0, 0
+	for a < len(assets) || p < len(pages) {
+		for n := 0; n < 4 && a < len(assets); n++ {
+			out = append(out, assets[a])
+			a++
+		}
+		if p < len(pages) {
+			out = append(out, pages[p])
+			p++
+		}
+	}
+	return out
 }
 
 // partitionTasks 只分区、不排序：workers 汇总出的顺序本身不具语义，

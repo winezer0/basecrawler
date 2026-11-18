@@ -23,20 +23,24 @@ import (
 
 func TestCSVResultRecordRoundTrip(t *testing.T) {
 	result := basecrawler.Result{
-		URL:         "https://example.com/api?label=a,b",
-		Method:      "POST",
-		Source:      "testfill",
-		Attribute:   "action",
-		Tag:         "form",
-		Depth:       2,
-		StatusCode:  201,
-		ContentType: "application/json",
-		Referer:     "https://example.com/page\nwith-line-break",
-		Confidence:  "interface",
-		Kind:        "curl",
-		Params:      []string{"id", "filter,sort"},
-		ParamValues: []base.ParamValue{{Name: "role", Values: []string{"reader", "admin"}, Kind: "select"}},
-		Raw:         "curl -X POST 'https://example.com/api'\n-H 'X-Test: a,b'",
+		URL:             "https://example.com/api?label=a,b",
+		Method:          "POST",
+		Source:          "testfill",
+		Attribute:       "action",
+		Tag:             "form",
+		Depth:           2,
+		StatusCode:      201,
+		ContentType:     "application/json",
+		Referer:         "https://example.com/page\nwith-line-break",
+		Confidence:      "interface",
+		Kind:            "curl",
+		Params:          []string{"id", "filter,sort"},
+		ParamValues:     []base.ParamValue{{Name: "role", Values: []string{"reader", "admin"}, Kind: "select"}},
+		Raw:             "curl -X POST 'https://example.com/api'\n-H 'X-Test: a,b'",
+		JSONBodyParams:  []string{"name"},
+		APIBaseURL:      "https://api.example.com",
+		APIBaseEvidence: "https://example.com/index.js",
+		OriginalURL:     "https://example.com/api",
 	}
 	record, err := csvResultRecord(result)
 	if err != nil {
@@ -77,6 +81,9 @@ func TestCSVResultRecordRoundTrip(t *testing.T) {
 	}
 	if rows[1][12] != `[{"name":"role","values":["reader","admin"],"kind":"select"}]` {
 		t.Errorf("param_values column = %q", rows[1][12])
+	}
+	if rows[1][14] != `["name"]` || rows[1][15] != result.APIBaseURL || rows[1][16] != result.APIBaseEvidence || rows[1][17] != result.OriginalURL {
+		t.Fatalf("lost API contract/evidence: %v", rows[1])
 	}
 }
 

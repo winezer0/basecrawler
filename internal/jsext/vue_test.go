@@ -42,7 +42,7 @@ func TestVueWebpack(t *testing.T) {
 			}
 			got := map[string]jsext.Request{}
 			for _, r := range reqs {
-				got[r.URL] = r
+				got[r.Method+" "+r.URL] = r
 			}
 
 			cases := []struct {
@@ -53,6 +53,7 @@ func TestVueWebpack(t *testing.T) {
 				// 模板字符串：常量 base 代入，变量记 EXPR
 				{"/api/v3/products/EXPR", "GET", jsext.Template},
 				{"/api/v3/orders/EXPR", "PUT", jsext.Template},
+				{"/api/v3/orders/EXPR", "DELETE", jsext.Template},
 				{"/api/v3/search?q=EXPR", "GET", jsext.Template},
 				// 派生常量 + 压缩后方法名：u 必须还原成 /api/v3/orders
 				{"/api/v3/orders", "POST", jsext.Certain},
@@ -60,7 +61,7 @@ func TestVueWebpack(t *testing.T) {
 				{"/api/v3/list", "GET", jsext.Certain},
 			}
 			for _, c := range cases {
-				r, ok := got[c.url]
+				r, ok := got[c.method+" "+c.url]
 				if !ok {
 					t.Errorf("缺少 %s，实际: %v", c.url, keys(got))
 					continue
@@ -73,7 +74,7 @@ func TestVueWebpack(t *testing.T) {
 				}
 			}
 
-			if r, ok := got["/api/v3/list"]; ok {
+			if r, ok := got["GET /api/v3/list"]; ok {
 				if len(r.QueryParams) != 2 {
 					t.Errorf("/api/v3/list 参数 = %v，期望 [page size]", r.QueryParams)
 				}

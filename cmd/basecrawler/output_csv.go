@@ -12,6 +12,7 @@ func csvResultHeader() []string {
 		"url", "method", "source", "attribute", "tag", "depth", "status",
 		"content_type", "referer", "confidence", "kind", "params",
 		"param_values", "raw",
+		"json_body_params", "api_base_url", "api_base_evidence", "original_url",
 	}
 }
 
@@ -24,6 +25,10 @@ func csvResultRecord(r basecrawler.Result) ([]string, error) {
 		return nil, err
 	}
 	paramValues, err := json.Marshal(r.ParamValues)
+	if err != nil {
+		return nil, err
+	}
+	bodyParams, err := json.Marshal(r.JSONBodyParams)
 	if err != nil {
 		return nil, err
 	}
@@ -42,5 +47,6 @@ func csvResultRecord(r basecrawler.Result) ([]string, error) {
 		string(params),
 		string(paramValues),
 		r.Raw,
+		string(bodyParams), r.APIBaseURL, r.APIBaseEvidence, r.OriginalURL,
 	}, nil
 }

@@ -119,7 +119,7 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 		}
 		for _, req := range reqs {
 			for _, literal := range literals {
-				if sourceMapTemplateShape(req.Raw) == sourceMapTemplateShape(literal.Raw) &&
+				if sourceMapSameShape(req.Raw, literal.Raw) &&
 					(literal.Attribute == "api-literal" || literal.Method == req.Method) {
 					// Preserve the AST method and parameters; recover the variable
 					// names that the AST's EXPR representation no longer carries.
@@ -206,7 +206,14 @@ func sourceMapAPILiterals(content, sourceName string) []base.Request {
 		if token.Kind != TokString && token.Kind != TokTemplate {
 			continue
 		}
+		// A concatenated fragment is not a complete endpoint. The AST path
+		// recovers the full expression; emitting this fragment sends a bogus
+		// extra test request to the prefix directory.
+		if index+1 < len(tokens) && tokens[index+1].Text(src) == "+" || index > 0 && tokens[index-1].Text(src) == "+" {
+			continue
+		}
 		raw := normalizeSourceMapLiteral(token.Value(src))
+		raw = recoverSearchParams(raw, tokens[:index], src)
 		dynamic := false
 		if strings.Contains(raw, "${") {
 			var ok bool
@@ -351,6 +358,16 @@ var sourceMapNamedSlot = regexp.MustCompile(`\{[A-Za-z_][A-Za-z0-9_]*\}`)
 
 func sourceMapTemplateShape(raw string) string {
 	return sourceMapNamedSlot.ReplaceAllString(raw, "EXPR")
+}
+
+func sourceMapSameShape(ast, literal string) bool {
+	if sourceMapTemplateShape(ast) == sourceMapTemplateShape(literal) {
+		return true
+	}
+	if strings.HasSuffix(ast, "?EXPR") {
+		return sourceMapTemplateShape(strings.SplitN(ast, "?", 2)[0]) == sourceMapTemplateShape(strings.SplitN(literal, "?", 2)[0])
+	}
+	return false
 }
 
 // Recognize obj.post<T>('/api/...') without executing TypeScript. This is

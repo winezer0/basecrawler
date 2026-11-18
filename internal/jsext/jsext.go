@@ -9,6 +9,12 @@
 //     否则模板会被当成真实资产去抓取，制造 404
 package jsext
 
+import (
+	"encoding/json"
+	"sort"
+	"strings"
+)
+
 // Request 是从 JS 源码中识别出的一个请求候选。
 type Request struct {
 	// URL 提取到的地址，可能是相对路径。
@@ -34,18 +40,38 @@ const (
 // Engine 是两个实现共同满足的签名。
 type Engine func(src []byte) ([]Request, error)
 
-// Dedup 按 URL 保序去重，保留首次出现的条目。
+// Dedup preserves distinct HTTP methods and parameter contracts at one URL.
 func Dedup(in []Request) []Request {
 	if len(in) == 0 {
 		return nil
 	}
 	seen := make(map[string]struct{}, len(in))
 	out := make([]Request, 0, len(in))
+	explicit := make(map[string]bool)
 	for _, r := range in {
-		if _, ok := seen[r.URL]; ok {
+		if r.Method != "" {
+			explicit[r.URL] = true
+		}
+	}
+	for _, r := range in {
+		// A bare literal is supporting evidence, not a second GET contract.
+		if r.Method == "" && explicit[r.URL] {
 			continue
 		}
-		seen[r.URL] = struct{}{}
+		query := append([]string(nil), r.QueryParams...)
+		sort.Strings(query)
+		body := append([]string(nil), r.BodyParams...)
+		sort.Strings(body)
+		method := strings.ToUpper(r.Method)
+		if method == "" {
+			method = "GET"
+		}
+		encoded, _ := json.Marshal([]any{r.URL, method, query, body})
+		key := string(encoded)
+		if _, ok := seen[key]; ok {
+			continue
+		}
+		seen[key] = struct{}{}
 		out = append(out, r)
 	}
 	return out

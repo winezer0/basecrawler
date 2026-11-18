@@ -52,6 +52,9 @@ type Crawler struct {
 	completionReasons  map[string]int
 	completionFinished bool
 	requestsAttempted  int
+	apiPending         []Result
+	apiContexts        map[string]string
+	routeContexts      []*url.URL
 }
 
 // task 是一个待抓取项。来源字段会一路带到结果里，
@@ -148,6 +151,9 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, run
 	if err != nil {
 		return nil, err
 	}
+	for _, t := range current {
+		c.routeContexts = append(c.routeContexts, t.url)
+	}
 
 	// robots.txt / sitemap.xml / 已知路径：sitemap 页面是 depth 1，
 	// 已知路径是 depth 0。这里不直接拼进 current，等第 0 层跑完再并入，
@@ -202,6 +208,7 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, run
 		c.emitError("frontier", fmt.Errorf("已见集合达到上限 %d，%d 条 URL 未入队，结果不完整（可用 -max-seen 调整）", c.opts.MaxSeen, n))
 	}
 
+	c.resolvePendingAPIs()
 	c.mu.Lock()
 	out = make([]Result, len(c.results))
 	copy(out, c.results)
@@ -363,6 +370,8 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 
 	nextDepth := t.depth + 1
 	reqs, doc, baseURL := c.extractAll(res)
+	reqs = c.captureAPIContext(reqs, res, nextDepth)
+	reqs = c.expandDataContext(reqs, res.URL, t.referer)
 	if c.opts.MaxDepth > 0 && nextDepth > c.opts.MaxDepth {
 		// Depth bounds navigation, not evidence extracted from a fetched page.
 		// Do not call toTasks here: it admits URLs into the frontier and can
@@ -435,6 +444,7 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 			return out, nil, baseURL
 		}
 		out = append(out, parse2.ParseHTMLNode(doc, c.opts.parseOptions(c.limits))...)
+		out = append(out, parse2.NextDataRequests(doc, out, res.URL)...)
 		// <base href> 会改变相对路径的解析基准；是否采纳由编排层决定，
 		// parse 只负责把值读出来。
 		if bh := parse2.BaseHref(doc); bh != "" {
@@ -790,7 +800,7 @@ func shouldDeferPage(source, attribute string, noisy bool) bool {
 	if noisy {
 		return true
 	}
-	if strings.HasPrefix(source, "inline-json:") {
+	if strings.HasPrefix(source, "inline-json:") || source == "next-data:route" {
 		return true
 	}
 	return source == "sourcemap" && attribute == "sources"

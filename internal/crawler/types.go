@@ -66,7 +66,10 @@ type Result struct {
 	// hidden 值常带 csrf/session，拼出来的地址必然失败。
 	ParamValues []base.ParamValue `json:"param_values,omitempty"`
 	// Raw 是 Kind=curl 时的原始命令全文（保真，供测试请求生成使用）。
-	Raw string `json:"raw,omitempty"`
+	Raw             string `json:"raw,omitempty"`
+	APIBaseURL      string `json:"api_base_url,omitempty"`
+	APIBaseEvidence string `json:"api_base_evidence,omitempty"`
+	OriginalURL     string `json:"original_url,omitempty"`
 }
 
 // Options 控制采集行为。请用 DefaultOptions() 起步，再按需覆盖字段。

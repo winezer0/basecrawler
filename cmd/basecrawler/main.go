@@ -137,7 +137,7 @@ func main() {
 		if _, dup := uniq[r.URL]; dup && !structuredOut {
 			return
 		}
-		if fsu != nil && !fsu.Allow(r.URL) {
+		if fsu != nil && !fsu.AllowResult(r) {
 			return
 		}
 		uniq[r.URL] = struct{}{}

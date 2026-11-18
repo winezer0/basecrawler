@@ -90,6 +90,42 @@ func TestSourceMapDefaultCLITestfill(t *testing.T) {
 	}
 }
 
+func TestSourceMapConfiguredAPIHostCLITestfill(t *testing.T) {
+	content := `const api=axios.create({baseURL:import.meta.env.VITE_API_BASE_URL}); const id=unknownID(); api.get('/api/widgets/'+id);`
+	body, _ := json.Marshal(map[string]any{"version": 3, "sources": []string{"api.ts"}, "sourcesContent": []string{content}})
+	var server *httptest.Server
+	var mu sync.Mutex
+	var sent []string
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/index.js.map":
+			w.Header().Set("Content-Type", "application/json")
+			w.Write(body)
+		case "/index.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprintf(w, `const api=axios.create({baseURL:%q});`, server.URL+"/v2")
+		default:
+			mu.Lock()
+			sent = append(sent, r.URL.Path)
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"ok":true}`)
+		}
+	}))
+	defer server.Close()
+	cfs, _ := runMapCLI(t, server.URL+"/index.js.map", "--max-urls", "2")
+	mu.Lock()
+	defer mu.Unlock()
+	if len(sent) != 3 {
+		t.Fatalf("expected three test cases: sent=%v summary=%+v", sent, testfill.Summarize(cfs))
+	}
+	for _, path := range sent {
+		if !strings.HasPrefix(path, "/v2/api/widgets/") {
+			t.Fatalf("sent to frontend or wrong base: %v", sent)
+		}
+	}
+}
+
 func TestCLIInterfaceCasesBeyond200(t *testing.T) {
 	for _, tc := range []struct {
 		interfaces, cases int
@@ -146,10 +182,16 @@ func TestDownloadedMapCLITestfill(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	var server *httptest.Server
+	server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.URL.Path == "/index.js.map" {
 			w.Header().Set("Content-Type", "application/octet-stream")
 			w.Write(body)
+			return
+		}
+		if r.URL.Path == "/index.js" {
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprintf(w, `const api=axios.create({baseURL:%q});`, server.URL)
 			return
 		}
 		if strings.Contains(r.URL.String(), "EXPR") || strings.ContainsAny(r.URL.Path, "{}") {
@@ -159,7 +201,7 @@ func TestDownloadedMapCLITestfill(t *testing.T) {
 		w.Write([]byte(`{"ok":true}`))
 	}))
 	defer server.Close()
-	cfs, _ := runMapCLI(t, server.URL+"/index.js.map")
+	cfs, _ := runMapCLI(t, server.URL+"/index.js.map", "--max-urls", "2")
 	summary := testfill.Summarize(cfs)
 	t.Logf("downloaded map CLI: interfaces=%d generated=%d sent=%d templatesSent=%d unresolved=%d skipReasons=%v", summary.Interfaces, summary.Generated, summary.Sent, summary.TemplatesSent, summary.Unresolved, summary.SkipReasons)
 	if s := testfill.Summarize(cfs); s.Sent < 20 || s.Templates < 60 || s.TemplatesFilled < 50 {
