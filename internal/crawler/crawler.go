@@ -621,7 +621,9 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 	// 运行时 map 生成的路由常与显式路由共存，只补空结果会漏掉一半。
 	// 门槛是双签名粗筛（bundle + 运行时/路由构造特征），普通 JS 不进 VM。
 	if c.opts.RouteExec && routeexec2.LooksExecutable(body) {
-		execRes, err := routeexec2.ExtractByExec(body, c.moduleExecOptions(source))
+		execOptions := c.moduleExecOptions(source)
+		execOptions.OnLimit = func(reason string) { c.noteCompletion("execution_"+reason, 1) }
+		execRes, err := routeexec2.ExtractByExec(body, execOptions)
 		if err != nil {
 			// 尽力而为的路径：源码形态不匹配时静默跳过，其它错误照常上报。
 			if !errors.Is(err, routeexec2.ErrSkipExec) {

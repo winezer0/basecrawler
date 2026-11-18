@@ -1,7 +1,6 @@
 package routeexec
 
 import (
-	"fmt"
 	"net/url"
 	"strings"
 
@@ -19,6 +18,7 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 	fallback, _ := goja.AssertFunction(vm.Get("__require"))
 	cache := map[string]*goja.Object{}
 	count, size := 0, 0
+	limitReported := false
 	var resolve func(string, string) goja.Value
 	resolve = func(parent, id string) goja.Value {
 		baseURL, _ := url.Parse(parent)
@@ -45,7 +45,15 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 		count++
 		size += len(body)
 		if count > 16 || size > 4<<20 {
-			panic(vm.NewGoError(fmt.Errorf("module dependency limit reached")))
+			if opts.OnLimit != nil && !limitReported {
+				opts.OnLimit("module_dependency_limit")
+				limitReported = true
+			}
+			v, e := fallback(goja.Undefined(), vm.ToValue(id))
+			if e != nil {
+				panic(e)
+			}
+			return v
 		}
 		cjs, e := esmToCJS(body)
 		if e != nil {

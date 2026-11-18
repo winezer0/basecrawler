@@ -49,6 +49,9 @@ type ExecOptions struct {
 	// never performs HTTP itself; a missing dependency keeps the existing stub.
 	SourceURL string
 	Modules   map[string][]byte
+	// OnLimit reports bounded dependency traversal without turning an otherwise
+	// usable static route result into an execution failure.
+	OnLimit func(string)
 }
 
 func (o ExecOptions) withDefaults() ExecOptions {

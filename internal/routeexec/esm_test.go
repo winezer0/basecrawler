@@ -1,6 +1,7 @@
 package routeexec
 
 import (
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -61,6 +62,26 @@ func TestExecESMCreateRouter(t *testing.T) {
 	}
 	if !found {
 		t.Errorf("createRouter 路由未捕获，得到 %v", res.Routes)
+	}
+}
+
+func TestModuleDependencyLimitFallsBackAndReportsPartialExecution(t *testing.T) {
+	modules := map[string][]byte{}
+	var imports []string
+	for i := 0; i < 17; i++ {
+		path := fmt.Sprintf("https://example.test/m%d.js", i)
+		imports = append(imports, fmt.Sprintf(`import "%s";`, path))
+		modules[path] = []byte(`export const dependency=true;`)
+	}
+	src := strings.Join(imports, "\n") + "\nexport const routes=[{path:\"/kept-static-result\"}];"
+	limited := false
+	got, err := ExtractByExec([]byte(src), ExecOptions{SourceURL: "https://example.test/entry.js", Modules: modules, OnLimit: func(reason string) {
+		if reason == "module_dependency_limit" {
+			limited = true
+		}
+	}})
+	if err != nil || !limited || len(got.Routes) != 1 || got.Routes[0].Path != "/kept-static-result" {
+		t.Fatalf("routes=%+v limited=%v err=%v", got, limited, err)
 	}
 }
 

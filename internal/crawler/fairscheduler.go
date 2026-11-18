@@ -70,6 +70,12 @@ func (c *Crawler) fairFrontier(in []task) []task {
 		if pages[i].boost != pages[j].boost {
 			return pages[i].boost
 		}
+		// Explicit HTML navigation is stronger evidence than a route guessed
+		// from a bundle. Under a tight URL budget inspect observed links first.
+		iAnchor, jAnchor := pages[i].source == "a", pages[j].source == "a"
+		if iAnchor != jAnchor {
+			return iAnchor
+		}
 		return c.lessServedBranch(pages[i], pages[j])
 	})
 	// Finish observed dependency chains inside their reserved lane. This never
@@ -116,8 +122,8 @@ func (c *Crawler) fairFrontier(in []task) []task {
 		// page slot; ordinary script graphs retain the larger page share.
 		for _, dependency := range resources[r:] {
 			if dependency.kind == "resource" {
-				resourceSlots = 3
-				pageSlots = 2
+				resourceSlots = 4
+				pageSlots = 1
 				break
 			}
 		}

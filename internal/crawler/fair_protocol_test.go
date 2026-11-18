@@ -194,3 +194,17 @@ func TestProtocolPrefersObservedDocumentSubtree(t *testing.T) {
 		t.Fatalf("context navigation not prioritized or global link dropped: %v", ordered)
 	}
 }
+
+func TestObservedAnchorPrecedesInferredRouteAtEqualPriority(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	anchor := priorityTask("/examples/component/index.html", "a", false)
+	inferred := priorityTask("/generated", "route:route-table", false)
+	ordered := c.fairFrontier([]task{inferred, anchor})
+	if ordered[0].source != "a" {
+		t.Fatalf("inferred route displaced observed anchor: %+v", ordered)
+	}
+}
