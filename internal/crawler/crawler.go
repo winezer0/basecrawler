@@ -52,6 +52,13 @@ type Crawler struct {
 	completionReasons  map[string]int
 	completionFinished bool
 	requestsAttempted  int
+	pendingRequests    map[string]PendingRequest
+	attemptedURLs      map[string]bool
+	moduleBodies       map[string][]byte
+	moduleTasks        map[string]task
+	moduleBytes        int
+	schedulePages      int
+	scheduleBranches   map[string]int
 	apiPending         []Result
 	apiContexts        map[string]string
 	routeContexts      []*url.URL
@@ -77,6 +84,7 @@ type task struct {
 	params         []string
 	jsonBodyParams []string
 	paramValues    []base.ParamValue
+	headers        map[string]string
 	// deferPage 表示「同层里可以晚一点抓」的页面类任务。
 	// 静态资源优先，避免大批导航路径把 JS/CSS 的配额抢光（见 orderTasks）。
 	deferPage bool
@@ -232,6 +240,12 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, run
 		c.emitError("frontier", fmt.Errorf("已见集合达到上限 %d，%d 条 URL 未入队，结果不完整（可用 -max-seen 调整）", c.opts.MaxSeen, n))
 	}
 
+	if c.opts.RouteExec && ctx.Err() == nil {
+		pending := c.replayObservedModules(ctx)
+		if len(pending) > 0 {
+			c.runResourceLevel(ctx, pending)
+		}
+	}
 	c.resolvePendingAPIs()
 	c.mu.Lock()
 	out = make([]Result, len(c.results))
@@ -269,6 +283,7 @@ func (c *Crawler) seedTasks(seeds []string) ([]task, error) {
 // 达到 MaxURLs 时 cancel 掉本层 context，派发循环随之退出，
 // 不依赖 goroutine 被强行终止——所有 worker 都靠 channel 关闭或 ctx 结束自然返回。
 func (c *Crawler) runLevel(ctx context.Context, tasks []task) []task {
+	c.trackPending(tasks)
 	workers := c.opts.Concurrency
 	if workers > len(tasks) {
 		workers = len(tasks)
@@ -370,8 +385,13 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	}
 	c.completionMu.Lock()
 	c.requestsAttempted++
+	if c.attemptedURLs == nil {
+		c.attemptedURLs = map[string]bool{}
+	}
+	c.attemptedURLs[t.url.String()] = true
+	delete(c.pendingRequests, t.url.String())
 	c.completionMu.Unlock()
-	res, err := c.fetcher.Get(ctx, t.url, t.referer)
+	res, err := c.fetcher.Send(ctx, fetcher.Request{URL: t.url, Method: "GET", Referer: t.referer, Headers: t.headers})
 	if err != nil && !isCancellation(err) {
 		c.noteCompletion("request_failure", 1)
 		c.emitError(t.url.String(), err)
@@ -391,6 +411,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	}
 
 	c.emit(c.resultOf(t, res))
+	c.rememberModule(res, t)
 
 	nextDepth := t.depth + 1
 	reqs, doc, baseURL := c.extractAll(res)
@@ -450,6 +471,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 			next[i].resourceDepth = t.resourceDepth + 1
 		}
 	}
+	c.trackPending(next)
 	return next
 }
 
@@ -490,6 +512,7 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 		}
 		out = append(out, parse2.ParseHTMLNode(doc, c.opts.parseOptions(c.limits))...)
 		out = append(out, parse2.NextDataRequests(doc, out, res.URL)...)
+		out = append(out, parse2.NextFlightRequests(doc, out, res.URL, res.Header)...)
 		out = append(out, parse2.SvelteKitDataRequests(doc, res.URL)...)
 		// <base href> 会改变相对路径的解析基准；是否采纳由编排层决定，
 		// parse 只负责把值读出来。
@@ -499,6 +522,8 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 			}
 		}
 		return out, doc, baseURL
+	case c.opts.ExtractJSON && strings.Contains(strings.ToLower(res.ContentType), "text/x-component"):
+		out = append(out, parse2.ParseFlight(res.Body)...)
 	case c.opts.ExtractJSON && parse2.LooksLikeJSON(res.ContentType, res.URL.Path):
 		// 「下一跳」只出现在响应体里，HTML 与 JS 都看不到。
 		// 显式字段（next/links）由 ParseJSON 提取；计算型分页
@@ -589,7 +614,7 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 	// 运行时 map 生成的路由常与显式路由共存，只补空结果会漏掉一半。
 	// 门槛是双签名粗筛（bundle + 运行时/路由构造特征），普通 JS 不进 VM。
 	if c.opts.RouteExec && routeexec2.LooksExecutable(body) {
-		execRes, err := routeexec2.ExtractByExec(body, routeexec2.ExecOptions{})
+		execRes, err := routeexec2.ExtractByExec(body, c.moduleExecOptions(source))
 		if err != nil {
 			// 尽力而为的路径：源码形态不匹配时静默跳过，其它错误照常上报。
 			if !errors.Is(err, routeexec2.ErrSkipExec) {
@@ -817,6 +842,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			params:         r.Params,
 			jsonBodyParams: r.JSONBodyParams,
 			paramValues:    r.ParamValues,
+			headers:        r.Headers,
 			deferPage:      shouldDeferPage(r.Source, r.Attribute, noisy),
 			boost:          r.Source == "sourcemap:generated" || r.Source == "svelte:manifest-script" || r.Source == "json-pagination" || isNavigationHub(u),
 		})
@@ -920,6 +946,7 @@ func (c *Crawler) resultOf(t task, res *fetcher.Response) Result {
 		StatusCode:     res.StatusCode,
 		ContentType:    res.ContentType,
 		Referer:        t.referer,
+		Headers:        t.headers,
 		Kind:           t.kind,
 		Params:         t.params,
 		JSONBodyParams: t.jsonBodyParams,

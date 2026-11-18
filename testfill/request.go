@@ -260,6 +260,9 @@ func fromPlain(r basecrawler.Result, cfg Config, src ValueSource) TestRequest {
 		method = cfg.DefaultMethod
 	}
 	tr := TestRequest{FromURL: r.URL, Method: method, URL: r.URL, Headers: map[string]string{}, Source: r.Source, Confidence: r.Confidence}
+	for k, v := range r.Headers {
+		tr.Headers[k] = v
+	}
 	tr.URL, tr.UnresolvedReason = fillURLTemplate(tr.URL, src)
 	if r.Source == "sourcemap:content" && r.Attribute == "api-literal" {
 		tr.Notes = append(tr.Notes, "GET probe inferred from an API path literal; source method is unknown")

@@ -41,6 +41,7 @@ func TestCSVResultRecordRoundTrip(t *testing.T) {
 		APIBaseURL:      "https://api.example.com",
 		APIBaseEvidence: "https://example.com/index.js",
 		OriginalURL:     "https://example.com/api",
+		Headers:         map[string]string{"Rsc": "1"},
 	}
 	record, err := csvResultRecord(result)
 	if err != nil {
@@ -78,6 +79,9 @@ func TestCSVResultRecordRoundTrip(t *testing.T) {
 	}
 	if rows[1][11] != `["id","filter,sort"]` {
 		t.Errorf("params column = %q", rows[1][11])
+	}
+	if rows[1][18] != `{"Rsc":"1"}` {
+		t.Fatalf("request headers lost: %v", rows[1])
 	}
 	if rows[1][12] != `[{"name":"role","values":["reader","admin"],"kind":"select"}]` {
 		t.Errorf("param_values column = %q", rows[1][12])

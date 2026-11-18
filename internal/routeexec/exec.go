@@ -45,6 +45,10 @@ type ExecOptions struct {
 	Timeout time.Duration
 	// MaxSourceBytes 超过这个体积不执行，默认 2MB。
 	MaxSourceBytes int
+	// Modules contains already downloaded same-origin ESM dependencies. Execution
+	// never performs HTTP itself; a missing dependency keeps the existing stub.
+	SourceURL string
+	Modules   map[string][]byte
 }
 
 func (o ExecOptions) withDefaults() ExecOptions {
@@ -97,12 +101,13 @@ globalThis.fetch = function () { return __stub; };
 globalThis.Image = __stub;
 globalThis.__routers = [];
 globalThis.__exportedRoutes = [];
-` + webAPIsSrc + fwStubSrc
+` + webAPIsSrc + timerPrelude + fwStubSrc
 
 // routeCollectSrc 是两条执行路径共用的路由摊平逻辑：
 // children 递归拼接、alias 展开、懒加载字段触发（记 chunk id）。
 // 只用 ES5 语法，goja 可直接跑。
 const routeCollectSrc = `
+__flushTimers();
 var __out = [];
 var __seenPath = {};
 var __lazyKeys = ["component", "element", "lazy", "loadChildren"];
@@ -214,6 +219,7 @@ for (var j = 0; j < __moduleIds.length; j++) {
 }
 
 // 把各路路由表摊平：children 递归、alias 展开、懒加载 thunk 触发记 chunk id。
+__flushTimers();
 for (var r = 0; r < __routers.length; r++) {
   var rs = __routers[r].routes || [];
   for (var q = 0; q < rs.length; q++) { __pushRoute(rs[q], ""); }

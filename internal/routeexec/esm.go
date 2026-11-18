@@ -147,6 +147,9 @@ globalThis.__require = function (id) {
 	if _, err := vm.RunString(setup); err != nil {
 		return Result{}, fmt.Errorf("准备 require 桩: %w", err)
 	}
+	if err := installModuleResolver(vm, opts); err != nil {
+		return Result{}, err
+	}
 	wrapped := "(function (exports, module, require) {" + string(cjs) + "\n}).call(globalThis.__module.exports, globalThis.__module.exports, globalThis.__module, globalThis.__require);"
 	if _, err := vm.RunString(wrapped); err != nil {
 		if timedOut.Load() {
@@ -185,6 +188,7 @@ function __fwStub() {
   return new Proxy(function () {}, {
     get: function (t, k) {
       if (k === "then") return undefined;
+      if (k === Symbol.toPrimitive) return function () { return ""; };
       return __fwStub();
     },
     apply: function (t, self, args) {

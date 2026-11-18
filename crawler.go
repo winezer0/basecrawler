@@ -219,6 +219,12 @@ func resultFromEngine(result engine.Result) Result {
 	for i := range out.ParamValues {
 		out.ParamValues[i].Values = append([]string(nil), out.ParamValues[i].Values...)
 	}
+	if result.Headers != nil {
+		out.Headers = make(map[string]string, len(result.Headers))
+		for k, v := range result.Headers {
+			out.Headers[k] = v
+		}
+	}
 	return out
 }
 

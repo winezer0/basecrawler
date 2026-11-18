@@ -26,6 +26,7 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 	result := Result{URL: u.String(), Method: r.Method, Source: r.Source, Referer: parent,
 		Depth: depth, Kind: r.Kind, Confidence: r.Confidence, Tag: r.Tag, Attribute: r.Attribute,
 		Params: r.Params, JSONBodyParams: r.JSONBodyParams, ParamValues: r.ParamValues}
+	result.Headers = r.Headers
 	params := append([]string(nil), r.Params...)
 	sort.Strings(params)
 	body := append([]string(nil), r.JSONBodyParams...)

@@ -15,6 +15,32 @@ type Completion struct {
 	RequestsAttempted int                `json:"requests_attempted"`
 	Reasons           []CompletionReason `json:"reasons"`
 	Limits            []base.LimitEvent  `json:"extraction_limits,omitempty"`
+	Unvisited         []PendingRequest   `json:"unvisited,omitempty"`
+}
+
+type PendingRequest struct {
+	URL     string `json:"url"`
+	Referer string `json:"referer,omitempty"`
+	Source  string `json:"source,omitempty"`
+	Depth   int    `json:"depth"`
+	Reason  string `json:"reason"`
+}
+
+func (c *Crawler) trackPending(tasks []task) {
+	c.completionMu.Lock()
+	defer c.completionMu.Unlock()
+	if c.pendingRequests == nil {
+		c.pendingRequests = map[string]PendingRequest{}
+	}
+	for _, t := range tasks {
+		if t.url == nil {
+			continue
+		}
+		if c.attemptedURLs[t.url.String()] {
+			continue
+		}
+		c.pendingRequests[t.url.String()] = PendingRequest{URL: t.url.String(), Referer: t.referer, Source: t.source, Depth: t.depth}
+	}
 }
 
 type CompletionReason struct {
@@ -83,5 +109,16 @@ func (c *Crawler) Completion() Completion {
 		r.Status = "not_finished"
 		r.Complete = false
 	}
+	reason := "not_dispatched"
+	for _, code := range []string{"url_limit", "host_page_limit", "timeout", "canceled"} {
+		if counts[code] > 0 {
+			reason = code
+		}
+	}
+	for _, pending := range c.pendingRequests {
+		pending.Reason = reason
+		r.Unvisited = append(r.Unvisited, pending)
+	}
+	sort.Slice(r.Unvisited, func(i, j int) bool { return r.Unvisited[i].URL < r.Unvisited[j].URL })
 	return r
 }

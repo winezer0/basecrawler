@@ -1,0 +1,131 @@
+package parse
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+
+	"github.com/winezer0/basecrawler/base"
+	"golang.org/x/net/html"
+)
+
+// NextFlightRequests issues only observed same-origin navigation links on an
+// App Router page. Pages Router __NEXT_DATA__ and ordinary scripts are not proof.
+// Cache keys follow Next's header-derived SHA-256/96-bit algorithm; no historical
+// target URL, deployment identifier or random benchmark token is reused.
+func NextFlightRequests(doc *html.Node, links []base.Request, current *url.URL, response http.Header) []base.Request {
+	if current == nil || current.Query().Has("_rsc") {
+		return nil
+	}
+	app := false
+	var walk func(*html.Node)
+	walk = func(n *html.Node) {
+		if n.Type == html.ElementNode && n.Data == "script" {
+			for c := n.FirstChild; c != nil; c = c.NextSibling {
+				if c.Type == html.TextNode && strings.Contains(c.Data, "self.__next_f.push(") {
+					app = true
+				}
+			}
+		}
+		for c := n.FirstChild; c != nil; c = c.NextSibling {
+			walk(c)
+		}
+	}
+	if doc != nil {
+		walk(doc)
+	}
+	if !app {
+		return nil
+	}
+	segment := "0"
+	headers := map[string]string{"Rsc": "1", "Next-Router-Prefetch": "1", "Next-Url": current.EscapedPath(), "Accept": "text/x-component"}
+	if strings.Contains(strings.ToLower(response.Get("Vary")), "next-router-segment-prefetch") {
+		segment = "/_tree"
+		headers["Next-Router-Segment-Prefetch"] = segment
+	}
+	sum := sha256.Sum256([]byte("1," + segment + ",0," + current.EscapedPath()))
+	key := base64.RawURLEncoding.EncodeToString(sum[:12])
+	seen := map[string]bool{}
+	var out []base.Request
+	for _, link := range links {
+		if link.Source != "a" || link.Confidence != "" || strings.HasPrefix(link.Raw, "#") {
+			continue
+		}
+		u, err := url.Parse(link.Raw)
+		if err != nil {
+			continue
+		}
+		u = current.ResolveReference(u)
+		if u.Scheme != current.Scheme || u.Host != current.Host || u.User != nil || u.Fragment != "" || u.Query().Has("_rsc") || base.IsStaticAsset(u.Path) {
+			continue
+		}
+		// Data prefetching should not repeat a page's own navigation request.
+		if u.Path == current.Path && u.RawQuery == current.RawQuery {
+			continue
+		}
+		if u.RawQuery != "" {
+			u.RawQuery += "&"
+		}
+		u.RawQuery += "_rsc=" + key
+		if seen[u.String()] {
+			continue
+		}
+		seen[u.String()] = true
+		out = append(out, base.Request{Raw: u.String(), Method: "GET", Source: "next-rsc:prefetch", Kind: "rsc", Headers: headers})
+	}
+	return out
+}
+
+// ParseFlight extracts URL values from JSON model/import records. It does not
+// execute server components or treat binary/text records as JavaScript. T records
+// are length-prefixed (UTF-8 bytes), so embedded newlines cannot forge records.
+func ParseFlight(body []byte) []base.Request {
+	var out []base.Request
+	for len(body) > 0 {
+		colon := bytes.IndexByte(body, ':')
+		if colon < 1 || colon > 16 {
+			break
+		}
+		if _, err := strconv.ParseUint(string(body[:colon]), 16, 64); err != nil {
+			break
+		}
+		body = body[colon+1:]
+		if len(body) > 0 && strings.ContainsRune("TAOobUSsLlGgMmV", rune(body[0])) {
+			comma := bytes.IndexByte(body, ',')
+			if comma < 2 || comma > 17 {
+				break
+			}
+			n, err := strconv.ParseUint(string(body[1:comma]), 16, 64)
+			body = body[comma+1:]
+			if err != nil || n > uint64(len(body)) {
+				break
+			}
+			body = body[n:]
+			body = bytes.TrimLeft(body, "\r\n")
+			continue
+		}
+		line, rest, ok := bytes.Cut(body, []byte{'\n'})
+		body = rest
+		if !ok {
+			body = nil
+		}
+		line = bytes.TrimSpace(line)
+		if len(line) > 0 && line[0] == 'I' {
+			line = line[1:]
+		}
+		// Hints, errors, debug records and unknown binary tags are not models.
+		if !json.Valid(line) {
+			continue
+		}
+		for _, r := range FromJSON(line) {
+			r.Source = "next-rsc:model"
+			out = append(out, r)
+		}
+	}
+	return out
+}

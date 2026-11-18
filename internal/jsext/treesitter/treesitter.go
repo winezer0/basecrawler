@@ -137,7 +137,7 @@ func (e *extractor) collectImports(root *gotreesitter.Node) {
 			return
 		}
 		if v, ok := e.literal(src); ok && urlLike(v) {
-			e.out = append(e.out, jsext.Request{URL: v, Confidence: jsext.Certain})
+			e.out = append(e.out, jsext.Request{URL: v, Method: "GET", Kind: "chunk", Confidence: jsext.Certain})
 		}
 	})
 }
@@ -188,7 +188,7 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 			if !certain {
 				conf = jsext.Template
 			}
-			return jsext.Request{URL: raw, Confidence: conf}, true
+			return jsext.Request{URL: raw, Method: "GET", Kind: "chunk", Confidence: conf}, true
 		}
 		return jsext.Request{}, false
 	}

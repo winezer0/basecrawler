@@ -5,10 +5,10 @@ import "context"
 // Resource dependencies are part of their containing page's initialization,
 // rather than another complete navigation layer. Dispatch bounded waves so a
 // newly observed dependency does not wait behind hundreds of sibling pages.
-// Page children still wait for the next BFS layer. Existing dispatch dedupe,
-// depth limits and fetch budgets remain authoritative.
+// Navigation has an independent reserved lane with a bounded lookahead slot.
+// Existing dispatch dedupe, depth limits and fetch budgets remain authoritative.
 func (c *Crawler) runResourceLevel(ctx context.Context, pending []task) []task {
-	var next []task
+	c.trackPending(pending)
 	wave := 5 * c.opts.Concurrency
 	if wave > 40 {
 		wave = 40
@@ -28,25 +28,16 @@ func (c *Crawler) runResourceLevel(ctx context.Context, pending []task) []task {
 		if n > len(pending) {
 			n = len(pending)
 		}
+		// Rebalance on every wave, including newly discovered pages. Resource
+		// chains must not hold the entire next navigation layer hostage.
+		pending = c.fairFrontier(pending)
+		c.rememberSchedule(pending[:n])
 		found := c.runLevel(ctx, pending[:n])
 		pending = pending[n:]
-		var dependencies []task
-		for _, t := range found {
-			if resourceTask(t) {
-				dependencies = append(dependencies, t)
-			} else {
-				next = append(next, t)
-			}
-		}
-		if len(dependencies) > 0 {
-			pending = append(dependencies, pending...)
+		if len(found) > 0 {
+			pending = append(pending, found...)
 			pending = c.dedupeAndMark(pending)
-			if c.opts.StableHostQuota {
-				pending = orderTasksStable(pending)
-			} else {
-				pending = orderTasks(pending)
-			}
 		}
 	}
-	return next
+	return nil
 }

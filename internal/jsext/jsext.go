@@ -21,6 +21,8 @@ type Request struct {
 	URL string
 	// Method 推断出的 HTTP 方法，空表示未知。
 	Method string
+	// Kind preserves explicit module-loading semantics through the adapter.
+	Kind string
 	// QueryParams 从调用参数里推断出的 query 参数名（有序、去重）。
 	QueryParams []string
 	// BodyParams 从请求体对象里推断出的字段名。
@@ -70,7 +72,7 @@ func Dedup(in []Request) []Request {
 		}
 		jsonBody := append([]string(nil), r.JSONBodyParams...)
 		sort.Strings(jsonBody)
-		encoded, _ := json.Marshal([]any{r.URL, method, query, body, jsonBody})
+		encoded, _ := json.Marshal([]any{r.URL, method, r.Kind, query, body, jsonBody})
 		key := string(encoded)
 		if _, ok := seen[key]; ok {
 			continue

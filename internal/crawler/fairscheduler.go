@@ -1,0 +1,171 @@
+package crawler
+
+import (
+	"sort"
+	"strings"
+)
+
+// Each wave reserves three of five slots for observed navigation and two for
+// dependencies. RSC gets one navigation slot when present. Empty lanes lend
+// their slots; low-confidence hydration routes
+// remain a fallback. Page depth is ordered independently of resource depth.
+func (c *Crawler) fairFrontier(in []task) []task {
+	var resources, pages, protocols, deferred, contexts []task
+	for _, t := range in {
+		switch {
+		case t.source == "sourcemap:generated":
+			contexts = append(contexts, t)
+		case t.kind == "rsc":
+			protocols = append(protocols, t)
+		case t.deferPage:
+			deferred = append(deferred, t)
+		case (t.source == "llms.txt" || t.source == "route:next-build-manifest") && !t.boost:
+			// Index/manifest hints are retained, but observed HTML navigation
+			// supplies the stronger evidence for choosing scarce fetch slots.
+			deferred = append(deferred, t)
+		case !resourceTask(t) && (t.source == "comment" || strings.HasPrefix(t.source, "js-ast:") && t.method == ""):
+			// A statically known string is not evidence of a network operation.
+			// Keep the candidate and eventually fetch it, but do not let event
+			// names/symbols/regex fragments crowd out explicit navigation.
+			deferred = append(deferred, t)
+		case resourceTask(t):
+			resources = append(resources, t)
+		default:
+			pages = append(pages, t)
+		}
+	}
+	order := func(lane []task) []task {
+		if c.opts.StableHostQuota {
+			lane = interleaveHosts(lane)
+		}
+		lane = interleavePathBranches(lane, 0)
+		sort.SliceStable(lane, func(i, j int) bool { return lane[i].depth < lane[j].depth })
+		return lane
+	}
+	pages, resources, protocols, deferred = order(pages), order(resources), order(protocols), order(deferred)
+	sort.SliceStable(pages, func(i, j int) bool {
+		if pages[i].boost != pages[j].boost {
+			return pages[i].boost
+		}
+		return c.lessServedBranch(pages[i], pages[j])
+	})
+	// Finish observed dependency chains inside their reserved lane. This never
+	// consumes navigation slots, unlike putting all deep chunks before pages.
+	sort.SliceStable(resources, func(i, j int) bool { return resources[i].resourceDepth > resources[j].resourceDepth })
+	// Keep breadth-first preference, but reserve one in four page slots for
+	// the next observed layer. Otherwise a large global navigation menu prevents
+	// every content page behind its hubs from being inspected under a URL budget.
+	if len(pages) > 1 {
+		minDepth := pages[0].depth
+		for _, t := range pages {
+			if t.depth < minDepth {
+				minDepth = t.depth
+			}
+		}
+		var shallow, deeper []task
+		for _, t := range pages {
+			if t.depth == minDepth {
+				shallow = append(shallow, t)
+			} else {
+				deeper = append(deeper, t)
+			}
+		}
+		pages = nil
+		phase := c.schedulePages
+		for len(shallow) > 0 || len(deeper) > 0 {
+			if len(deeper) > 0 && (phase%4 == 3 || len(shallow) == 0) {
+				pages = append(pages, deeper[0])
+				deeper = deeper[1:]
+			} else {
+				pages = append(pages, shallow[0])
+				shallow = shallow[1:]
+			}
+			phase++
+		}
+	}
+	out := append(make([]task, 0, len(in)), contexts...)
+	r, p, q := 0, 0, 0
+	for r < len(resources) || p < len(pages) || q < len(protocols) {
+		resourceSlots := 2
+		pageSlots := 3
+		// HTML imports initialize a document recursively (web components).
+		// Prefer finishing that observed dependency graph, while retaining a
+		// page slot; ordinary script graphs retain the larger page share.
+		for _, dependency := range resources[r:] {
+			if dependency.kind == "resource" {
+				resourceSlots = 4
+				pageSlots = 1
+				break
+			}
+		}
+		if q < len(protocols) {
+			if resourceSlots > 2 {
+				resourceSlots--
+			} else {
+				pageSlots--
+			}
+		}
+		for i := 0; i < resourceSlots && r < len(resources); i++ {
+			out = append(out, resources[r])
+			r++
+		}
+		for i := 0; i < pageSlots && p < len(pages); i++ {
+			out = append(out, pages[p])
+			p++
+		}
+		if q < len(protocols) {
+			out = append(out, protocols[q])
+			q++
+		}
+	}
+	return append(out, deferred...)
+}
+
+func branchKeys(t task) []string {
+	if t.url == nil {
+		return nil
+	}
+	parts := strings.Split(strings.Trim(t.url.Path, "/"), "/")
+	key := t.url.Host
+	keys := []string{key}
+	for i, part := range parts {
+		if i >= 4 {
+			break
+		}
+		key += "/" + part
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+func (c *Crawler) lessServedBranch(a, b task) bool {
+	aa, bb := branchKeys(a), branchKeys(b)
+	for i := 0; i < 5; i++ {
+		ac, bc := 0, 0
+		if i < len(aa) {
+			ac = c.scheduleBranches[aa[i]]
+		}
+		if i < len(bb) {
+			bc = c.scheduleBranches[bb[i]]
+		}
+		if ac != bc {
+			return ac < bc
+		}
+	}
+	return false
+}
+
+func (c *Crawler) rememberSchedule(tasks []task) {
+	if c.scheduleBranches == nil {
+		c.scheduleBranches = map[string]int{}
+	}
+	for _, t := range tasks {
+		if resourceTask(t) || t.kind == "rsc" || t.deferPage || t.source == "sourcemap:generated" {
+			continue
+		}
+		c.schedulePages++
+		for _, key := range branchKeys(t) {
+			c.scheduleBranches[key]++
+		}
+	}
+}

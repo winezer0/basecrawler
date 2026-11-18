@@ -91,6 +91,7 @@ func TestOptionsConversionAdaptsCallbacks(t *testing.T) {
 func TestResultConversionCopiesEveryField(t *testing.T) {
 	input := engine.Result{
 		URL:         "https://example.test/api",
+		Headers:     map[string]string{"Rsc": "1"},
 		Method:      http.MethodPost,
 		Source:      "form",
 		Attribute:   "action",
@@ -108,6 +109,7 @@ func TestResultConversionCopiesEveryField(t *testing.T) {
 	got := resultFromEngine(input)
 	want := Result{
 		URL:         input.URL,
+		Headers:     map[string]string{"Rsc": "1"},
 		Method:      input.Method,
 		Source:      input.Source,
 		Attribute:   input.Attribute,
@@ -127,6 +129,10 @@ func TestResultConversionCopiesEveryField(t *testing.T) {
 	}
 
 	got.Params[0] = "changed"
+	got.Headers["Rsc"] = "changed"
+	if input.Headers["Rsc"] != "1" {
+		t.Fatal("public result shares request headers")
+	}
 	got.ParamValues[0].Values[0] = "changed"
 	if input.Params[0] != "id" || input.ParamValues[0].Values[0] != "value" {
 		t.Fatal("public result shares mutable slices with the engine result")

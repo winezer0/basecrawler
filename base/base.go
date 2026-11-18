@@ -30,6 +30,8 @@ type Request struct {
 	// DefaultQuery serializes the successful controls of a GET form before
 	// testfill. Nil means defaults could not be represented completely.
 	DefaultQuery *string
+	// Headers belong to the discovered request, not to global crawler options.
+	Headers map[string]string
 }
 
 // NewRequest 是 Request 的语法糖：多数解析器只填 Raw / Method / Source 三件套。

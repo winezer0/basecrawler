@@ -37,15 +37,16 @@ const (
 
 // Result describes a discovered URL or endpoint.
 type Result struct {
-	URL         string `json:"url"`
-	Method      string `json:"method,omitempty"`
-	Source      string `json:"source,omitempty"`
-	Attribute   string `json:"attribute,omitempty"`
-	Tag         string `json:"tag,omitempty"`
-	Depth       int    `json:"depth"`
-	StatusCode  int    `json:"status,omitempty"`
-	ContentType string `json:"content_type,omitempty"`
-	Referer     string `json:"referer,omitempty"`
+	URL         string            `json:"url"`
+	Method      string            `json:"method,omitempty"`
+	Source      string            `json:"source,omitempty"`
+	Attribute   string            `json:"attribute,omitempty"`
+	Tag         string            `json:"tag,omitempty"`
+	Depth       int               `json:"depth"`
+	StatusCode  int               `json:"status,omitempty"`
+	ContentType string            `json:"content_type,omitempty"`
+	Referer     string            `json:"referer,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
 
 	// Confidence is empty for a directly testable URL; template/interface/clue
 	// identify route shapes, non-GET endpoints, and informational hints.

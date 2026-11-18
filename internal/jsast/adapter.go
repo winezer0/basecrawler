@@ -76,6 +76,7 @@ func toRequests(reqs []jsext.Request, source string) []base.Request {
 		out = append(out, base.Request{
 			Raw:            req.URL,
 			Method:         req.Method,
+			Kind:           req.Kind,
 			Source:         source,
 			Confidence:     req.Confidence,
 			Params:         params,

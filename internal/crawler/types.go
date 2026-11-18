@@ -41,15 +41,16 @@ const (
 // "seed" / "a" / "script" / "form" / "header:location" / "js" / "robots" / "sitemap" / "redirect"。
 // 这个字段对排查误报、评估提取质量很有用，不建议丢弃。
 type Result struct {
-	URL         string `json:"url"`
-	Method      string `json:"method,omitempty"`
-	Source      string `json:"source,omitempty"`
-	Attribute   string `json:"attribute,omitempty"`
-	Tag         string `json:"tag,omitempty"`
-	Depth       int    `json:"depth"`
-	StatusCode  int    `json:"status,omitempty"`
-	ContentType string `json:"content_type,omitempty"`
-	Referer     string `json:"referer,omitempty"`
+	URL         string            `json:"url"`
+	Method      string            `json:"method,omitempty"`
+	Source      string            `json:"source,omitempty"`
+	Attribute   string            `json:"attribute,omitempty"`
+	Tag         string            `json:"tag,omitempty"`
+	Depth       int               `json:"depth"`
+	StatusCode  int               `json:"status,omitempty"`
+	ContentType string            `json:"content_type,omitempty"`
+	Referer     string            `json:"referer,omitempty"`
+	Headers     map[string]string `json:"headers,omitempty"`
 	// Confidence 为空表示地址可直接访问；"template" 表示含 EXPR 占位符，
 	// "interface" 表示非 GET 的接口形状（表单 action 等），"clue" 表示
 	// 只报告不请求的情报线索（CSP 允许域、robots Disallow/Allow 等）。

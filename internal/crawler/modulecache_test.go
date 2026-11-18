@@ -1,0 +1,129 @@
+package crawler
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+func TestCrawlReplaysRouteEntryWithDownloadedDependency(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/javascript")
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<script type="module" src="/entry.js"></script>`)
+		case "/entry.js":
+			fmt.Fprint(w, `import {names} from "./data.js"; export const routes=names.map(function(n){return {path:"/"+n}});`)
+		case "/data.js":
+			fmt.Fprint(w, `export const names=["discovered-one","discovered-two"];`)
+		default:
+			w.Header().Set("Content-Type", "text/html")
+		}
+	}))
+	defer srv.Close()
+	opts := testNoProbeOptions()
+	opts.FollowRobots = false
+	opts.FollowSitemap = false
+	opts.FollowLLMS = false
+	opts.Concurrency = 1
+	opts.MaxDepth = 3
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	rows, err := c.Crawl(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := map[string]bool{}
+	for _, row := range rows {
+		if row.StatusCode == 200 {
+			found[strings.TrimPrefix(row.URL, srv.URL)] = true
+		}
+	}
+	if !found["/discovered-one"] || !found["/discovered-two"] {
+		t.Fatalf("routes not requested: %v", found)
+	}
+}
+
+func TestFairnessPersistsAcrossWaves(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var pending []task
+	for i := 0; i < 30; i++ {
+		asset := priorityTask(fmt.Sprintf("/assets/%d.js", i), "script", false)
+		asset.attribute = "src"
+		pending = append(pending, asset)
+	}
+	for _, branch := range []string{"a", "b", "c", "d", "e", "f"} {
+		for j := 0; j < 10; j++ {
+			p := priorityTask(fmt.Sprintf("/%s/%d", branch, j), "a", false)
+			p.depth = 1
+			pending = append(pending, p)
+		}
+	}
+	deep := priorityTask("/deep/content", "a", false)
+	deep.depth = 2
+	pending = append(pending, deep)
+	seen := map[string]bool{}
+	for i := 0; i < 5; i++ {
+		ordered := c.fairFrontier(pending)
+		selected := ordered[:5]
+		c.rememberSchedule(selected)
+		for _, task := range selected {
+			seen[task.url.Path] = true
+		}
+		pending = ordered[5:]
+	}
+	if !seen["/deep/content"] || !seen["/f/0"] {
+		t.Fatalf("cross-wave starvation: %v", seen)
+	}
+}
+
+func TestStaticESMImportsKeepResourceSemantics(t *testing.T) {
+	fetched := map[string]bool{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetched[r.URL.Path] = true
+		w.Header().Set("Content-Type", "application/javascript")
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<script src="/entry.js"></script><a href="/other">other</a>`)
+		case "/entry.js":
+			fmt.Fprint(w, `import {value} from "./dependency.js"; export const entry=value;`)
+		case "/dependency.js":
+			fmt.Fprint(w, `export {value} from "./leaf.js";`)
+		case "/leaf.js":
+			fmt.Fprint(w, `export const value=fetch("/api/actual");`)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{}`)
+		}
+	}))
+	defer srv.Close()
+	opts := testNoProbeOptions()
+	opts.FollowRobots = false
+	opts.FollowSitemap = false
+	opts.FollowLLMS = false
+	opts.Concurrency = 1
+	opts.MaxDepth = 1
+	opts.MaxResourceDepth = 4
+	opts.MaxURLs = 8
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	_, err = c.Crawl(context.Background(), srv.URL)
+	if err != nil || !fetched["/api/actual"] || !fetched["/leaf.js"] {
+		t.Fatalf("module imports spent navigation depth or lost priority: %v %v", err, fetched)
+	}
+}
