@@ -4,6 +4,8 @@ import (
 	"os"
 	"strings"
 	"testing"
+
+	"github.com/winezer0/basecrawler/base"
 )
 
 // TestFromSourceMap 覆盖 sources 的归一化。
@@ -111,6 +113,49 @@ func TestFromSourceMapResolvesHTTPSourceRoot(t *testing.T) {
 	want := []string{"https://cdn.example.test/build/app.js"}
 	if len(got) != len(want) || got[0] != want[0] {
 		t.Fatalf("got %v, want %v", got, want)
+	}
+}
+
+func TestSourceMapAPILiteralsRecoversStaticAndTemplateRoutes(t *testing.T) {
+	content := strings.Join([]string{
+		`// "/api/comment-only"`,
+		`const staticPath = "/api/users";`,
+		"const dynamicPath = `/api/users/${tenant.id}?page=${page}`;",
+		`const versionedPath = "/v2/orders";`,
+		`const trailingSlashPath = "/v1/orders/";`,
+		`const escapedPath = "\/api\/escaped";`,
+		`const templatePath = "/api/files/:fileID";`,
+		`const incompletePrefix = "/api/";`,
+		`const incompleteVersionPrefix = "/v1/";`,
+		`const notAPI = "/apiary/users";`,
+		`const ordinaryRoute = "/about/team";`,
+		`const mimeType = "application/json";`,
+		`const pattern = /"\/api\/regex-only"/;`,
+	}, "\n")
+
+	got := sourceMapAPILiterals(content, "src/api.ts")
+	byRaw := make(map[string]base.Request, len(got))
+	for _, req := range got {
+		byRaw[req.Raw] = req
+		if req.Source != "sourcemap:content" || req.Attribute != "api-literal" || req.Tag != "src/api.ts" {
+			t.Errorf("literal provenance missing: %+v", req)
+		}
+	}
+	for _, raw := range []string{"/api/users", "/v2/orders", "/v1/orders/", "/api/escaped", "/api/files/:fileID"} {
+		if _, ok := byRaw[raw]; !ok {
+			t.Errorf("missing API literal %q in %+v", raw, got)
+		}
+	}
+	if req := byRaw["/api/users/EXPR?page=EXPR"]; req.Confidence != "template" {
+		t.Errorf("dynamic route should be retained as an emit-only template: %+v", req)
+	}
+	for _, raw := range []string{
+		"/api/comment-only", "/api/", "/v1/", "/apiary/users", "/about/team",
+		"/api/regex-only",
+	} {
+		if _, ok := byRaw[raw]; ok {
+			t.Errorf("unexpected API literal %q in %+v", raw, got)
+		}
 	}
 }
 

@@ -72,6 +72,7 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 	}
 	out := make([]base.Request, 0, capHint)
 	seen := make(map[string]struct{}, capHint)
+	seenRaw := make(map[string]struct{}, capHint)
 	candidates := 0
 	add := func(req base.Request) {
 		req.Raw = strings.TrimSpace(req.Raw)
@@ -86,12 +87,14 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 			return
 		}
 		seen[key] = struct{}{}
+		seenRaw[req.Raw] = struct{}{}
 		candidates++
 		if len(out) < maxSourceMapEntries {
 			out = append(out, req)
 		}
 	}
 
+	var literalCandidates []base.Request
 	for i, content := range doc.SourcesContent {
 		if content == nil || strings.TrimSpace(*content) == "" {
 			continue
@@ -116,6 +119,20 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 			req.Tag = sourceName
 			add(req)
 		}
+		if !strings.EqualFold(path.Ext(sourceName), ".css") {
+			literalCandidates = append(literalCandidates, sourceMapAPILiterals(*content, sourceName)...)
+		}
+	}
+
+	// AST extraction combines expressions and understands request methods, while
+	// its strictness can miss standalone endpoint literals in unusual syntax.
+	// Recover only API/version-prefixed string literals here; do not union the
+	// broad JS regex results, which also include ordinary frontend routes.
+	for _, req := range literalCandidates {
+		if _, alreadyFound := seenRaw[req.Raw]; alreadyFound {
+			continue
+		}
+		add(req)
 	}
 
 	for i, source := range doc.Sources {
@@ -139,6 +156,148 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 		limits.Record(base.NewLimitEvent(base.LimitSourceMap, candidates, len(out)))
 	}
 	return out
+}
+
+// sourceMapAPILiterals recovers literal API paths that an AST extractor may
+// miss. The JS lexer keeps comments and regular-expression bodies out of the
+// candidate stream. Templates are emitted as EXPR-shaped clues and remain
+// emit-only through Confidence="template".
+func sourceMapAPILiterals(content, sourceName string) []base.Request {
+	src := []byte(content)
+	lexer := NewLexer(src)
+	seen := make(map[string]struct{})
+	var out []base.Request
+	for token := lexer.Next(); token.Kind != TokEOF; token = lexer.Next() {
+		if token.Kind != TokString && token.Kind != TokTemplate {
+			continue
+		}
+		raw := normalizeSourceMapLiteral(token.Value(src))
+		dynamic := false
+		if strings.Contains(raw, "${") {
+			var ok bool
+			raw, ok = replaceSourceMapExpressions(raw)
+			if !ok {
+				continue
+			}
+			dynamic = true
+		}
+		raw = strings.TrimSpace(raw)
+		if !sourceMapAPIPath(raw) || strings.ContainsAny(raw, "\r\n\t ") || len(raw) > 2048 {
+			continue
+		}
+		if sourceMapPathHasTemplate(raw) {
+			dynamic = true
+		}
+		pathPart := raw
+		if i := strings.IndexAny(pathPart, "?#"); i >= 0 {
+			pathPart = pathPart[:i]
+		}
+		first := strings.SplitN(strings.TrimPrefix(pathPart, "/"), "/", 2)[0]
+		prefixOnly := pathPart == "/"+first+"/" &&
+			(strings.EqualFold(first, "api") || sourceMapVersionRoot(pathPart))
+		if prefixOnly {
+			continue
+		}
+		if base.IsStaticAsset(raw) {
+			continue
+		}
+		if _, duplicate := seen[raw]; duplicate {
+			continue
+		}
+		seen[raw] = struct{}{}
+		confidence := ""
+		if dynamic {
+			confidence = "template"
+		}
+		out = append(out, base.Request{
+			Raw: raw, Method: http.MethodGet,
+			Source: "sourcemap:content", Attribute: "api-literal", Tag: sourceName,
+			Confidence: confidence,
+		})
+	}
+	return out
+}
+
+func normalizeSourceMapLiteral(value string) string {
+	replacer := strings.NewReplacer(
+		`\/`, `/`,
+		`\x2f`, `/`, `\x2F`, `/`,
+		`\u002f`, `/`, `\u002F`, `/`,
+	)
+	return replacer.Replace(value)
+}
+
+func replaceSourceMapExpressions(value string) (string, bool) {
+	var out strings.Builder
+	for i := 0; i < len(value); {
+		if i+1 >= len(value) || value[i] != '$' || value[i+1] != '{' {
+			out.WriteByte(value[i])
+			i++
+			continue
+		}
+		depth := 1
+		j := i + 2
+		for ; j < len(value) && depth > 0; j++ {
+			switch value[j] {
+			case '\\':
+				j++
+			case '{':
+				depth++
+			case '}':
+				depth--
+			}
+		}
+		if depth != 0 {
+			return "", false
+		}
+		out.WriteString("EXPR")
+		i = j
+	}
+	return out.String(), true
+}
+
+func sourceMapAPIPath(raw string) bool {
+	if !strings.HasPrefix(raw, "/") {
+		return false
+	}
+	pathPart := raw
+	if i := strings.IndexAny(pathPart, "?#"); i >= 0 {
+		pathPart = pathPart[:i]
+	}
+	first := strings.SplitN(strings.TrimPrefix(pathPart, "/"), "/", 2)[0]
+	if strings.EqualFold(first, "api") {
+		return true
+	}
+	return sourceMapVersionRoot(pathPart)
+}
+
+func sourceMapVersionRoot(pathPart string) bool {
+	first := strings.SplitN(strings.TrimPrefix(pathPart, "/"), "/", 2)[0]
+	if len(first) < 2 || first[0] != 'v' && first[0] != 'V' {
+		return false
+	}
+	for _, ch := range first[1:] {
+		if ch < '0' || ch > '9' {
+			return false
+		}
+	}
+	return true
+}
+
+func sourceMapPathHasTemplate(raw string) bool {
+	if strings.ContainsAny(raw, "{}*") || strings.Contains(raw, "EXPR") {
+		return true
+	}
+	pathPart := raw
+	if i := strings.IndexAny(pathPart, "?#"); i >= 0 {
+		pathPart = pathPart[:i]
+	}
+	for _, segment := range strings.Split(pathPart, "/") {
+		if len(segment) > 1 && segment[0] == ':' {
+			return true
+		}
+	}
+	return false
 }
 
 func isDependencySource(source string) bool {
