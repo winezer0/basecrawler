@@ -271,8 +271,15 @@ func FromHTML(doc *html.Node, o Options) []Request {
 		if attrs, ok := tagAttrMap[tag]; ok {
 			for _, a := range attrs {
 				v, ok := base.AttrVal(n, a)
-				if !ok || strings.TrimSpace(v) == "" {
+				// Missing/empty form action submits to the current document.
+				// Leave Raw empty so the caller can use the document URL rather
+				// than the possibly different HTML <base> URL.
+				currentForm := tag == "form" && a == "action" && strings.TrimSpace(v) == ""
+				if (!ok || strings.TrimSpace(v) == "") && !currentForm {
 					continue
+				}
+				if currentForm {
+					v = ""
 				}
 				switch strings.ToLower(a) {
 				case "srcset":

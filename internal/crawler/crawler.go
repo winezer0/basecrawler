@@ -613,12 +613,27 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, referer string) []task {
 	var next []task
 	for _, r := range reqs {
+		if r.Source == "form" && r.Attribute == "action" && strings.TrimSpace(r.Raw) == "" {
+			r.Raw = referer
+			if r.Raw == "" && baseURL != nil {
+				r.Raw = baseURL.String()
+			}
+		}
 		// 复用解析器里的统一静态资源后缀表，在登记 frontier 之前过滤，
 		// 使 HTML/CSS/AST/source map 等来源遵循同一规则且不占 MaxSeen。
 		if base.IsStaticAsset(r.Raw) {
 			continue
 		}
 		c.recordDiscovery(r, baseURL, depth, referer)
+		// A GET form may submit to a URL already visited as a page. Preserve
+		// its parameter contract before navigation deduplication discards it.
+		if r.Source == "form" && r.Method == "GET" {
+			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
+				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source,
+					Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer,
+					Confidence: "interface", Params: r.Params, ParamValues: r.ParamValues})
+			}
+		}
 		if r.Confidence == "clue" {
 			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
 				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source, Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer, Confidence: "clue", Params: r.Params, JSONBodyParams: r.JSONBodyParams})
