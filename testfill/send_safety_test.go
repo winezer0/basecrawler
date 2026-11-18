@@ -24,7 +24,7 @@ func TestGenerateRequestsHiddenMasked(t *testing.T) {
 			{Name: "csrf", Kind: "hidden", Values: []string{"tok-abc"}},
 		},
 	}}
-	reqs := GenerateRequests(results, Config{})
+	reqs := GenerateRequests(results, Config{CasesPerInterface: 1})
 	if len(reqs) != 1 {
 		t.Fatalf("生成 %d 条请求，期望 1", len(reqs))
 	}
@@ -34,7 +34,7 @@ func TestGenerateRequestsHiddenMasked(t *testing.T) {
 	if len(reqs[0].Fields) == 0 || reqs[0].Fields[0] != "csrf" {
 		t.Errorf("Fields 应含参数名 csrf，得到 %v", reqs[0].Fields)
 	}
-	withHidden := GenerateRequests(results, Config{UseHiddenValues: true})
+	withHidden := GenerateRequests(results, Config{CasesPerInterface: 1, UseHiddenValues: true})
 	if len(withHidden) != 1 || !strings.Contains(withHidden[0].Body, "tok-abc") {
 		t.Errorf("--testfill-use-hidden 应使用原值，得到 %+v", withHidden)
 	}

@@ -294,7 +294,11 @@ basecrawler -u https://target/ -s all -S 404,500-599   # 全量除 404/5xx
 命中只记 `SkipReason`、不真发请求（发现结果不受影响）；`--no-safety` 关闭
 （关闭后危险动作会真实触发，慎用），`--safety-url-skip` / `--safety-form-skip` /
 `--safety-action-skip` 分别给三类词表追加正则（动作词表只在非幂等方法上生效）。
-`--max-testfill` 默认封顶 200 条（0 = 不限），`--no-unsafe-send` 退回只发
+`--max-cases-per-interface` 控制每个接口的不同测试用例数量，默认 3，必须为正整数。
+接口按站点、HTTP 方法和路径模板归组；同一路径的查询值变化共用额度，不同方法分别计数。
+各接口先发送第一条用例，再发送第二、第三条。没有可变化参数时仅生成一条，
+并在测试数据和报告中注明 `insufficient_distinct_inputs`，不会重复请求凑数。
+`--max-testfill` 仅作为可选的全局发送预算，默认 0（不限）。`--no-unsafe-send` 退回只发
 GET/HEAD/OPTIONS；`--follow-form-actions` 让非 GET 表单 action 额外按 GET 抓一次。
 被拦截、超限或未发送的条目不会产生 `source=testfill` 记录。
 CLI 的 `-h` 把这些开关统一收在 `Active actions` 分组下。
@@ -512,8 +516,11 @@ basecrawler -u https://target/ --testdata postman --testdata-out collection.json
 # 默认：自动填充并发送测试请求（含 POST 表单提交、所有 HTTP 方法），
 # 响应状态同时写入主结果文件（Source=testfill）与产物行内注释
 # input type 决定值形态，POST 参数进 body；hidden 静态值替换为占位测试值
-# safety 默认拦截危险动作，--max-testfill 默认最多发 200 条
+# safety 默认拦截危险动作，每个接口默认最多生成 3 条不同测试用例
 basecrawler -u https://target/ --testdata curl -o test.sh
+
+# 自定义每个接口的用例数量；全局发送数量默认不限
+basecrawler -u https://target/ --max-cases-per-interface 5 --testdata json
 
 # 只生成脚本不发送
 basecrawler -u https://target/ --testdata curl --no-testfill -o test.sh
@@ -546,7 +553,8 @@ basecrawler -u https://target/ --testdata curl --no-testfill -o test.sh
 `--no-robots-disallow`（Disallow 入队抓取）、`--no-testfill`（测试请求填充与自动发送）、
 `--no-safety`（危险动作拦截）、`--no-unsafe-send`（只发幂等方法）；
 `--fuzz-dict` 追加自定义路径（去重），`--route-expand-max` 限制展开条数（默认 50），
-`--max-testfill` 限制实际发送条数（默认 200），`--safety-url-skip` /
+`--max-cases-per-interface` 限制每接口不同用例数（默认 3），
+`--max-testfill` 可显式限制全局实际发送条数（默认 0，不限），`--safety-url-skip` /
 `--safety-form-skip` / `--safety-action-skip` 追加拦截正则，
 `--testfill-use-hidden` 显式使用 hidden 原值，
 `--follow-form-actions` 额外抓取表单 action。
@@ -578,7 +586,7 @@ vuejs.org 的连跑差集从 22 增 / 20 失压到 0 / 0，但净少约 15 条�
 字典 fuzz（48 条）、OpenAPI spec 探测、`:param` 路由展开、混淆探测链、两条 JS 执行链、
 robots Disallow 入队抓取、testfill 自动填充与发送（所有方法，含表单提交）、
 `safety` 危险动作拦截。请求量上限：每 origin 48 + 14 + 最多 50 次探测，
-测试请求最多 `--max-testfill 200` 条。
+测试请求默认每接口最多 3 条不同用例；全局发送预算默认不限，可显式使用 `--max-testfill` 设置。
 要完全静态运行就一次性全关：
 
 ```bash
@@ -679,7 +687,7 @@ treesitter 容错解析）。string-array 沙箱在 `internal/deobfexec`，bundl
   对齐文件名；否则只保留编号、不入队。
 - `safety` 是关键字词表，不是语义理解：改了名字的删除接口、非幂等 GET、
   crawler 的正常 GET 导航（如 `/logout` 链接）都不在拦截范围内。它只作用于
-  testfill 发送，不阻止爬取导航。hidden 值默认占位符化、发送默认封顶 200 条。
+  testfill 发送，不阻止爬取导航。hidden 值默认占位符化，每接口默认最多 3 条不同用例，全局发送预算默认不限。
 
 **结构性取舍：**
 
@@ -694,7 +702,7 @@ treesitter 容错解析）。string-array 沙箱在 `internal/deobfexec`，bundl
 
 仅用于**已获得书面授权**的目标。默认会自动发送 GET/POST/PUT/PATCH/DELETE 测试请求
 （含表单提交），可能创建、修改或删除目标数据；已有 `safety` 关键字拦截、
-hidden 值占位符化与 `--max-testfill 200` 上限，但都不是强保证。
+hidden 值占位符化与每接口用例数量限制，但都不是强保证。
 生产环境请先 `--no-testfill`（或 `--no-unsafe-send`），并用 `--rl` 限速。
 默认限制并发（全局 10 / 单 host 4），**QPS 默认不限速**（`--rl 0`）。
 请勿把 `--rl 0`、`--max-urls 0` 同时用在别人的生产环境上。

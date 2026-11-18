@@ -21,7 +21,7 @@ func ExampleGenerateRequests() {
 		},
 	}
 	reqs := GenerateRequests(results, Config{
-		AuthHeader: "Authorization: Bearer ${TOKEN}",
+		CasesPerInterface: 1, AuthHeader: "Authorization: Bearer ${TOKEN}",
 	})
 	script, err := Render(reqs, "curl")
 	if err != nil {

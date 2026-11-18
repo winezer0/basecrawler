@@ -28,6 +28,9 @@ type Config struct {
 	IncludePages bool
 	// MaxRequests 生成条数上限，0 不限。
 	MaxRequests int
+	// CasesPerInterface caps distinct cases for each method and endpoint.
+	// Zero uses DefaultCasesPerInterface; negative values generate no requests.
+	CasesPerInterface int
 	// SiteHosts 是采集目标（文档站）自身的 host 列表。命中且非 curl
 	// 来源的请求默认跳过——它们是站点资产（favicon/manifest/静态资源），
 	// 不是待测接口（O-1 实测：32 个 endpoint 混在 8 个站点资产里）。
@@ -43,15 +46,19 @@ type Config struct {
 // TestRequest 是一条可执行的测试请求。JSON 字段即 -testdata 的
 // jsonl 输出契约。
 type TestRequest struct {
-	FromURL    string            `json:"from_url"`
-	Method     string            `json:"method"`
-	URL        string            `json:"url"`
-	Headers    map[string]string `json:"headers,omitempty"`
-	Query      map[string]string `json:"query,omitempty"`
-	Body       string            `json:"body,omitempty"`
-	Notes      []string          `json:"notes,omitempty"`
-	Source     string            `json:"source,omitempty"`
-	Confidence string            `json:"confidence,omitempty"`
+	FromURL        string            `json:"from_url"`
+	Method         string            `json:"method"`
+	URL            string            `json:"url"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	Query          map[string]string `json:"query,omitempty"`
+	Body           string            `json:"body,omitempty"`
+	Notes          []string          `json:"notes,omitempty"`
+	Source         string            `json:"source,omitempty"`
+	Confidence     string            `json:"confidence,omitempty"`
+	InterfaceID    string            `json:"interface_id,omitempty"`
+	CaseIndex      int               `json:"case_index,omitempty"`
+	CaseLimit      int               `json:"case_limit,omitempty"`
+	GenerationNote string            `json:"generation_note,omitempty"`
 	// Fields 是这条请求携带的字段名/参数名，供 safety 做动作关键字判定。
 	Fields []string `json:"fields,omitempty"`
 	// UnresolvedReason keeps an unfillable discovery visible without sending
@@ -182,20 +189,8 @@ func GenerateRequests(results []basecrawler.Result, cfg Config) []TestRequest {
 	if cfg.DefaultMethod == "" {
 		cfg.DefaultMethod = "GET"
 	}
-	out := make([]TestRequest, 0, len(results))
-	seen := make(map[string]bool)
-	appendRequest := func(tr TestRequest) {
-		keyData, _ := json.Marshal([]any{tr.Method, tr.SentURL(), tr.Body, tr.Headers})
-		key := string(keyData)
-		if !seen[key] {
-			seen[key] = true
-			out = append(out, tr)
-		}
-	}
+	eligible := make([]basecrawler.Result, 0, len(results))
 	for _, r := range results {
-		if cfg.MaxRequests > 0 && len(out) >= cfg.MaxRequests {
-			break
-		}
 		if !cfg.IncludeNonOK && r.StatusCode != 0 && r.StatusCode != 200 {
 			continue
 		}
@@ -219,19 +214,9 @@ func GenerateRequests(results []basecrawler.Result, cfg Config) []TestRequest {
 		}
 		// 每请求独立源：同一条 result 的输出与它在批次中的位置无关。
 		// 调用方显式提供的 Source（有状态）跨请求共享。
-		src := cfg.Source
-		if src == nil {
-			src = NewSeededSource(1)
-		}
-		if r.Kind == "curl" && r.Raw != "" {
-			if tr, ok := fromCurl(r, cfg, src); ok {
-				appendRequest(tr)
-			}
-			continue
-		}
-		appendRequest(fromPlain(r, cfg, src))
+		eligible = append(eligible, r)
 	}
-	return out
+	return generateInterfaceCases(eligible, cfg)
 }
 
 func fromCurl(r basecrawler.Result, cfg Config, src ValueSource) (TestRequest, bool) {

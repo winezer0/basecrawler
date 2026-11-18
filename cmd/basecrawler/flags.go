@@ -63,7 +63,8 @@ type cliConfig struct {
 	// UseHiddenValues 是否把 hidden/select 静态值原样填入请求。
 	UseHiddenValues bool
 	// MaxTestFill 单次采集的测试请求发送上限，0 不限。
-	MaxTestFill int
+	MaxTestFill       int
+	CasesPerInterface int
 	// Version 是否只查询版本（早于一切初始化退出）。
 	Version bool
 }
@@ -144,17 +145,18 @@ type cliSpec struct {
 	FuzzDictFile   string `kong:"name=fuzz-dict,group='Active actions',default=,help='custom paths appended to the builtin dict (one per line, # comments, deduplicated); --no-fuzz takes precedence'"`
 	NoProbeOpenAPI bool   `kong:"name=no-probe-openapi,group='Active actions',help='disable OpenAPI/Swagger spec probing (enabled by default)'"`
 
-	TestData         string    `kong:"name=testdata,default=,help=render filled test requests: curl | python | postman | http | json"`
-	TestDataOut      string    `kong:"name=testdata-out,default=,help=write test requests to this path (default stdout)"`
-	TestAuth         string    `kong:"name=testdata-auth,default=,help='auth header template for test requests, e.g. Authorization: Bearer TOKEN'"`
-	NoTestFill       bool      `kong:"name=no-testfill,group='Active actions',help='disable auto-filled test requests and their submission (enabled by default, all methods)'"`
-	NoSafety         bool      `kong:"name=no-safety,group='Active actions',help='disable keyword-based dangerous action blocking (enabled by default), dangerous actions will really fire - use with caution'"`
-	SafetyURLSkip    multiFlag `kong:"name=safety-url-skip,group='Active actions',help='extra URL skip regex appended to safety rules (repeatable)'"`
-	SafetyFormSkip   multiFlag `kong:"name=safety-form-skip,group='Active actions',help='extra form/action skip regex appended to safety rules (repeatable)'"`
-	SafetyActionSkip multiFlag `kong:"name=safety-action-skip,group='Active actions',help='extra non-idempotent action skip regex appended to safety rules (repeatable)'"`
-	NoUnsafeSend     bool      `kong:"name=no-unsafe-send,group='Active actions',help='only send idempotent test requests (GET/HEAD/OPTIONS); enabled by default: all methods'"`
-	UseHiddenValues  bool      `kong:"name=testfill-use-hidden,group='Active actions',help='fill hidden/select values with their original static values (default: placeholders; may send real csrf/session tokens)'"`
-	MaxTestFill      int       `kong:"name=max-testfill,group='Active actions',default=200,help='max test requests actually sent, 0 = unlimited'"`
+	TestData          string    `kong:"name=testdata,default=,help=render filled test requests: curl | python | postman | http | json"`
+	TestDataOut       string    `kong:"name=testdata-out,default=,help=write test requests to this path (default stdout)"`
+	TestAuth          string    `kong:"name=testdata-auth,default=,help='auth header template for test requests, e.g. Authorization: Bearer TOKEN'"`
+	NoTestFill        bool      `kong:"name=no-testfill,group='Active actions',help='disable auto-filled test requests and their submission (enabled by default, all methods)'"`
+	NoSafety          bool      `kong:"name=no-safety,group='Active actions',help='disable keyword-based dangerous action blocking (enabled by default), dangerous actions will really fire - use with caution'"`
+	SafetyURLSkip     multiFlag `kong:"name=safety-url-skip,group='Active actions',help='extra URL skip regex appended to safety rules (repeatable)'"`
+	SafetyFormSkip    multiFlag `kong:"name=safety-form-skip,group='Active actions',help='extra form/action skip regex appended to safety rules (repeatable)'"`
+	SafetyActionSkip  multiFlag `kong:"name=safety-action-skip,group='Active actions',help='extra non-idempotent action skip regex appended to safety rules (repeatable)'"`
+	NoUnsafeSend      bool      `kong:"name=no-unsafe-send,group='Active actions',help='only send idempotent test requests (GET/HEAD/OPTIONS); enabled by default: all methods'"`
+	UseHiddenValues   bool      `kong:"name=testfill-use-hidden,group='Active actions',help='fill hidden/select values with their original static values (default: placeholders; may send real csrf/session tokens)'"`
+	MaxTestFill       int       `kong:"name=max-testfill,group='Active actions',default=0,help='optional global send budget (default 0 = unlimited)'"`
+	CasesPerInterface int       `kong:"name=max-cases-per-interface,group='Active actions',default=3,help='maximum distinct test cases generated per HTTP method and endpoint (must be positive)'"`
 
 	ShowVersion bool   `kong:"name=version,help=print version and exit"`
 	Silent      bool   `kong:"name=silent,help='only print URLs, no summary'"`
@@ -192,6 +194,12 @@ func parseArgs(args []string, errOut io.Writer) (*cliConfig, error) {
 	// 版本查询不要求目标：-version 单独即可运行
 	if len(spec.URLs) == 0 && !spec.ShowVersion {
 		return nil, errNoTarget
+	}
+	if spec.CasesPerInterface < 1 {
+		return nil, fmt.Errorf("--max-cases-per-interface must be positive")
+	}
+	if spec.MaxTestFill < 0 {
+		return nil, fmt.Errorf("--max-testfill must be zero or positive")
 	}
 
 	opts := basecrawler.DefaultOptions()
@@ -344,25 +352,26 @@ func parseArgs(args []string, errOut io.Writer) (*cliConfig, error) {
 	}
 
 	return &cliConfig{
-		URLs:            spec.URLs,
-		Opts:            opts,
-		OutputPath:      outputPath,
-		DiscoveryPath:   spec.Discoveries,
-		ReportPath:      spec.Report,
-		OutputType:      outTypeName,
-		Silent:          spec.Silent,
-		Verbose:         spec.Verbose,
-		StatusFilter:    statusSel,
-		TotalTimeout:    totalTimeout,
-		SimilarFilter:   spec.Similar,
-		TestData:        spec.TestData,
-		TestDataOut:     spec.TestDataOut,
-		TestDataAuth:    spec.TestAuth,
-		TestFill:        !spec.NoTestFill,
-		Safety:          safetyFilter,
-		UseHiddenValues: spec.UseHiddenValues,
-		MaxTestFill:     spec.MaxTestFill,
-		Version:         spec.ShowVersion,
+		URLs:              spec.URLs,
+		Opts:              opts,
+		OutputPath:        outputPath,
+		DiscoveryPath:     spec.Discoveries,
+		ReportPath:        spec.Report,
+		OutputType:        outTypeName,
+		Silent:            spec.Silent,
+		Verbose:           spec.Verbose,
+		StatusFilter:      statusSel,
+		TotalTimeout:      totalTimeout,
+		SimilarFilter:     spec.Similar,
+		TestData:          spec.TestData,
+		TestDataOut:       spec.TestDataOut,
+		TestDataAuth:      spec.TestAuth,
+		TestFill:          !spec.NoTestFill,
+		Safety:            safetyFilter,
+		UseHiddenValues:   spec.UseHiddenValues,
+		MaxTestFill:       spec.MaxTestFill,
+		CasesPerInterface: spec.CasesPerInterface,
+		Version:           spec.ShowVersion,
 	}, nil
 }
 

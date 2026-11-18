@@ -52,7 +52,7 @@ func TestSourceMapTestfillSendAndFallback(t *testing.T) {
 		{URL: server.URL + "/api/other/EXPR", Method: "GET", Confidence: "template"},
 		{URL: server.URL + "/api/search?EXPR", Method: "GET", Confidence: "template"},
 	}
-	reqs := GenerateRequests(results, Config{})
+	reqs := GenerateRequests(results, Config{CasesPerInterface: 1})
 	f, err := fetcher.New(fetcher.Options{})
 	if err != nil {
 		t.Fatal(err)

@@ -201,9 +201,10 @@ func main() {
 	// 发送不再依赖 --testdata 产物格式，两者可独立使用。
 	generateStarted := time.Now()
 	reqs := testfill.GenerateRequests(results, testfill.Config{
-		AuthHeader:      cfg.TestDataAuth,
-		SiteHosts:       seedHosts(cfg.URLs),
-		UseHiddenValues: cfg.UseHiddenValues,
+		AuthHeader:        cfg.TestDataAuth,
+		SiteHosts:         seedHosts(cfg.URLs),
+		UseHiddenValues:   cfg.UseHiddenValues,
+		CasesPerInterface: cfg.CasesPerInterface,
 	})
 	diagnostics.GenerateSeconds = time.Since(generateStarted).Seconds()
 	var cfs []testfill.Confirmation
@@ -236,8 +237,8 @@ func main() {
 		summary := testfill.Summarize(cfs)
 		diagnostics.Testfill = &summary
 		if !cfg.Silent {
-			fmt.Fprintf(os.Stderr, "[testfill-detail] generated=%d filled=%d sent=%d skipped=%d unresolved=%d failed=%d responses=%v skip_reasons=%v\n",
-				summary.Generated, summary.Filled, summary.Sent, summary.Skipped, summary.Unresolved, summary.Failed, summary.ResponseKinds, summary.SkipReasons)
+			fmt.Fprintf(os.Stderr, "[testfill-detail] interfaces=%d tested=%d cases_per_interface=%d generated=%d filled=%d sent=%d skipped=%d unresolved=%d failed=%d responses=%v skip_reasons=%v\n",
+				summary.Interfaces, summary.InterfacesTested, cfg.CasesPerInterface, summary.Generated, summary.Filled, summary.Sent, summary.Skipped, summary.Unresolved, summary.Failed, summary.ResponseKinds, summary.SkipReasons)
 		}
 		if !cfg.Silent {
 			sent, blocked := 0, 0

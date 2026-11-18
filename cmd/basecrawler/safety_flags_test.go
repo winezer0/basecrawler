@@ -14,18 +14,33 @@ func TestParseArgsSafetyDefaults(t *testing.T) {
 	if cfg.Safety == nil || !cfg.Safety.Enabled() {
 		t.Error("safety 应默认开启")
 	}
-	if cfg.MaxTestFill != 200 {
-		t.Errorf("默认发送上限 = %d，期望 200", cfg.MaxTestFill)
+	if cfg.MaxTestFill != 0 {
+		t.Errorf("default global send budget = %d, want unlimited (0)", cfg.MaxTestFill)
+	}
+	if cfg.CasesPerInterface != 3 {
+		t.Errorf("default cases per interface = %d, want 3", cfg.CasesPerInterface)
 	}
 	if cfg.UseHiddenValues {
 		t.Error("hidden 静态值默认应为占位符")
 	}
 }
 
+func TestParseArgsInterfaceCasesRejectInvalidCounts(t *testing.T) {
+	for _, args := range [][]string{
+		{"-u", "https://x/", "--max-cases-per-interface", "0"},
+		{"-u", "https://x/", "--max-cases-per-interface", "-1"},
+		{"-u", "https://x/", "--max-testfill", "-1"},
+	} {
+		if _, err := parseArgs(args, &bytes.Buffer{}); err == nil {
+			t.Errorf("expected invalid count error: %v", args)
+		}
+	}
+}
+
 // TestParseArgsSafetyOverrides：关闭防护、自定义上限、追加规则、使用原值。
 func TestParseArgsSafetyOverrides(t *testing.T) {
 	cfg, err := parseArgs([]string{
-		"-u", "https://x/", "--no-safety", "--max-testfill", "7",
+		"-u", "https://x/", "--no-safety", "--max-testfill", "7", "--max-cases-per-interface", "5",
 		"--testfill-use-hidden", "--safety-url-skip", "/secret", "--safety-form-skip", "wipe",
 	}, &bytes.Buffer{})
 	if err != nil {
@@ -44,6 +59,9 @@ func TestParseArgsSafetyOverrides(t *testing.T) {
 	}
 	if !cfg2.Safety.SkipURL("https://x/secret/panel") {
 		t.Error("--safety-url-skip 追加规则未生效")
+	}
+	if cfg.CasesPerInterface != 5 {
+		t.Errorf("cases override = %d, want 5", cfg.CasesPerInterface)
 	}
 }
 

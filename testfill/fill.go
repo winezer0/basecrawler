@@ -16,6 +16,7 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/winezer0/basecrawler/base"
 )
@@ -130,8 +131,9 @@ type ValueSource interface {
 // SeededSource 确定性取值源：同 seed 同序列，无全局状态。
 // 每个 kind 独立计数——填充结果不受无关调用影响（同 seed 必然同输出）。
 type SeededSource struct {
-	seed   int
-	counts map[string]int
+	seed       int
+	counts     map[string]int
+	caseOffset int
 }
 
 // NewSeededSource 创建确定性取值源。
@@ -145,9 +147,12 @@ func (s *SeededSource) Next(kind string) string {
 		s.counts = map[string]int{}
 	}
 	s.counts[kind]++
-	n := s.counts[kind]
+	n := s.counts[kind] + s.caseOffset
 	switch kind {
 	case kindInt:
+		if s.caseOffset > 0 {
+			return strconv.Itoa(n)
+		}
 		return strconv.Itoa((n-1)%9 + 1)
 	case kindUUID:
 		return fmt.Sprintf("%08x-0000-4000-8000-%012x", s.seed*7919+n, n)
@@ -160,10 +165,16 @@ func (s *SeededSource) Next(kind string) string {
 	case kindToken:
 		return fmt.Sprintf("%032x", s.seed*104729+n)
 	case kindURL:
+		if s.caseOffset > 0 {
+			return fmt.Sprintf("https://example.com/callback/%d", n)
+		}
 		return "https://example.com/callback"
 	case kindPhone:
 		return fmt.Sprintf("+8613%09d", n)
 	case kindDate:
+		if s.caseOffset > 0 {
+			return time.Date(2026, time.January, 1, 0, 0, 0, 0, time.UTC).AddDate(0, 0, n-1).Format("2006-01-02")
+		}
 		return "2026-01-0" + strconv.Itoa((n-1)%9+1)
 	default: // kindWord
 		return fmt.Sprintf("sample-%d", n)

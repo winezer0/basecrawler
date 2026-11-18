@@ -37,7 +37,7 @@ func fixtureResults() []basecrawler.Result {
 }
 
 func TestGenerateRequestsCurl(t *testing.T) {
-	reqs := GenerateRequests(fixtureResults(), Config{AuthHeader: "Authorization: Bearer ${TOKEN}"})
+	reqs := GenerateRequests(fixtureResults(), Config{CasesPerInterface: 1, AuthHeader: "Authorization: Bearer ${TOKEN}"})
 	// 404 被过滤，curl 1 条 + 普通 2 条
 	if len(reqs) != 3 {
 		t.Fatalf("应 3 条, got %d: %+v", len(reqs), reqs)
@@ -58,7 +58,7 @@ func TestGenerateRequestsCurl(t *testing.T) {
 }
 
 func TestGenerateRequestsPathAndQuery(t *testing.T) {
-	reqs := GenerateRequests(fixtureResults(), Config{})
+	reqs := GenerateRequests(fixtureResults(), Config{CasesPerInterface: 1})
 	var users, search *TestRequest
 	for i := range reqs {
 		switch {
@@ -84,7 +84,7 @@ func TestGenerateRequestsPathAndQuery(t *testing.T) {
 }
 
 func TestGenerateRequestsOnlyOK(t *testing.T) {
-	reqs := GenerateRequests(fixtureResults(), Config{})
+	reqs := GenerateRequests(fixtureResults(), Config{CasesPerInterface: 1})
 	for _, r := range reqs {
 		if strings.Contains(r.FromURL, "/gone") {
 			t.Error("404 结果不应生成请求")
@@ -96,7 +96,7 @@ func TestGenerateRequestsOnlyOK(t *testing.T) {
 }
 
 func TestGenerateRequestsIncludePages(t *testing.T) {
-	reqs := GenerateRequests(fixtureResults(), Config{IncludePages: true})
+	reqs := GenerateRequests(fixtureResults(), Config{CasesPerInterface: 1, IncludePages: true})
 	found := false
 	for _, r := range reqs {
 		if strings.Contains(r.FromURL, "/docs") {
@@ -199,7 +199,7 @@ func TestGenerateRequestsSiteHosts(t *testing.T) {
 		{URL: "https://docs.github.com/manifest.json", Method: "GET",
 			StatusCode: 200, ContentType: "application/json"},
 	}
-	reqs := GenerateRequests(results, Config{SiteHosts: []string{"docs.github.com"}})
+	reqs := GenerateRequests(results, Config{CasesPerInterface: 1, SiteHosts: []string{"docs.github.com"}})
 	if len(reqs) != 1 {
 		t.Fatalf("同种子域资产应被过滤, got %d: %+v", len(reqs), reqs)
 	}
@@ -207,7 +207,7 @@ func TestGenerateRequestsSiteHosts(t *testing.T) {
 		t.Errorf("应保留外域接口: %q", reqs[0].URL)
 	}
 	// curl 结果不受 SiteHosts 影响（即使端点就在种子域）
-	reqs2 := GenerateRequests(results, Config{SiteHosts: []string{"api.github.com", "docs.github.com"}})
+	reqs2 := GenerateRequests(results, Config{CasesPerInterface: 1, SiteHosts: []string{"api.github.com", "docs.github.com"}})
 	if len(reqs2) != 1 {
 		t.Errorf("curl 结果不应被 SiteHosts 过滤: %d", len(reqs2))
 	}
@@ -220,7 +220,7 @@ func TestGenerateRequestsAuthAddedWhenMissing(t *testing.T) {
 		Kind: "curl", StatusCode: 0,
 		Raw: `curl https://api.github.com/repos/o/r -H "Accept: application/vnd.github+json"`,
 	}}
-	reqs := GenerateRequests(results, Config{AuthHeader: "Authorization: Bearer ${GITHUB_TOKEN}"})
+	reqs := GenerateRequests(results, Config{CasesPerInterface: 1, AuthHeader: "Authorization: Bearer ${GITHUB_TOKEN}"})
 	if reqs[0].Headers["Authorization"] != "Bearer ${GITHUB_TOKEN}" {
 		t.Errorf("无认证头应加占位: %v", reqs[0].Headers)
 	}
@@ -239,7 +239,7 @@ func TestGenerateRequestsSkipClueSources(t *testing.T) {
 		{URL: "https://target/new-endpoint", Method: "GET",
 			StatusCode: 0, Source: "brand-new-source"},
 	}
-	reqs := GenerateRequests(results, Config{})
+	reqs := GenerateRequests(results, Config{CasesPerInterface: 1})
 	if len(reqs) != 2 {
 		t.Fatalf("线索应被跳过、其余保留, got %d: %+v", len(reqs), reqs)
 	}
@@ -265,7 +265,7 @@ func TestSiteHostsFilterOnlyAssets(t *testing.T) {
 		{URL: "https://site.com/_next/static/css/abc.css", Method: "GET",
 			StatusCode: 200, Source: "link"}, // 站点资产：该滤
 	}
-	reqs := GenerateRequests(results, Config{SiteHosts: []string{"site.com"}})
+	reqs := GenerateRequests(results, Config{CasesPerInterface: 1, SiteHosts: []string{"site.com"}})
 	got := map[string]bool{}
 	for _, r := range reqs {
 		got[r.FromURL] = true
@@ -321,7 +321,7 @@ func TestGenerateRequestsFormBodyForPost(t *testing.T) {
 			{Name: "csrf", Kind: "hidden", Values: []string{"tok-abc"}},
 		},
 	}}
-	reqs := GenerateRequests(results, Config{})
+	reqs := GenerateRequests(results, Config{CasesPerInterface: 1})
 	if len(reqs) != 1 {
 		t.Fatalf("应生成 1 条, got %d", len(reqs))
 	}

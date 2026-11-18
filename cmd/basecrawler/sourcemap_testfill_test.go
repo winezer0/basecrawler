@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -23,11 +24,11 @@ func runMapCLI(t *testing.T, seed string, extra ...string) ([]testfill.Confirmat
 	tmp := t.TempDir()
 	args := []string{"-u", seed, "-d", "0", "--max-urls", "1", "-c", "1", "--timeout", "20", "--max-body", "16777216",
 		"--no-robots", "--no-sitemap", "--no-llms", "--no-fuzz", "--no-probe-openapi", "--no-route-expand",
-		"--max-testfill", "200", "-s", "all", "-o", filepath.Join(tmp, "results.jsonl"), "--report", filepath.Join(tmp, "report.json"),
+		"-s", "all", "-o", filepath.Join(tmp, "results.jsonl"), "--report", filepath.Join(tmp, "report.json"),
 		"--testdata", "json", "--testdata-out", filepath.Join(tmp, "testfill.json")}
 	args = append(args, extra...)
 	encoded, _ := json.Marshal(args)
-	ctx, cancel := context.WithTimeout(context.Background(), 240*time.Second)
+	ctx, cancel := context.WithTimeout(context.Background(), 600*time.Second)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, os.Args[0], "-test.run=^TestCSVCLIHelperProcess$")
 	cmd.Env = append(os.Environ(), "BASECRAWLER_CLI_HELPER=1", "BASECRAWLER_CLI_ARGS="+string(encoded))
@@ -45,7 +46,7 @@ func runMapCLI(t *testing.T, seed string, extra ...string) ([]testfill.Confirmat
 		t.Fatal(err)
 	}
 	report, _ := os.ReadFile(filepath.Join(tmp, "report.json"))
-	t.Logf("CLI report: %s\nstderr: %s", report, stderr.String())
+	t.Logf("CLI stderr: %s", stderr.String())
 	return confirmations, string(report)
 }
 
@@ -84,8 +85,55 @@ func TestSourceMapDefaultCLITestfill(t *testing.T) {
 	if s.Unresolved != 1 || s.Sent < 3 {
 		t.Fatalf("bad CLI summary: %+v", s)
 	}
-	if s.Templates != 4 || s.TemplatesSent != 3 {
+	if s.Templates != 10 || s.TemplatesSent != 9 {
 		t.Fatalf("lost template accounting: %+v", s)
+	}
+}
+
+func TestCLIInterfaceCasesBeyond200(t *testing.T) {
+	for _, tc := range []struct {
+		interfaces, cases int
+		extra             []string
+	}{
+		{75, 3, nil},
+		{1, 5, []string{"--max-cases-per-interface", "5"}},
+	} {
+		t.Run(fmt.Sprintf("%d_interfaces_%d_cases", tc.interfaces, tc.cases), func(t *testing.T) {
+			var js strings.Builder
+			js.WriteString("const id = unknownID();")
+			for i := 0; i < tc.interfaces; i++ {
+				fmt.Fprintf(&js, "api.get(`/api/entity%d/${id}`);", i)
+			}
+			body, _ := json.Marshal(map[string]any{"version": 3, "sources": []string{"api.ts"}, "sourcesContent": []string{js.String()}})
+			var mu sync.Mutex
+			observed := map[string]bool{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/index.js.map" {
+					w.Header().Set("Content-Type", "application/octet-stream")
+					w.Write(body)
+					return
+				}
+				mu.Lock()
+				observed[r.Method+" "+r.URL.String()] = true
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				w.Write([]byte(`{"ok":true}`))
+			}))
+			defer server.Close()
+			cfs, report := runMapCLI(t, server.URL+"/index.js.map", tc.extra...)
+			if s := testfill.Summarize(cfs); s.Sent != tc.interfaces*tc.cases || s.Interfaces != tc.interfaces {
+				t.Fatalf("wrong coverage: %+v", s)
+			}
+			mu.Lock()
+			count := len(observed)
+			mu.Unlock()
+			if count != tc.interfaces*tc.cases {
+				t.Fatalf("received %d distinct requests", count)
+			}
+			if !strings.Contains(report, "interface_coverage") {
+				t.Fatal("missing per-interface report")
+			}
+		})
 	}
 }
 
@@ -112,7 +160,8 @@ func TestDownloadedMapCLITestfill(t *testing.T) {
 	}))
 	defer server.Close()
 	cfs, _ := runMapCLI(t, server.URL+"/index.js.map")
-	t.Logf("downloaded map CLI testfill: %+v", testfill.Summarize(cfs))
+	summary := testfill.Summarize(cfs)
+	t.Logf("downloaded map CLI: interfaces=%d generated=%d sent=%d templatesSent=%d unresolved=%d skipReasons=%v", summary.Interfaces, summary.Generated, summary.Sent, summary.TemplatesSent, summary.Unresolved, summary.SkipReasons)
 	if s := testfill.Summarize(cfs); s.Sent < 20 || s.Templates < 60 || s.TemplatesFilled < 50 {
 		t.Fatal("testfill did not send downloaded map templates")
 	}
@@ -129,7 +178,7 @@ func TestLiveMapCLITestfill(t *testing.T) {
 	}
 	cfs, _ := runMapCLI(t, seed, extra...)
 	s := testfill.Summarize(cfs)
-	t.Logf("live CLI testfill: %+v", s)
+	t.Logf("live CLI: interfaces=%d generated=%d sent=%d templatesSent=%d unresolved=%d skipReasons=%v", s.Interfaces, s.Generated, s.Sent, s.TemplatesSent, s.Unresolved, s.SkipReasons)
 	if s.Sent == 0 {
 		t.Fatal("live CLI did not submit testfill requests")
 	}
