@@ -110,6 +110,15 @@ func JoinBaseURL(baseURL, endpoint string) string {
 	return strings.TrimRight(baseURL, "/") + "/" + strings.TrimLeft(endpoint, "/")
 }
 
+// IsSymbolKeyCall recognizes the global Symbol constructor and registry calls.
+// Methods with the same name on application objects may still be URL clients.
+func IsSymbolKeyCall(object, method string) bool {
+	if method == "Symbol" {
+		return object == "" || object == "globalThis" || object == "window"
+	}
+	return object == "Symbol" && method == "for"
+}
+
 // IsTranslationKeyCall recognizes dotted keys passed to common localization
 // lookup methods. These are labels such as "site.title", not request paths.
 func IsTranslationKeyCall(method, raw string) bool {

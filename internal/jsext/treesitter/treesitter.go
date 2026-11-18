@@ -224,7 +224,7 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 	if name == "" {
 		return jsext.Request{}, false
 	}
-	if name == "Symbol" || obj == "Symbol" && name == "for" {
+	if jsext.IsSymbolKeyCall(obj, name) {
 		return jsext.Request{}, false
 	}
 	// 动态 import("./chunk.js")：callee 是关键字 import，参数就是要加载的模块

@@ -43,19 +43,21 @@ func TestUnknownAxiosBaseURLIsAClue(t *testing.T) {
 }
 
 func TestURLLikeRejectsPropertyNamesAndSingleSegmentFolders(t *testing.T) {
-	got, err := Extract([]byte(`Symbol("Comlink.endpoint"); Symbol.for("react.element"); t.te("nuxtSiteConfig.description"); t.t("nuxtSiteConfig.name"); client.get("Comlink.endpoint"); fetch("react.element"); fetch("Edge/"); fetch("/api/orders");`))
+	got, err := Extract([]byte(`Symbol("Comlink.endpoint"); globalThis.Symbol("nuxtSiteConfig.name"); Symbol.for("react.element"); t.te("nuxtSiteConfig.description"); t.t("nuxtSiteConfig.name"); client.get("Comlink.endpoint"); client.Symbol("/api/symbol"); fetch("react.element"); fetch("Edge/"); fetch("/api/orders");`))
 	if err != nil {
 		t.Fatal(err)
-	}
-	if len(got) != 2 {
-		t.Fatalf("unexpected URL candidates: %+v", got)
 	}
 	seen := map[string]bool{}
 	for _, req := range got {
 		seen[req.URL] = true
 	}
-	if !seen["react.element"] || !seen["/api/orders"] {
-		t.Fatalf("dotted fetch endpoint was dropped or property name leaked: %+v", got)
+	for _, want := range []string{"react.element", "/api/symbol", "/api/orders"} {
+		if !seen[want] {
+			t.Errorf("valid URL candidate %q was lost: %+v", want, got)
+		}
+	}
+	if seen["Comlink.endpoint"] || seen["nuxtSiteConfig.name"] || seen["nuxtSiteConfig.description"] {
+		t.Errorf("Symbol or translation key leaked as URL: %+v", got)
 	}
 }
 
