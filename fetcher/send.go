@@ -9,6 +9,8 @@ import (
 	"net/url"
 	"strings"
 	"time"
+
+	"golang.org/x/net/publicsuffix"
 )
 
 // Request 描述一次要发送的请求。Method 空按 GET；Body 为字符串
@@ -119,8 +121,12 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 		httpReq.Header.Set("Accept-Encoding", "gzip, deflate")
 		if req.Referer != "" {
 			httpReq.Header.Set("Referer", req.Referer)
+			if site := fetchSite(req.Referer, cur); site != "" {
+				httpReq.Header.Set("Sec-Fetch-Site", site)
+			}
 		}
 		for k, vs := range f.opts.Headers {
+			httpReq.Header.Del(k)
 			for _, v := range vs {
 				httpReq.Header.Add(k, v)
 			}
@@ -186,4 +192,36 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 		ContentType: lastHeader.Get("Content-Type"),
 		Redirects:   chain,
 	}, nil
+}
+
+// fetchSite derives the relationship for every redirect hop from the observed
+// referring URL. It does not invent browser state or label cross-origin as same-origin.
+func fetchSite(referer string, target *url.URL) string {
+	ref, err := url.Parse(referer)
+	if err != nil || ref.Host == "" || target == nil || (ref.Scheme != "http" && ref.Scheme != "https") {
+		return ""
+	}
+	port := func(u *url.URL) string {
+		if p := u.Port(); p != "" {
+			return p
+		}
+		if u.Scheme == "https" {
+			return "443"
+		}
+		return "80"
+	}
+	if strings.EqualFold(ref.Scheme, target.Scheme) && strings.EqualFold(ref.Hostname(), target.Hostname()) && port(ref) == port(target) {
+		return "same-origin"
+	}
+	if strings.EqualFold(ref.Scheme, target.Scheme) {
+		if strings.EqualFold(ref.Hostname(), target.Hostname()) {
+			return "same-site"
+		}
+		a, e1 := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(ref.Hostname()))
+		b, e2 := publicsuffix.EffectiveTLDPlusOne(strings.ToLower(target.Hostname()))
+		if e1 == nil && e2 == nil && a == b {
+			return "same-site"
+		}
+	}
+	return "cross-site"
 }
