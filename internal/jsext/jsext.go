@@ -13,6 +13,7 @@ import (
 	"encoding/json"
 	"sort"
 	"strings"
+	"unicode"
 )
 
 // Request 是从 JS 源码中识别出的一个请求候选。
@@ -107,4 +108,64 @@ func JoinBaseURL(baseURL, endpoint string) string {
 		return endpoint
 	}
 	return strings.TrimRight(baseURL, "/") + "/" + strings.TrimLeft(endpoint, "/")
+}
+
+// IsTranslationKeyCall recognizes dotted keys passed to common localization
+// lookup methods. These are labels such as "site.title", not request paths.
+func IsTranslationKeyCall(method, raw string) bool {
+	switch strings.ToLower(method) {
+	case "t", "te", "tc", "$t", "$te", "$tc":
+	default:
+		return false
+	}
+	parts := strings.Split(raw, ".")
+	if len(parts) < 2 {
+		return false
+	}
+	for _, part := range parts {
+		runes := []rune(part)
+		if len(runes) == 0 || !(unicode.IsLetter(runes[0]) || runes[0] == '_' || runes[0] == '$') {
+			return false
+		}
+		for _, r := range runes[1:] {
+			if !(unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || r == '$') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// IsSystemFilesystemPath recognizes reserved Unix device and procfs paths
+// that can appear in bundled runtimes but are not web routes.
+func IsSystemFilesystemPath(raw string) bool {
+	path := strings.TrimSpace(raw)
+	lower := strings.ToLower(path)
+	if strings.HasPrefix(lower, "http://") || strings.HasPrefix(lower, "https://") || strings.HasPrefix(path, "//") {
+		return false
+	}
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	path = strings.ToLower(path)
+	for _, root := range []string{"/dev", "/proc", "/sys"} {
+		if path == root || strings.HasPrefix(path, root+"/") {
+			return true
+		}
+	}
+	return false
+}
+
+// IsSystemFilesystemCall filters common virtual-filesystem operations when
+// their path argument would otherwise look like an HTTP endpoint.
+func IsSystemFilesystemCall(method, raw string) bool {
+	if !IsSystemFilesystemPath(raw) {
+		return false
+	}
+	switch strings.ToLower(method) {
+	case "mkdir", "mkdev", "createdevice", "symlink", "mount", "opendir", "readdir", "readfile", "writefile", "stat", "lstat", "fstat", "access", "chmod", "unlink", "rmdir":
+		return true
+	default:
+		return false
+	}
 }

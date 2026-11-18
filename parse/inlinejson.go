@@ -168,15 +168,13 @@ func nextDataPages(v any, depth int) []string {
 			for k, val := range t {
 				switch k {
 				case "page":
-					if s, ok := val.(string); ok && strings.HasPrefix(s, "/") &&
-						len(s) > 1 && !base.IsStaticAsset(s) {
+					if s, ok := val.(string); ok && strings.HasPrefix(s, "/") && inlinePathUsable(s) {
 						hits = append(hits, hit{s, d})
 					}
 				case "pages", "pageList":
 					if arr, ok := val.([]any); ok {
 						for _, e := range arr {
-							if s, ok := e.(string); ok && strings.HasPrefix(s, "/") &&
-								len(s) > 1 && !base.IsStaticAsset(s) {
+							if s, ok := e.(string); ok && strings.HasPrefix(s, "/") && inlinePathUsable(s) {
 								hits = append(hits, hit{s, d})
 							}
 						}
@@ -232,6 +230,9 @@ func inlinePathUsable(s string) bool {
 	if !base.JSONURL(s) || len(s) > 300 {
 		return false
 	}
+	if strings.Contains(s, "*") || isInlineSourceFilePath(s) {
+		return false
+	}
 	// 模板占位、JS 插值、转义残留都不该当地址
 	if strings.Contains(s, "EXPR") || strings.ContainsAny(s, "${}\\") {
 		return false
@@ -241,4 +242,17 @@ func inlinePathUsable(s string) bool {
 		return false
 	}
 	return true
+}
+
+func isInlineSourceFilePath(s string) bool {
+	path := strings.ToLower(s)
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	for _, ext := range []string{".vue", ".tsx", ".jsx", ".ts", ".mts", ".cts"} {
+		if strings.HasSuffix(path, ext) {
+			return true
+		}
+	}
+	return false
 }

@@ -43,11 +43,25 @@ func TestUnknownAxiosBaseURLIsAClue(t *testing.T) {
 }
 
 func TestURLLikeRejectsPropertyNamesAndSingleSegmentFolders(t *testing.T) {
-	got, err := Extract([]byte(`client.get("Comlink.endpoint"); fetch("Edge/"); fetch("/api/orders");`))
+	got, err := Extract([]byte(`Symbol("Comlink.endpoint"); t.te("nuxtSiteConfig.description"); t.t("nuxtSiteConfig.name"); client.get("Comlink.endpoint"); fetch("react.element"); fetch("Edge/"); fetch("/api/orders");`))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(got) != 1 || got[0].URL != "/api/orders" {
+	if len(got) != 2 || got[0].URL != "react.element" || got[1].URL != "/api/orders" {
 		t.Fatalf("unexpected URL candidates: %+v", got)
+	}
+}
+
+func TestVirtualFilesystemPathsDoNotBecomeRequests(t *testing.T) {
+	got, err := Extract([]byte(`fs.mkdir("/dev/shm"); fs.mkdev("/dev/tty"); fetch("/api/dev/shm"); fetch("/api/orders");`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]bool{}
+	for _, req := range got {
+		seen[req.URL] = true
+	}
+	if seen["/dev/shm"] || seen["/dev/tty"] || !seen["/api/orders"] || !seen["/api/dev/shm"] {
+		t.Fatalf("filesystem path leaked or URL-sink request was lost: %+v", got)
 	}
 }

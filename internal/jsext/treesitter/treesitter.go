@@ -224,6 +224,9 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 	if name == "" {
 		return jsext.Request{}, false
 	}
+	if name == "Symbol" || obj == "Symbol" && name == "for" {
+		return jsext.Request{}, false
+	}
 	// 动态 import("./chunk.js")：callee 是关键字 import，参数就是要加载的模块
 	if name == "import" && len(namedChildren(argsNode)) >= 1 {
 		arg := namedChildren(argsNode)[0]
@@ -280,6 +283,12 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 
 	raw, certain := e.eval(args[urlIdx])
 	if !urlLike(raw) {
+		return jsext.Request{}, false
+	}
+	if jsext.IsSystemFilesystemCall(name, raw) {
+		return jsext.Request{}, false
+	}
+	if jsext.IsTranslationKeyCall(name, raw) {
 		return jsext.Request{}, false
 	}
 	if _, verbCall := httpVerbs[strings.ToLower(name)]; verbCall && !strings.ContainsAny(raw, "/?#") && strings.Contains(raw, ".") {
@@ -682,6 +691,9 @@ var versionSegRe = regexp.MustCompile(`^v\d+(\.\d+)*$`)
 
 // standaloneURL 与 goja 引擎保持同一判定：必须能锚定到站点根或绝对地址。
 func standaloneURL(s string) bool {
+	if jsext.IsSystemFilesystemPath(s) {
+		return false
+	}
 	if !urlLike(s) {
 		return false
 	}

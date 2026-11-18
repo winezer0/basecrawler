@@ -266,7 +266,7 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	obj, name := calleeOf(ce.Callee)
 	// Symbol registry keys are identifiers, even when they contain dots/slashes.
 	// Keep the same literal when it appears in fetch/URL contexts elsewhere.
-	if obj == "Symbol" && name == "for" {
+	if name == "Symbol" || obj == "Symbol" && name == "for" {
 		return jsext.Request{}, false
 	}
 	args := ce.ArgumentList
@@ -325,6 +325,12 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 
 	raw, certain := e.eval(args[urlIdx])
 	if !urlLike(raw) {
+		return jsext.Request{}, false
+	}
+	if jsext.IsSystemFilesystemCall(name, raw) {
+		return jsext.Request{}, false
+	}
+	if jsext.IsTranslationKeyCall(name, raw) {
 		return jsext.Request{}, false
 	}
 	if _, verbCall := httpVerbs[strings.ToLower(name)]; verbCall && !strings.ContainsAny(raw, "/?#") && strings.Contains(raw, ".") {
@@ -472,6 +478,9 @@ func (e *extractor) collectLiterals(root ast.Node) {
 // 放宽到 urlLike 会把路由配置里的相对子路由（path:"user/:id"）当成地址，
 // 解析后变成 /static/js/user/:id 这种不存在的路径。
 func standaloneURL(s string) bool {
+	if jsext.IsSystemFilesystemPath(s) {
+		return false
+	}
 	if !urlLike(s) {
 		return false
 	}

@@ -31,6 +31,19 @@ func TestFromInlineJSONNuxtData(t *testing.T) {
 	}
 }
 
+func TestFromInlineJSONRejectsGlobAndSourceFileExamples(t *testing.T) {
+	const payload = `["/admin/**","/pages/foo.vue","/pages/[id].vue","/api/orders","/docs/guide"]`
+	got := raws(FromInlineJSON(payload, "nuxt-data"))
+	if contains(got, "/admin/**") || contains(got, "/pages/foo.vue") || contains(got, "/pages/[id].vue") {
+		t.Fatalf("non-concrete route or source file was emitted: %v", got)
+	}
+	for _, want := range []string{"/api/orders", "/docs/guide"} {
+		if !contains(got, want) {
+			t.Fatalf("valid path lost %q: %v", want, got)
+		}
+	}
+}
+
 // TestFromInlineJSONNextData 覆盖 Next.js Pages Router 的对象形态。
 func TestFromInlineJSONNextData(t *testing.T) {
 	const payload = `{"props":{"pageProps":{"href":"/docs/getting-started"}},"page":"/","buildId":"abc"}`
