@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -123,6 +124,57 @@ func TestTraversalCompletion(t *testing.T) {
 				t.Fatalf("got %+v", got)
 			}
 		})
+	}
+}
+
+func TestHTTP5xxResponseIsRecordedAfterRetries(t *testing.T) {
+	var attempts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/broken" {
+			http.NotFound(w, r)
+			return
+		}
+		attempts.Add(1)
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = fmt.Fprint(w, "upstream failed")
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.Concurrency = 1
+	opts.Retries = 2
+	opts.FollowRobots = false
+	opts.FollowSitemap = false
+	opts.FollowLLMS = false
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	results, err := c.Crawl(context.Background(), srv.URL+"/broken")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := attempts.Load(); got != 3 {
+		t.Fatalf("request attempts = %d, want 3", got)
+	}
+	found := false
+	for _, result := range results {
+		if result.URL == srv.URL+"/broken" {
+			found = true
+			if result.StatusCode != http.StatusInternalServerError {
+				t.Fatalf("recorded status = %d, want 500", result.StatusCode)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("failed HTTP response missing from crawler results: %+v", results)
+	}
+	completion := c.Completion()
+	if len(completion.Reasons) != 1 || completion.Reasons[0].Code != "request_failure" || completion.Reasons[0].Count != 1 {
+		t.Fatalf("5xx failure should remain visible in completion: %+v", completion)
 	}
 }
 
