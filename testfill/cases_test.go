@@ -36,6 +36,18 @@ func TestCasesPerInterfaceDefaultAndOrdering(t *testing.T) {
 	}
 }
 
+func TestExplicitJSONContractNotStarvedByGenericDiscovery(t *testing.T) {
+	rows := []basecrawler.Result{
+		{URL: "https://site.test/api/users/EXPR", Method: "POST", Confidence: "template", Params: []string{"name"}},
+		{URL: "https://site.test/api/users/{id}", Method: "POST", Confidence: "template", Params: []string{"name"}, JSONBodyParams: []string{"name"}},
+	}
+	for _, r := range GenerateRequests(rows, Config{}) {
+		if r.Headers["Content-Type"] != "application/json" {
+			t.Fatalf("generic contract consumed quota: %+v", r)
+		}
+	}
+}
+
 func TestCasesPerInterfaceOverridesAndNoDefaultGlobalCap(t *testing.T) {
 	for _, n := range []int{1, 3, 5, 12} {
 		t.Run(fmt.Sprint(n), func(t *testing.T) {

@@ -126,6 +126,45 @@ func TestSourceMapConfiguredAPIHostCLITestfill(t *testing.T) {
 	}
 }
 
+func TestSourceMapMultipleClientsSendToOwnHosts(t *testing.T) {
+	var mu sync.Mutex
+	counts := map[string]int{}
+	backend := func(name string) *httptest.Server {
+		return httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			body, _ := io.ReadAll(r.Body)
+			if r.Method != "POST" || !strings.HasPrefix(r.URL.Path, "/api/items/") || r.Header.Get("Content-Type") != "application/json" || !strings.Contains(string(body), "name") {
+				t.Errorf("wrong %s contract: %s %s %s", name, r.Method, r.URL, body)
+			}
+			mu.Lock()
+			counts[name]++
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"ok":true}`)
+		}))
+	}
+	a, b := backend("a"), backend("b")
+	defer a.Close()
+	defer b.Close()
+	body, _ := json.Marshal(map[string]any{"version": 3, "sources": []string{"src/clients.ts", "src/api.ts"}, "sourcesContent": []string{
+		fmt.Sprintf(`export const a=axios.create({baseURL:%q});export const b=axios.create({baseURL:%q});`, a.URL, b.URL),
+		"import {a as first,b as second} from './clients';const id=unknownID();first.post(`/api/items/${id}`,{name:'x'});second.post(`/api/items/${id}`,{name:'x'});",
+	}})
+	seed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/index.js.map" {
+			t.Errorf("sent unresolved API to frontend %s", r.URL)
+		}
+		w.Header().Set("Content-Type", "application/json")
+		w.Write(body)
+	}))
+	defer seed.Close()
+	cfs, _ := runMapCLI(t, seed.URL+"/index.js.map")
+	mu.Lock()
+	defer mu.Unlock()
+	if counts["a"] != 3 || counts["b"] != 3 || testfill.Summarize(cfs).Sent != 6 {
+		t.Fatalf("client routing: %v summary=%+v", counts, testfill.Summarize(cfs))
+	}
+}
+
 func TestCLIInterfaceCasesBeyond200(t *testing.T) {
 	for _, tc := range []struct {
 		interfaces, cases int

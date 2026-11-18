@@ -25,6 +25,8 @@ type Request struct {
 	QueryParams []string
 	// BodyParams 从请求体对象里推断出的字段名。
 	BodyParams []string
+	// JSONBodyParams carries explicit JSON encoding evidence independently of generic body keys.
+	JSONBodyParams []string
 	// Confidence 见 Certain / Template。
 	Confidence string
 }
@@ -66,7 +68,9 @@ func Dedup(in []Request) []Request {
 		if method == "" {
 			method = "GET"
 		}
-		encoded, _ := json.Marshal([]any{r.URL, method, query, body})
+		jsonBody := append([]string(nil), r.JSONBodyParams...)
+		sort.Strings(jsonBody)
+		encoded, _ := json.Marshal([]any{r.URL, method, query, body, jsonBody})
 		key := string(encoded)
 		if _, ok := seen[key]; ok {
 			continue

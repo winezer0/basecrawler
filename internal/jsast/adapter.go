@@ -74,11 +74,12 @@ func toRequests(reqs []jsext.Request, source string) []base.Request {
 			}
 		}
 		out = append(out, base.Request{
-			Raw:        req.URL,
-			Method:     req.Method,
-			Source:     source,
-			Confidence: req.Confidence,
-			Params:     params,
+			Raw:            req.URL,
+			Method:         req.Method,
+			Source:         source,
+			Confidence:     req.Confidence,
+			Params:         params,
+			JSONBodyParams: append([]string(nil), req.JSONBodyParams...),
 		})
 	}
 	return out

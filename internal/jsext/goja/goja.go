@@ -286,11 +286,12 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 		conf = jsext.Template
 	}
 	return jsext.Request{
-		URL:         raw,
-		Method:      method,
-		QueryParams: query,
-		BodyParams:  body,
-		Confidence:  conf,
+		URL:            raw,
+		Method:         method,
+		QueryParams:    query,
+		BodyParams:     body,
+		JSONBodyParams: e.jsonParamsOf(obj, name, args),
+		Confidence:     conf,
 	}, true
 }
 
@@ -492,6 +493,26 @@ func (e *extractor) methodOf(obj, name string, args []ast.Expression) string {
 }
 
 // paramsOf 从调用参数中提取 query / body 参数名。
+func (e *extractor) jsonParamsOf(obj, name string, args []ast.Expression) []string {
+	if len(args) < 2 {
+		return nil
+	}
+	lower := strings.ToLower(name)
+	if httpClients[obj] && obj != "$" && obj != "jQuery" && (lower == "post" || lower == "put" || lower == "patch") {
+		return e.objKeys(args[1])
+	}
+	if lower == "fetch" {
+		b := e.objField(args[1], "body")
+		if call, ok := b.(*ast.CallExpression); ok {
+			o, n := calleeOf(call.Callee)
+			if o == "JSON" && n == "stringify" && len(call.ArgumentList) > 0 {
+				return e.objKeys(call.ArgumentList[0])
+			}
+		}
+	}
+	return nil
+}
+
 func (e *extractor) paramsOf(obj, name string, args []ast.Expression) (query, body []string) {
 	if len(args) < 2 {
 		return nil, nil

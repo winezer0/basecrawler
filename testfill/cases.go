@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/winezer0/basecrawler"
@@ -76,6 +77,13 @@ func generateInterfaceCases(results []basecrawler.Result, cfg Config) []TestRequ
 			groups = append(groups, group)
 		}
 		group.results = append(group.results, r)
+	}
+	// Explicit encoding evidence must not be starved by an earlier generic AST
+	// discovery of the same endpoint. Preserve stable order within each class.
+	for _, group := range groups {
+		sort.SliceStable(group.results, func(i, j int) bool {
+			return len(group.results[i].JSONBodyParams) > 0 && len(group.results[j].JSONBodyParams) == 0
+		})
 	}
 	// Every interface gets its first case before any gets its second. An
 	// explicit global generation or send budget therefore has predictable scope.

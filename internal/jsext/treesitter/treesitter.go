@@ -250,7 +250,8 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 	return jsext.Request{
 		URL: raw, Method: method,
 		QueryParams: query, BodyParams: body,
-		Confidence: conf,
+		JSONBodyParams: e.jsonParamsOf(obj, name, args),
+		Confidence:     conf,
 	}, true
 }
 
@@ -343,6 +344,29 @@ func (e *extractor) methodOf(obj, name string, args []*gotreesitter.Node) string
 		}
 	}
 	return ""
+}
+
+func (e *extractor) jsonParamsOf(obj, name string, args []*gotreesitter.Node) []string {
+	if len(args) < 2 {
+		return nil
+	}
+	lower := strings.ToLower(name)
+	if httpClients[obj] && obj != "$" && obj != "jQuery" && (lower == "post" || lower == "put" || lower == "patch") {
+		return e.objKeys(args[1])
+	}
+	if lower == "fetch" {
+		b := e.objField(args[1], "body")
+		if b != nil && b.Type(e.lang) == "call_expression" {
+			o, n := e.calleeOf(b.ChildByFieldName("function", e.lang))
+			if o == "JSON" && n == "stringify" {
+				a := namedChildren(b.ChildByFieldName("arguments", e.lang))
+				if len(a) > 0 {
+					return e.objKeys(a[0])
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (e *extractor) paramsOf(obj, name string, args []*gotreesitter.Node) (query, body []string) {
