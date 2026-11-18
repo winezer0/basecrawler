@@ -44,6 +44,20 @@ func (c *Crawler) fairFrontier(in []task) []task {
 	}
 	pages, resources, protocols, deferred = order(pages), order(resources), order(protocols), order(deferred)
 	sort.SliceStable(protocols, func(i, j int) bool {
+		if protocols[i].depth != protocols[j].depth {
+			return protocols[i].depth < protocols[j].depth
+		}
+		// App Router pages contain global navigation as well as their own
+		// content navigation. Prefer the current document's subtree before
+		// spending its prefetch budget on unrelated sections.
+		affinity := func(t task) bool {
+			path := strings.TrimRight(t.headers["Next-Url"], "/")
+			return path != "" && (t.url.Path == path || strings.HasPrefix(t.url.Path, path+"/"))
+		}
+		iLocal, jLocal := affinity(protocols[i]), affinity(protocols[j])
+		if iLocal != jLocal {
+			return iLocal
+		}
 		// Learn server route contracts before fetching their page payloads.
 		iTree := protocols[i].headers["Next-Router-Segment-Prefetch"] == "/_tree"
 		jTree := protocols[j].headers["Next-Router-Segment-Prefetch"] == "/_tree"

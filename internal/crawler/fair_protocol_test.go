@@ -175,3 +175,22 @@ func TestProtocolTreeFairnessAcrossWaves(t *testing.T) {
 		t.Fatalf("one route branch monopolized protocol requests: %v", seen)
 	}
 }
+
+func TestProtocolPrefersObservedDocumentSubtree(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var pending []task
+	for _, path := range []string{"/global/events", "/different/learn", "/renamed/guide/page"} {
+		task := priorityTask(path, "next-rsc:prefetch", false)
+		task.kind = "rsc"
+		task.headers = map[string]string{"Next-Url": "/renamed", "Next-Router-Segment-Prefetch": "/_tree"}
+		pending = append(pending, task)
+	}
+	ordered := c.fairFrontier(pending)
+	if ordered[0].url.Path != "/renamed/guide/page" || len(ordered) != 3 {
+		t.Fatalf("context navigation not prioritized or global link dropped: %v", ordered)
+	}
+}
