@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 )
@@ -52,6 +53,67 @@ func TestDiscoveryKeepsParentsAndMethodsWithoutDuplicateFetch(t *testing.T) {
 	for _, row := range evidence {
 		if row.StatusCode != 0 {
 			t.Fatalf("discovery falsely claims response: %+v", row)
+		}
+	}
+}
+
+func TestSitemapDiscoveryIncludesURLsSkippedByFetchBudget(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) {
+		fmt.Fprintln(w, "Sitemap: /sitemap.xml")
+	})
+	mux.HandleFunc("/sitemap.xml", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/xml")
+		fmt.Fprint(w, `<urlset><url><loc>/page-a</loc></url><url><loc>/page-b</loc></url><url><loc>/page-c</loc></url></urlset>`)
+	})
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<html><body>home</body></html>`)
+	})
+	for _, path := range []string{"/page-a", "/page-b", "/page-c"} {
+		mux.HandleFunc(path, func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<html><body>page</body></html>`)
+		})
+	}
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	opts := testNoProbeOptions()
+	opts.MaxDepth = 1
+	opts.MaxURLs = 1 // The seed consumes the entire request budget.
+	var mu sync.Mutex
+	evidence := make(map[string]Result)
+	opts.OnDiscovery = func(r Result) {
+		if r.Source != "sitemap" {
+			return
+		}
+		mu.Lock()
+		evidence[r.URL] = r
+		mu.Unlock()
+	}
+	crawler, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer crawler.Close()
+
+	results, err := crawler.Crawl(context.Background(), server.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("fetch budget changed: got %d fetched URLs, want only the seed", len(results))
+	}
+	for _, path := range []string{"/page-a", "/page-b", "/page-c"} {
+		url := server.URL + path
+		row, ok := evidence[url]
+		if !ok {
+			t.Errorf("missing sitemap discovery evidence for %s", url)
+			continue
+		}
+		if row.StatusCode != 0 {
+			t.Errorf("discovery should not claim a response for unrequested URL %s: %+v", url, row)
 		}
 	}
 }

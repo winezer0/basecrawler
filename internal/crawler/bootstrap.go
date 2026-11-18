@@ -43,6 +43,9 @@ func (c *Crawler) bootstrap(ctx context.Context, seeds []task) []task {
 		if base.IsStaticAsset(raw) {
 			return
 		}
+		// Keep source evidence even when the URL is already in the frontier or
+		// the fetch budget prevents it from being requested.
+		c.recordDiscovery(base.NewRequest(raw, source), nil, depth, "")
 		u, added := c.frontier.Push(raw, nil)
 		if !added {
 			return
