@@ -48,7 +48,7 @@ func orderTasksStable(in []task) []task {
 // can expose its links. Keep resource priority, but admit one page after each
 // four resources. Ordering within each lane remains deterministic.
 func balanceResources(in []task) []task {
-	var assets, pages, boosted, normal, contexts []task
+	var assets, pages, boosted, contexts []task
 	for _, t := range in {
 		if t.source == "sourcemap:generated" {
 			contexts = append(contexts, t)
@@ -58,23 +58,23 @@ func balanceResources(in []task) []task {
 			boosted = append(boosted, t)
 			continue
 		}
-		normal = append(normal, t)
 		path := ""
 		if t.url != nil {
 			path = strings.ToLower(t.url.Path)
 		}
-		if strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".mjs") || strings.HasSuffix(path, ".css") || strings.HasSuffix(path, ".map") || t.kind == "chunk" {
+		if resourceTask(t) || strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".mjs") || strings.HasSuffix(path, ".css") || strings.HasSuffix(path, ".map") {
 			assets = append(assets, t)
 		} else {
 			pages = append(pages, t)
 		}
 	}
-	if len(assets) < 4 || len(pages) == 0 {
-		return append(append(contexts, boosted...), normal...)
-	}
-	// Rotate first-level page branches so a dense /docs tree cannot exhaust
-	// navigation slots before an observed /playground or /blog entry is read.
+	// Branch fairness also applies to page-only frontiers and small resource
+	// sets. HTML imports use the same resource classification as depth checks.
 	pages = interleavePathBranches(pages, 0)
+	assets = interleavePathBranches(assets, 0)
+	// Finish already observed dependency chains before starting more sibling
+	// resources. The resource limit bounds this preference; pages retain slots.
+	sort.SliceStable(assets, func(i, j int) bool { return assets[i].resourceDepth > assets[j].resourceDepth })
 	out := append(append(make([]task, 0, len(in)), contexts...), boosted...)
 	a, p := 0, 0
 	for a < len(assets) || p < len(pages) {

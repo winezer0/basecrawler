@@ -27,6 +27,9 @@ type Request struct {
 	// ParamValues 是「值可静态确定」的那部分参数：hidden 的默认值、
 	// select/radio/checkbox 的候选集合。只报告候选，不合成 URL。
 	ParamValues []ParamValue
+	// DefaultQuery serializes the successful controls of a GET form before
+	// testfill. Nil means defaults could not be represented completely.
+	DefaultQuery *string
 }
 
 // NewRequest 是 Request 的语法糖：多数解析器只填 Raw / Method / Source 三件套。

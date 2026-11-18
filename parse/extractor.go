@@ -302,10 +302,17 @@ func FromHTML(doc *html.Node, o Options) []Request {
 					}
 					// 表单控件名作为「参数形状」单独带出，不拼进 URL：
 					// POST 表单的参数在 body 里，拼到 query 上会改变语义。
+					var defaults *string
+					if m == http.MethodGet {
+						if query, complete := FormDefaultQuery(n); complete {
+							defaults = &query
+						}
+					}
 					out = append(out, Request{
 						Raw: v, Method: m, Source: tag, Attribute: a, Tag: tag,
-						Params:      formParamNames(n),
-						ParamValues: FormParamValues(n, o.Limits),
+						Params:       formParamNames(n),
+						ParamValues:  FormParamValues(n, o.Limits),
+						DefaultQuery: defaults,
 					})
 				case "archive":
 					// applet[archive] 可能是逗号分隔的多文件

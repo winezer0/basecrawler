@@ -186,7 +186,12 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, run
 			// 引导任务（sitemap 页面 depth 1、已知路径 depth 0）与后续层发现
 			// 的同一页面只差一层，不合并就会各抓一次（vite.dev 的 /blog 实测如此）。
 			current = dedupeTasks(current)
-			level := c.runLevel(ctx, current)
+			var level []task
+			if depth > 0 && c.opts.MaxResourceDepth > 0 {
+				level = c.runResourceLevel(ctx, current)
+			} else {
+				level = c.runLevel(ctx, current)
+			}
 			var next []task
 			if c.opts.StableHostQuota {
 				next = orderTasksStable(level)
@@ -652,6 +657,17 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source,
 					Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer,
 					Confidence: "interface", Params: r.Params, ParamValues: r.ParamValues})
+			}
+			// A browser GET submission replaces the action's query with the
+			// form's original successful controls; it does not append test data.
+			if r.DefaultQuery != nil {
+				if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
+					copyURL := *u
+					copyURL.RawQuery = *r.DefaultQuery
+					copyURL.ForceQuery = true
+					copyURL.Fragment = ""
+					r.Raw = copyURL.String()
+				}
 			}
 		}
 		if r.Confidence == "clue" {

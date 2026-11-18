@@ -88,7 +88,7 @@ func Extract(src []byte, document, resolutionBase *url.URL) []base.Request {
 	}
 	program, err := parser.ParseFile(nil, "", src, 0)
 	if err != nil {
-		converted := api.Transform(string(src), api.TransformOptions{Loader: api.LoaderJS, Format: api.FormatCommonJS, Target: api.ES2017})
+		converted := api.Transform(string(src), api.TransformOptions{Loader: api.LoaderJS, Format: api.FormatCommonJS, Target: api.ES2017, Supported: map[string]bool{"dynamic-import": false}})
 		if len(converted.Errors) > 0 || len(converted.Code) > 4<<20 {
 			return nil
 		}
@@ -118,7 +118,11 @@ func Extract(src []byte, document, resolutionBase *url.URL) []base.Request {
 			e.invalidate(s, local)
 		}
 	}
-	return e.out
+	// Use a separate budget after straight-line evaluation: large framework
+	// initialization must not starve finite-domain request discovery.
+	enum := evaluator{base: e.base, seen: e.seen, out: e.out}
+	enum.enumerated(program)
+	return enum.out
 }
 
 func (e *evaluator) spend() bool { e.steps++; return e.steps <= 20000 && e.depth < 16 }
