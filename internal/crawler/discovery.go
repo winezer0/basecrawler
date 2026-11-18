@@ -26,7 +26,7 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 		u.Fragment, u.RawFragment = raw.Fragment, raw.RawFragment
 	}
 	confidence := r.Confidence
-	if strings.HasPrefix(r.Source, "js-ast:") && r.Evidence == "literal" && crawlpolicy.SourceTreeJavaScriptPath(r.Raw) {
+	if strings.HasPrefix(r.Source, "js-ast:") && r.Evidence == "literal" && crawlpolicy.SourceModulePath(r.Raw) {
 		confidence = "clue"
 	}
 	result := Result{URL: u.String(), Method: r.Method, Source: r.Source, Referer: parent,

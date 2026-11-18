@@ -1,6 +1,7 @@
 package treesitter
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/winezer0/basecrawler/internal/jsext"
@@ -72,5 +73,40 @@ func TestVirtualFilesystemPathsDoNotBecomeRequests(t *testing.T) {
 	}
 	if seen["/dev/shm"] || seen["/dev/tty"] || !seen["/api/orders"] || !seen["/api/dev/shm"] {
 		t.Fatalf("filesystem path leaked or URL-sink request was lost: %+v", got)
+	}
+}
+
+func TestRecognizedCallEvidenceFiltersReactSourceHelpers(t *testing.T) {
+	src := []byte(`const appFile="/src/App.js", styles="/src/styles.css";
+const files=[appFile,styles];
+function renderExample(file, source) { return {file, source}; }
+renderExample("src/ShowRenderedHTML.js", "export default function ShowRenderedHTML() {}" );
+fetch("/api/orders");
+axios.get("/api/users");
+const xhr=new XMLHttpRequest(); xhr.open("DELETE", "/api/users/9");
+window.open("/help"); router.push("/guide");`)
+	got, err := Extract(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]jsext.Request{}
+	for _, req := range got {
+		if strings.Contains(req.URL, "ShowRenderedHTML") && req.Evidence == jsext.EvidenceCall {
+			t.Fatalf("source-rendering helper was mistaken for a network call: %+v", req)
+		}
+		if req.Evidence == jsext.EvidenceCall || req.Evidence == jsext.EvidenceNavigation {
+			seen[req.URL] = req
+		}
+	}
+	for raw, evidence := range map[string]string{
+		"/api/orders":  jsext.EvidenceCall,
+		"/api/users":   jsext.EvidenceCall,
+		"/api/users/9": jsext.EvidenceCall,
+		"/help":        jsext.EvidenceNavigation,
+		"/guide":       jsext.EvidenceNavigation,
+	} {
+		if req, ok := seen[raw]; !ok || req.Evidence != evidence {
+			t.Errorf("recognized URL %q evidence = %+v, want %q; all=%+v", raw, req, evidence, got)
+		}
 	}
 }

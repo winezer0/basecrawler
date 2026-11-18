@@ -262,6 +262,51 @@ func (e *extractor) collectCalls(root ast.Node) {
 	})
 }
 
+func (e *extractor) callEvidence(obj, name string, args []ast.Expression) string {
+	lower := strings.ToLower(name)
+	if jsext.IsCommonRequestFunction(lower) {
+		switch lower {
+		case "ajax", "getjson", "request":
+			if obj != "" && !e.isHTTPClient(obj) {
+				if lower == "request" && len(args) > 0 {
+					if raw, _ := e.eval(args[0]); urlLike(raw) {
+						return jsext.EvidenceCall
+					}
+				}
+				return ""
+			}
+		}
+		return jsext.EvidenceCall
+	}
+	if _, verb := httpVerbs[lower]; verb {
+		if obj != "" && e.isHTTPClient(obj) {
+			return jsext.EvidenceCall
+		}
+		if len(args) > 0 {
+			if raw, _ := e.eval(args[0]); urlLike(raw) {
+				return jsext.EvidenceCall
+			}
+		}
+	}
+	if obj == "" && e.isHTTPClient(name) {
+		return jsext.EvidenceCall
+	}
+	if obj != "" && e.isHTTPClient(obj) && len(args) > 0 {
+		if raw, _ := e.eval(args[0]); urlLike(raw) {
+			return jsext.EvidenceCall
+		}
+	}
+	if lower == "open" && len(args) >= 2 {
+		if method, certain := e.eval(args[0]); certain && jsext.IsHTTPVerb(method) {
+			return jsext.EvidenceCall
+		}
+	}
+	if jsext.IsNavigationCall(obj, name) {
+		return jsext.EvidenceNavigation
+	}
+	return ""
+}
+
 func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	obj, name := calleeOf(ce.Callee)
 	// Symbol registry keys are identifiers, even when they contain dots/slashes.
@@ -271,6 +316,20 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	}
 	args := ce.ArgumentList
 	if len(args) == 0 || name == "" {
+		return jsext.Request{}, false
+	}
+	if name == "import" || name == "__import" {
+		if raw, certain := e.eval(args[0]); urlLike(raw) {
+			conf := jsext.Certain
+			if !certain {
+				conf = jsext.Template
+			}
+			return jsext.Request{URL: raw, Confidence: conf, Evidence: jsext.EvidenceModule}, true
+		}
+		return jsext.Request{}, false
+	}
+	evidence := e.callEvidence(obj, name, args)
+	if evidence == "" {
 		return jsext.Request{}, false
 	}
 
@@ -296,24 +355,13 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 					URL: raw, Method: method,
 					BodyParams: e.objKeys(e.objField(args[0], "data")),
 					Confidence: conf,
-					Evidence:   jsext.EvidenceCall,
+					Evidence:   evidence,
 				}, true
 			}
 		}
 	}
 
 	// 动态 import("./chunk.js")：预处理后可能被改成 __import(...)
-	if name == "import" || name == "__import" {
-		if raw, certain := e.eval(args[0]); urlLike(raw) {
-			conf := jsext.Certain
-			if !certain {
-				conf = jsext.Template
-			}
-			return jsext.Request{URL: raw, Confidence: conf, Evidence: jsext.EvidenceModule}, true
-		}
-		return jsext.Request{}, false
-	}
-
 	// xhr.open("PUT", url) 的 URL 在第二个位置，第一个是方法
 	urlIdx := 0
 	method := ""
@@ -353,6 +401,9 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	if e.unknownBases[obj] {
 		conf = "clue"
 	}
+	if evidence == jsext.EvidenceCallCandidate {
+		conf = "clue"
+	}
 	return jsext.Request{
 		URL:            raw,
 		Method:         method,
@@ -360,7 +411,7 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 		BodyParams:     body,
 		JSONBodyParams: e.jsonParamsOf(obj, name, args),
 		Confidence:     conf,
-		Evidence:       jsext.EvidenceCall,
+		Evidence:       evidence,
 	}, true
 }
 

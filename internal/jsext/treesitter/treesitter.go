@@ -213,6 +213,59 @@ func (e *extractor) collectCalls(root *gotreesitter.Node) {
 	})
 }
 
+func (e *extractor) callEvidence(obj, name string, args []*gotreesitter.Node) string {
+	lower := strings.ToLower(name)
+	if e.importedMethod(name) != "" {
+		return jsext.EvidenceCall
+	}
+	if _, imported := e.imports[name]; imported && len(args) > 0 {
+		if raw, _ := e.eval(args[0]); urlLike(raw) {
+			return jsext.EvidenceCallCandidate
+		}
+	}
+	if jsext.IsCommonRequestFunction(lower) {
+		switch lower {
+		case "ajax", "getjson", "request":
+			if obj != "" && !e.isHTTPClient(obj) {
+				if lower == "request" && len(args) > 0 {
+					if raw, _ := e.eval(args[0]); urlLike(raw) {
+						return jsext.EvidenceCall
+					}
+				}
+				return ""
+			}
+		}
+		return jsext.EvidenceCall
+	}
+	if _, verb := httpVerbs[lower]; verb {
+		if obj != "" && e.isHTTPClient(obj) {
+			return jsext.EvidenceCall
+		}
+		if len(args) > 0 {
+			if raw, _ := e.eval(args[0]); urlLike(raw) {
+				return jsext.EvidenceCall
+			}
+		}
+	}
+	if obj == "" && e.isHTTPClient(name) {
+		return jsext.EvidenceCall
+	}
+	if obj != "" && e.isHTTPClient(obj) && len(args) > 0 {
+		if raw, _ := e.eval(args[0]); urlLike(raw) {
+			return jsext.EvidenceCall
+		}
+	}
+	if lower == "open" && len(args) >= 2 {
+		if method, certain := e.eval(args[0]); certain && jsext.IsHTTPVerb(method) {
+			return jsext.EvidenceCall
+		}
+	}
+	if jsext.IsNavigationCall(obj, name) {
+		return jsext.EvidenceNavigation
+	}
+	return ""
+}
+
 func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 	fnNode := n.ChildByFieldName("function", e.lang)
 	argsNode := n.ChildByFieldName("arguments", e.lang)
@@ -240,6 +293,10 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 		return jsext.Request{}, false
 	}
 	args := namedChildren(argsNode)
+	evidence := e.callEvidence(obj, name, args)
+	if evidence == "" {
+		return jsext.Request{}, false
+	}
 
 	// $.ajax({url:"...", type:"POST", data:{...}}) —— URL 与参数都在配置对象里
 	if len(args) == 1 {
@@ -263,7 +320,7 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 					URL: raw, Method: method,
 					BodyParams: e.objKeys(e.objField(args[0], "data")),
 					Confidence: conf,
-					Evidence:   jsext.EvidenceCall,
+					Evidence:   evidence,
 				}, true
 			}
 		}
@@ -310,12 +367,15 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 	if e.unknownBases[obj] {
 		conf = "clue"
 	}
+	if evidence == jsext.EvidenceCallCandidate {
+		conf = "clue"
+	}
 	return jsext.Request{
 		URL: raw, Method: method,
 		QueryParams: query, BodyParams: body,
 		JSONBodyParams: e.jsonParamsOf(obj, name, args),
 		Confidence:     conf,
-		Evidence:       jsext.EvidenceCall,
+		Evidence:       evidence,
 	}, true
 }
 

@@ -52,7 +52,54 @@ const (
 	EvidenceLiteral = "literal"
 	// EvidenceComment marks a sourceMappingURL declaration.
 	EvidenceComment = "comment-reference"
+	// EvidenceNavigation marks a recognized client-side route navigation call.
+	EvidenceNavigation = "navigation-call"
+	// EvidenceCallCandidate marks an imported helper call that looks URL-shaped
+	// but is not from a known HTTP client.
+	EvidenceCallCandidate = "call-candidate"
 )
+
+// IsHTTPVerb reports whether method is a standard HTTP method used by request
+// APIs or XMLHttpRequest.open.
+func IsHTTPVerb(method string) bool {
+	switch strings.ToUpper(strings.TrimSpace(method)) {
+	case "GET", "POST", "PUT", "DELETE", "PATCH", "HEAD", "OPTIONS":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsCommonRequestFunction lists call names whose first argument is commonly a
+// request URL. Parser engines still validate client receivers for ambiguous
+// methods such as ajax, request, and getJSON.
+func IsCommonRequestFunction(method string) bool {
+	switch strings.ToLower(method) {
+	case "fetch", "$fetch", "ofetch", "usefetch", "ajax", "getjson", "sendbeacon", "request":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsNavigationCall recognizes common SPA and browser navigation sinks. It is
+// deliberately receiver-aware so ordinary array/object push and replace calls
+// are not treated as page URLs.
+func IsNavigationCall(object, method string) bool {
+	obj := strings.ToLower(object)
+	switch strings.ToLower(method) {
+	case "navigate", "redirect":
+		return obj == "" || strings.Contains(obj, "router")
+	case "push", "replace":
+		return obj == "history" || strings.Contains(obj, "router") || strings.Contains(obj, "location")
+	case "assign":
+		return strings.Contains(obj, "location")
+	case "open":
+		return obj == "window" || obj == "globalthis"
+	default:
+		return false
+	}
+}
 
 // IsURLishName reports whether an object key has explicit URL semantics.
 func IsURLishName(name string) bool {
@@ -77,8 +124,21 @@ func IsSourceModulePath(raw string) bool {
 			return true
 		}
 	}
+	sourceTree := hasPathSegment(path, "src")
 	if strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".mjs") || strings.HasSuffix(path, ".cjs") {
-		return strings.Contains(path, "/src/") || strings.Contains(path, "/node_modules/") || strings.Contains(path, "/.pnpm/")
+		return sourceTree || strings.Contains(path, "/node_modules/") || strings.Contains(path, "/.pnpm/")
+	}
+	if strings.HasSuffix(path, ".css") || strings.HasSuffix(path, ".scss") || strings.HasSuffix(path, ".sass") || strings.HasSuffix(path, ".less") {
+		return sourceTree
+	}
+	return false
+}
+
+func hasPathSegment(path, want string) bool {
+	for _, segment := range strings.Split(path, "/") {
+		if segment == want {
+			return true
+		}
 	}
 	return false
 }

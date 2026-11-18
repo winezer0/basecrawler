@@ -1,6 +1,10 @@
 package crawlpolicy
 
-import "strings"
+import (
+	"strings"
+
+	"github.com/winezer0/basecrawler/internal/jsext"
+)
 
 // noisyJSPath 判定 js-ast 提取候选里的「高噪音路径」。
 //
@@ -48,23 +52,11 @@ func sourceCodeExt(path string) bool {
 	return false
 }
 
-// SourceTreeJavaScriptPath recognizes a JS bundle string that still contains a
-// source-tree path. Ordinary .js assets remain crawlable because they may be
-// real deployed chunks.
-func SourceTreeJavaScriptPath(raw string) bool {
-	path := strings.ToLower(raw)
-	if i := strings.IndexAny(path, "?#"); i >= 0 {
-		path = path[:i]
-	}
-	if !strings.HasSuffix(path, ".js") && !strings.HasSuffix(path, ".mjs") && !strings.HasSuffix(path, ".cjs") {
-		return false
-	}
-	for _, segment := range strings.Split(path, "/") {
-		if segment == "src" {
-			return true
-		}
-	}
-	return false
+// SourceModulePath identifies parser candidates that look like source files.
+// Ordinary deployed assets remain eligible unless their path carries a source
+// tree marker such as /src/.
+func SourceModulePath(raw string) bool {
+	return jsext.IsSourceModulePath(raw)
 }
 
 // hasRouteParam 判定 /:name 形态的路由参数段。

@@ -31,3 +31,26 @@ func TestNoisyJSPath(t *testing.T) {
 		})
 	}
 }
+
+func TestSourceModulePath(t *testing.T) {
+	cases := []struct {
+		name string
+		raw  string
+		want bool
+	}{
+		{"source JS", "/src/App.js", true},
+		{"bundled source JS", "/_next/static/chunks/src/ShowRenderedHTML.js", true},
+		{"source CSS", "src/styles.css", true},
+		{"absolute source CSS", "/src/styles.css", true},
+		{"ordinary JS asset", "/assets/app.js", false},
+		{"ordinary CSS asset", "/assets/site.css", false},
+		{"Vue source file", "/pages/foo.vue", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SourceModulePath(tc.raw); got != tc.want {
+				t.Errorf("SourceModulePath(%q) = %v, want %v", tc.raw, got, tc.want)
+			}
+		})
+	}
+}

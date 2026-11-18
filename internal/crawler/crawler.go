@@ -687,7 +687,9 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		}
 		// 复用解析器里的统一静态资源后缀表，在登记 frontier 之前过滤，
 		// 使 HTML/CSS/AST/source map 等来源遵循同一规则且不占 MaxSeen。
-		if base.IsStaticAsset(r.Raw) {
+		sourceModuleLiteral := c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") &&
+			r.Evidence == "literal" && crawlpolicy.SourceModulePath(r.Raw)
+		if base.IsStaticAsset(r.Raw) && !sourceModuleLiteral {
 			continue
 		}
 		c.recordDiscovery(r, baseURL, depth, referer)
@@ -720,8 +722,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// A standalone literal can be documentation or a source-module example.
 		// Resolve it for reporting without reserving it in the navigation frontier,
 		// so a later explicit request call can still schedule the same URL.
-		if c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") &&
-			r.Evidence == "literal" && crawlpolicy.SourceTreeJavaScriptPath(r.Raw) {
+		if sourceModuleLiteral {
 			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
 				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source,
 					Depth: depth, Referer: referer, Confidence: "clue", Evidence: r.Evidence})
@@ -1006,6 +1007,10 @@ func (c *Crawler) emit(r Result) {
 // 继续解析；source map（.map）不属于静态资源后缀表，可独立抓取、解析。
 func shouldSuppressResult(r Result) bool {
 	if r.Error != "" {
+		return false
+	}
+	if r.Confidence == "clue" && strings.HasPrefix(r.Source, "js-ast:") &&
+		r.Evidence == "literal" && crawlpolicy.SourceModulePath(r.URL) {
 		return false
 	}
 	if base.IsStaticAsset(r.URL) {
