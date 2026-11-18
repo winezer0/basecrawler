@@ -116,8 +116,8 @@ func (c *Crawler) fairFrontier(in []task) []task {
 		// page slot; ordinary script graphs retain the larger page share.
 		for _, dependency := range resources[r:] {
 			if dependency.kind == "resource" {
-				resourceSlots = 4
-				pageSlots = 1
+				resourceSlots = 3
+				pageSlots = 2
 				break
 			}
 		}

@@ -14,3 +14,11 @@ export const routes=[];queueMicrotask(()=>routes.push({path:"/utf8-"+bytes.lengt
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+func TestBoundedPerformanceAPIProvidesRealMarkAndMeasureSemantics(t *testing.T) {
+	src := `export const routes=[];const before=performance.now();performance.mark("boot");const after=performance.now();const measure=performance.measure("startup","boot");if(!Number.isFinite(before)||after<before||measure.duration<0||performance.getEntriesByName("boot","mark").length!==1)throw Error("invalid performance semantics");performance.clearMarks("boot");if(performance.getEntriesByType("mark").length!==0)throw Error("clearMarks failed");routes.push({path:"/performance-ready"});`
+	got, err := ExtractByExec([]byte(src), ExecOptions{})
+	if err != nil || len(got.Routes) != 1 || got.Routes[0].Path != "/performance-ready" {
+		t.Fatalf("%+v %v", got, err)
+	}
+}

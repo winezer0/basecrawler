@@ -38,6 +38,22 @@ func newExecutionRuntime() *goja.Runtime {
 // Bounded initialization APIs, not DOM rendering or a browser event loop.
 // Timers remain disabled by the existing execution prelude.
 const webAPIsSrc = `
+// A bounded Performance subset used by application startup and router code.
+// Values are VM-local; marks never pretend to measure browser/network activity.
+var __performanceOrigin = Date.now(), __performanceLast = 0, __performanceEntries = [], __performanceMarks = Object.create(null);
+globalThis.performance = {
+  timeOrigin: __performanceOrigin,
+  now: function () { var n=Date.now()-__performanceOrigin;if(n<__performanceLast)n=__performanceLast;return (__performanceLast=n); },
+  mark: function (name, options) { name=String(name);var start=options&&typeof options.startTime==="number"?options.startTime:this.now();var e={name:name,entryType:"mark",startTime:start,duration:0};__performanceEntries.push(e);__performanceMarks[name]=start;return e; },
+  measure: function (name, start, end) { name=String(name);var a=typeof start==="string"?__performanceMarks[start]:0;var b=typeof end==="string"?__performanceMarks[end]:this.now();if(a===undefined||b===undefined)throw new SyntaxError("performance mark not found");var e={name:name,entryType:"measure",startTime:a,duration:Math.max(0,b-a)};__performanceEntries.push(e);return e; },
+  clearMarks: function (name) { if(name===undefined){__performanceMarks=Object.create(null);__performanceEntries=__performanceEntries.filter(function(e){return e.entryType!=="mark";});return;}name=String(name);delete __performanceMarks[name];__performanceEntries=__performanceEntries.filter(function(e){return e.entryType!=="mark"||e.name!==name;}); },
+  clearMeasures: function (name) { __performanceEntries=__performanceEntries.filter(function(e){return e.entryType!=="measure"||(name!==undefined&&e.name!==String(name));}); },
+  getEntries: function () { return __performanceEntries.slice(); },
+  getEntriesByName: function (name, type) { return __performanceEntries.filter(function(e){return e.name===String(name)&&(type===undefined||e.entryType===String(type));}); },
+  getEntriesByType: function (type) { return __performanceEntries.filter(function(e){return e.entryType===String(type);}); },
+  toJSON: function () { return {timeOrigin:this.timeOrigin}; }
+};
+globalThis.window.performance = globalThis.self.performance = globalThis.performance;
 globalThis.queueMicrotask = function (callback) {
   if (typeof callback !== "function") throw new TypeError("callback must be a function");
   Promise.resolve().then(callback);
