@@ -69,6 +69,9 @@ type task struct {
 	source         string
 	attribute      string
 	tag            string
+	documentURL    *url.URL
+	documentBase   *url.URL
+	resourceDepth  int
 	method         string
 	kind           string
 	params         []string
@@ -171,9 +174,6 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, run
 	} else {
 		for depth := 0; len(current) > 0; depth++ {
 			if ctx.Err() != nil {
-				break
-			}
-			if c.opts.MaxDepth > 0 && depth > c.opts.MaxDepth {
 				break
 			}
 			// 同层内按规范化 URL 去重后再派发。R-0 实测：同一 URL 出现在同层
@@ -389,30 +389,37 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 
 	nextDepth := t.depth + 1
 	reqs, doc, baseURL := c.extractAll(res)
+	reqs = append(reqs, c.contextRequests(res, t, doc, baseURL)...)
 	reqs = c.captureSvelteContext(reqs, res, t.url)
 	reqs = c.captureAPIContext(reqs, res, nextDepth)
 	reqs = c.expandDataContext(reqs, res.URL, t.referer)
-	if c.opts.MaxDepth > 0 && nextDepth > c.opts.MaxDepth {
-		// Depth bounds navigation, not evidence extracted from a fetched page.
-		// Do not call toTasks here: it admits URLs into the frontier and can
-		// expose interface shapes to automatic testfill beyond this boundary.
-		for _, r := range reqs {
-			if !base.IsStaticAsset(r.Raw) {
-				c.recordDiscovery(r, baseURL, nextDepth, res.URL.String())
-			}
+	navigationAllowed := c.opts.MaxDepth <= 0 || nextDepth <= c.opts.MaxDepth
+	var eligible []base.Request
+	for _, r := range reqs {
+		resource := c.opts.MaxResourceDepth > 0 && resourceRequest(r)
+		if resource && t.resourceDepth < c.opts.MaxResourceDepth || !resource && navigationAllowed {
+			eligible = append(eligible, r)
+			continue
 		}
-		c.noteCompletion("depth_boundary", 1)
-		return nil
+		if !base.IsStaticAsset(r.Raw) {
+			c.recordDiscovery(r, baseURL, nextDepth, res.URL.String())
+		}
+		if resource {
+			c.noteCompletion("resource_depth_limit", 1)
+		} else {
+			c.noteCompletion("depth_boundary", 1)
+		}
 	}
+	reqs = eligible
 	// CSP 线索只报告不入队：它是「目标信任哪些域名」的清单，
 	// 抓取价值低（多为域名根，实测 5 个样本只 1 个 200）而信息价值高。
-	if c.opts.CSPHints {
+	if navigationAllowed && c.opts.CSPHints {
 		c.emitCSPHints(res.Header, baseURL, t.depth, res.URL.String())
 	}
 	// curl 代码块只报告不入队：文档里的 endpoint 常在外域
 	// （api.openai.com 之于文档站），且抓了等于真发请求。
 	// StatusCode 0 表示未请求，与 robots 线索同口径。
-	if c.opts.ExtractCurlBlocks && doc != nil {
+	if navigationAllowed && c.opts.ExtractCurlBlocks && doc != nil {
 		for _, cmd := range parse2.ParseCurlCommands(doc) {
 			c.emit(Result{
 				URL:     cmd.URL,
@@ -425,7 +432,20 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 			})
 		}
 	}
-	return c.toTasks(reqs, baseURL, nextDepth, res.URL.String())
+	next := c.toTasks(reqs, baseURL, nextDepth, res.URL.String())
+	for i := range next {
+		next[i].documentURL = t.documentURL
+		next[i].documentBase = t.documentBase
+		if doc != nil && t.resourceDepth == 0 {
+			next[i].documentURL = res.URL
+			next[i].documentBase = baseURL
+		}
+		if c.opts.MaxResourceDepth > 0 && resourceTask(next[i]) {
+			next[i].depth = t.depth
+			next[i].resourceDepth = t.resourceDepth + 1
+		}
+	}
+	return next
 }
 
 // extractAll 从一次响应里穷尽式提取 URL 候选，并返回相对路径的解析基准。

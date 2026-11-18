@@ -96,21 +96,22 @@ type cliSpec struct {
 	URLs    multiFlag `kong:"name=u,short=u,help=target URL (repeatable or comma-separated)"`
 	Headers multiFlag `kong:"name=H,short=H,help='extra header, e.g. -H Cookie: a=b (repeatable)'"`
 
-	Depth        int    `kong:"name=d,short=d,default=3,help=max crawl depth (0 = unlimited)"`
-	Concurrency  int    `kong:"name=c,short=c,default=10,help=global concurrency"`
-	PerHost      int    `kong:"name=phc,default=4,help=per-host concurrency"`
-	RateLimit    int    `kong:"name=rl,default=0,help=global requests per second (0 = unlimited)"`
-	Timeout      int    `kong:"name=timeout,default=10,help=per-request timeout in seconds"`
-	MaxURLs      int    `kong:"name=max-urls,default=2000,help=max pages to fetch"`
-	Strategy     string `kong:"name=strategy,default=breadth-first,enum='breadth-first,depth-first',help='navigation strategy; depth-first visits serially'"`
-	Report       string `kong:"name=report,help=write scan completion report as JSON"`
-	MaxBody      int64  `kong:"name=max-body,default=2097152,help=max response body bytes"`
-	Scope        string `kong:"name=scope,default=rdn,help=scope: rdn | fqdn | dn | regex | all (aliases: subdomain | same-host | any)"`
-	ScopeRegex   string `kong:"name=scope-regex,default=,help='custom scope regex, used with -scope regex (matches full URL)'"`
-	MDP          int    `kong:"name=mdp,default=0,help='max HTML pages per host, 0 = unlimited (crawler trap guard)'"`
-	Status       string `kong:"name=status,short=s,default='200,204,301,302,307,401,403,405,500',help='status codes to include (allow list), comma separated with ranges, e.g. 200-399,401,403 or all'"`
-	FilterStatus string `kong:"name=filter-status,short=S,default=,help='status codes to exclude (deny list), comma separated with ranges, e.g. 404,500-599'"`
-	CrawlTimeout string `kong:"name=ct,default=,help='total crawl time limit, e.g. 5m / 90s / 90 (bare number = seconds); 0 or empty = unlimited'"`
+	Depth         int    `kong:"name=d,short=d,default=3,help=max crawl depth (0 = unlimited)"`
+	ResourceDepth int    `kong:"name=resource-depth,default=4,help=consecutive resource dependency depth (0 = legacy navigation-depth counting)"`
+	Concurrency   int    `kong:"name=c,short=c,default=10,help=global concurrency"`
+	PerHost       int    `kong:"name=phc,default=4,help=per-host concurrency"`
+	RateLimit     int    `kong:"name=rl,default=0,help=global requests per second (0 = unlimited)"`
+	Timeout       int    `kong:"name=timeout,default=10,help=per-request timeout in seconds"`
+	MaxURLs       int    `kong:"name=max-urls,default=2000,help=max pages to fetch"`
+	Strategy      string `kong:"name=strategy,default=breadth-first,enum='breadth-first,depth-first',help='navigation strategy; depth-first visits serially'"`
+	Report        string `kong:"name=report,help=write scan completion report as JSON"`
+	MaxBody       int64  `kong:"name=max-body,default=2097152,help=max response body bytes"`
+	Scope         string `kong:"name=scope,default=rdn,help=scope: rdn | fqdn | dn | regex | all (aliases: subdomain | same-host | any)"`
+	ScopeRegex    string `kong:"name=scope-regex,default=,help='custom scope regex, used with -scope regex (matches full URL)'"`
+	MDP           int    `kong:"name=mdp,default=0,help='max HTML pages per host, 0 = unlimited (crawler trap guard)'"`
+	Status        string `kong:"name=status,short=s,default='200,204,301,302,307,401,403,405,500',help='status codes to include (allow list), comma separated with ranges, e.g. 200-399,401,403 or all'"`
+	FilterStatus  string `kong:"name=filter-status,short=S,default=,help='status codes to exclude (deny list), comma separated with ranges, e.g. 404,500-599'"`
+	CrawlTimeout  string `kong:"name=ct,default=,help='total crawl time limit, e.g. 5m / 90s / 90 (bare number = seconds); 0 or empty = unlimited'"`
 
 	NoDeobf     bool `kong:"name=no-deobf,group='Active actions',help='disable signature detection + fallback unpack (enabled by default)'"`
 	NoDeobfExec bool `kong:"name=no-deobf-exec,group='Active actions',help='disable sandboxed execution of string-array decoders (enabled by default with signature gate)'"`
@@ -205,6 +206,10 @@ func parseArgs(args []string, errOut io.Writer) (*cliConfig, error) {
 
 	opts := basecrawler.DefaultOptions()
 	opts.MaxDepth = spec.Depth
+	if spec.ResourceDepth < 0 {
+		return nil, fmt.Errorf("--resource-depth must be zero or positive")
+	}
+	opts.MaxResourceDepth = spec.ResourceDepth
 	opts.Strategy = spec.Strategy
 	opts.Concurrency = spec.Concurrency
 	opts.PerHostConcurrency = spec.PerHost

@@ -6,7 +6,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/dop251/goja"
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/winezer0/basecrawler/parse"
 )
@@ -37,9 +36,9 @@ func esmToCJS(src []byte) ([]byte, error) {
 		Loader:   api.LoaderJS,
 		Format:   api.FormatCommonJS,
 		Platform: api.PlatformBrowser,
-		// 目标取保守值：goja 支持到 ES2020 量级，不追求新语法降级到位，
-		// 转译的目的只是去掉模块语法，不是做语法兼容。
-		Target:           api.ES2020,
+		// Async generators (ES2018) are not understood by goja. Lower them
+		// for every module, independently of framework or deployment path.
+		Target:           api.ES2017,
 		MinifyWhitespace: false,
 	})
 	if len(res.Errors) > 0 {
@@ -115,7 +114,7 @@ func extractByExecESM(cjs []byte, opts ExecOptions, deadline time.Time) (Result,
 	if execRemaining(deadline) <= 0 {
 		return Result{}, execTimeoutErr(opts)
 	}
-	vm := goja.New()
+	vm := newExecutionRuntime()
 	var timedOut atomic.Bool
 	timer := time.AfterFunc(execRemaining(deadline), func() {
 		timedOut.Store(true)

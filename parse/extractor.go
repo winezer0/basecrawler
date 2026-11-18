@@ -313,7 +313,17 @@ func FromHTML(doc *html.Node, o Options) []Request {
 						out = append(out, Request{Raw: strings.TrimSpace(p), Method: http.MethodGet, Source: tag, Attribute: a, Tag: tag})
 					}
 				default:
-					out = append(out, Request{Raw: v, Method: http.MethodGet, Source: tag, Attribute: a, Tag: tag})
+					r := Request{Raw: v, Method: http.MethodGet, Source: tag, Attribute: a, Tag: tag}
+					if tag == "link" && a == "href" {
+						if rel, ok := base.AttrVal(n, "rel"); ok {
+							for _, word := range strings.Fields(strings.ToLower(rel)) {
+								if word == "import" || word == "stylesheet" || word == "modulepreload" {
+									r.Kind = "resource"
+								}
+							}
+						}
+					}
+					out = append(out, r)
 				}
 			}
 		}

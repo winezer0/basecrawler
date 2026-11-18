@@ -74,29 +74,7 @@ func balanceResources(in []task) []task {
 	}
 	// Rotate first-level page branches so a dense /docs tree cannot exhaust
 	// navigation slots before an observed /playground or /blog entry is read.
-	branches := map[string][]task{}
-	var branchKeys []string
-	for _, t := range pages {
-		key := ""
-		if t.url != nil {
-			key = t.url.Host + "/" + strings.Split(strings.Trim(t.url.Path, "/"), "/")[0]
-		}
-		if _, ok := branches[key]; !ok {
-			branchKeys = append(branchKeys, key)
-		}
-		branches[key] = append(branches[key], t)
-	}
-	if len(branchKeys) > 1 {
-		rotated := make([]task, 0, len(pages))
-		for n := 0; len(rotated) < len(pages); n++ {
-			for _, key := range branchKeys {
-				if n < len(branches[key]) {
-					rotated = append(rotated, branches[key][n])
-				}
-			}
-		}
-		pages = rotated
-	}
+	pages = interleavePathBranches(pages, 0)
 	out := append(append(make([]task, 0, len(in)), contexts...), boosted...)
 	a, p := 0, 0
 	for a < len(assets) || p < len(pages) {
@@ -107,6 +85,48 @@ func balanceResources(in []task) []task {
 		if p < len(pages) {
 			out = append(out, pages[p])
 			p++
+		}
+	}
+	return out
+}
+
+// Recursively share page slots across sibling path branches. A dense subtree
+// must not monopolize its parent's lane. No host or path names are privileged.
+func interleavePathBranches(in []task, depth int) []task {
+	if len(in) < 2 || depth >= 12 {
+		return in
+	}
+	groups := map[string][]task{}
+	var keys []string
+	deeper := false
+	for _, t := range in {
+		key := ""
+		if t.url != nil {
+			parts := strings.Split(strings.Trim(t.url.Path, "/"), "/")
+			if depth < len(parts) {
+				key = parts[depth]
+				deeper = deeper || depth+1 < len(parts)
+			}
+			if depth == 0 {
+				key = t.url.Host + "/" + key
+			}
+		}
+		if _, ok := groups[key]; !ok {
+			keys = append(keys, key)
+		}
+		groups[key] = append(groups[key], t)
+	}
+	if deeper {
+		for _, key := range keys {
+			groups[key] = interleavePathBranches(groups[key], depth+1)
+		}
+	}
+	out := make([]task, 0, len(in))
+	for n := 0; len(out) < len(in); n++ {
+		for _, key := range keys {
+			if n < len(groups[key]) {
+				out = append(out, groups[key][n])
+			}
 		}
 	}
 	return out

@@ -70,6 +70,7 @@ type Result struct {
 type Options struct {
 	// Crawl limits and scheduling.
 	MaxDepth           int    // Maximum link depth; seeds are depth 0 and 0 means unlimited.
+	MaxResourceDepth   int    // Consecutive resource dependency depth; 0 keeps legacy link-depth counting.
 	Strategy           string // breadth-first (default) or depth-first; depth-first visits serially.
 	MaxURLs            int    // Maximum number of fetched URLs; 0 means unlimited.
 	Concurrency        int    // Global concurrent fetch limit.

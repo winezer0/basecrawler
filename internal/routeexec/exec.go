@@ -79,7 +79,7 @@ var __self = {
     push: function (item) { globalThis.__payloads.push(item); return 0; }
   },
   location: { href: "http://localhost/", pathname: "/", search: "", hash: "" },
-  navigator: { userAgent: "" },
+  navigator: { userAgent: "", language: "en-US", languages: ["en-US"], platform: "" },
   addEventListener: function () {},
   removeEventListener: function () {},
   setTimeout: function () { return 0; },
@@ -97,7 +97,7 @@ globalThis.fetch = function () { return __stub; };
 globalThis.Image = __stub;
 globalThis.__routers = [];
 globalThis.__exportedRoutes = [];
-` + fwStubSrc
+` + webAPIsSrc + fwStubSrc
 
 // routeCollectSrc 是两条执行路径共用的路由摊平逻辑：
 // children 递归拼接、alias 展开、懒加载字段触发（记 chunk id）。
@@ -289,7 +289,7 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 		return Result{}, execTimeoutErr(opts)
 	}
 
-	vm := goja.New()
+	vm := newExecutionRuntime()
 	var timedOut atomic.Bool
 	timer := time.AfterFunc(execRemaining(deadline), func() {
 		timedOut.Store(true)
