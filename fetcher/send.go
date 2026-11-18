@@ -66,6 +66,9 @@ func (f *Fetcher) Send(ctx context.Context, req Request) (*Response, error) {
 	var lastErr error
 	var lastResponse *Response
 	for i := 0; i < attempts; i++ {
+		if i > 0 {
+			f.retryAttempts.Add(1)
+		}
 		res, err := f.doWithRedirects(ctx, method, req)
 		if err == nil {
 			return res, nil
@@ -140,6 +143,7 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 			httpReq.Header.Set(k, v)
 		}
 
+		f.wireRequests.Add(1)
 		resp, err := f.client.Do(httpReq)
 		if err != nil {
 			return nil, err

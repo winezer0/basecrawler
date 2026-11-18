@@ -128,7 +128,7 @@ func main() {
 		}
 		// 输出过滤只有这一处：-s 白名单 + -S 黑名单（ffuf 模型）。
 		// 0 = 未访问的线索，只是普通状态码，默认码表不含它所以不输出。
-		if !cfg.StatusFilter.Allow(r.StatusCode) {
+		if r.Error == "" && !cfg.StatusFilter.Allow(r.StatusCode) {
 			filteredInvalid++
 			return
 		}
@@ -137,7 +137,7 @@ func main() {
 		if _, dup := uniq[r.URL]; dup && !structuredOut {
 			return
 		}
-		if fsu != nil && !fsu.AllowResult(r) {
+		if r.Error == "" && fsu != nil && !fsu.AllowResult(r) {
 			return
 		}
 		uniq[r.URL] = struct{}{}

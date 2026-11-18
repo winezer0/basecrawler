@@ -6,6 +6,7 @@ import (
 	"sort"
 
 	"github.com/winezer0/basecrawler/base"
+	"github.com/winezer0/basecrawler/fetcher"
 )
 
 // Completion describes bounded traversal, not proof that every site URL exists in output.
@@ -13,6 +14,8 @@ type Completion struct {
 	Status            string             `json:"status"`
 	Complete          bool               `json:"complete"`
 	RequestsAttempted int                `json:"requests_attempted"`
+	WireRequests      int64              `json:"wire_requests_attempted"`
+	RetryAttempts     int64              `json:"retry_attempts"`
 	Reasons           []CompletionReason `json:"reasons"`
 	Limits            []base.LimitEvent  `json:"extraction_limits,omitempty"`
 	Unvisited         []PendingRequest   `json:"unvisited,omitempty"`
@@ -79,7 +82,16 @@ func (c *Crawler) finishCompletion(ctx context.Context, err error) {
 func (c *Crawler) Completion() Completion {
 	c.completionMu.Lock()
 	defer c.completionMu.Unlock()
-	r := Completion{Status: "complete", Complete: true, RequestsAttempted: c.requestsAttempted, Reasons: []CompletionReason{}, Limits: c.limits.Events()}
+	var metrics fetcher.Metrics
+	if c.fetcher != nil {
+		metrics = c.fetcher.Metrics()
+	}
+	r := Completion{
+		Status: "complete", Complete: true,
+		RequestsAttempted: c.requestsAttempted,
+		WireRequests:      metrics.WireRequests, RetryAttempts: metrics.RetryAttempts,
+		Reasons: []CompletionReason{}, Limits: c.limits.Events(),
+	}
 	counts := map[string]int{}
 	for code, count := range c.completionReasons {
 		counts[code] = count

@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/winezer0/basecrawler/base"
+	"github.com/winezer0/basecrawler/internal/jsext"
 
 	"golang.org/x/net/html"
 )
@@ -106,7 +107,7 @@ func walkInlineJSON(v any, source string) ([]base.Request, base.LimitEvent) {
 		candidates++
 		if len(out) < maxInlineJSONURLs {
 			out = append(out, base.Request{Raw: p, Method: http.MethodGet,
-				Source: source + ":page"})
+				Source: source + ":page", Evidence: "hydration"})
 		}
 	}
 	var walk func(any, int)
@@ -133,7 +134,7 @@ func walkInlineJSON(v any, source string) ([]base.Request, base.LimitEvent) {
 			seen[t] = struct{}{}
 			candidates++
 			if len(out) < maxInlineJSONURLs {
-				out = append(out, base.Request{Raw: t, Method: http.MethodGet, Source: source})
+				out = append(out, base.Request{Raw: t, Method: http.MethodGet, Source: source, Evidence: "hydration"})
 			}
 		}
 	}
@@ -219,7 +220,7 @@ func inlineJSONFallback(payload, source string) ([]base.Request, base.LimitEvent
 		seen[s] = struct{}{}
 		candidates++
 		if len(out) < maxInlineJSONURLs {
-			out = append(out, base.Request{Raw: s, Method: http.MethodGet, Source: source})
+			out = append(out, base.Request{Raw: s, Method: http.MethodGet, Source: source, Evidence: "hydration"})
 		}
 	}
 	return out, base.NewLimitEvent(base.LimitInlineJSON, candidates, len(out))
@@ -245,14 +246,18 @@ func inlinePathUsable(s string) bool {
 }
 
 func isInlineSourceFilePath(s string) bool {
-	path := strings.ToLower(s)
-	if i := strings.IndexAny(path, "?#"); i >= 0 {
-		path = path[:i]
+	return jsext.IsSourceModulePath(s)
+}
+
+// inlineASTCandidateUsable is intentionally wider than inlinePathUsable:
+// AST-only candidates may include referenced JS resources, while source files,
+// wildcard examples, and unresolved templates are still not fetchable URLs.
+func inlineASTCandidateUsable(s string) bool {
+	if !base.JSONURL(s) || len(s) > 300 || isInlineSourceFilePath(s) {
+		return false
 	}
-	for _, ext := range []string{".vue", ".tsx", ".jsx", ".ts", ".mts", ".cts"} {
-		if strings.HasSuffix(path, ext) {
-			return true
-		}
+	if strings.Contains(s, "*") || strings.Contains(s, "EXPR") || strings.ContainsAny(s, "${}\\") {
+		return false
 	}
-	return false
+	return true
 }

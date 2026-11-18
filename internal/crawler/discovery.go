@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"net/url"
 	"sort"
+	"strings"
 
 	"github.com/winezer0/basecrawler/base"
+	"github.com/winezer0/basecrawler/internal/crawlpolicy"
 )
 
 // recordDiscovery runs independently of frontier admission and fetch limits.
@@ -23,15 +25,19 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 	if raw, err := url.Parse(r.Raw); err == nil {
 		u.Fragment, u.RawFragment = raw.Fragment, raw.RawFragment
 	}
+	confidence := r.Confidence
+	if strings.HasPrefix(r.Source, "js-ast:") && r.Evidence == "literal" && crawlpolicy.SourceTreeJavaScriptPath(r.Raw) {
+		confidence = "clue"
+	}
 	result := Result{URL: u.String(), Method: r.Method, Source: r.Source, Referer: parent,
-		Depth: depth, Kind: r.Kind, Confidence: r.Confidence, Tag: r.Tag, Attribute: r.Attribute,
+		Depth: depth, Kind: r.Kind, Confidence: confidence, Evidence: r.Evidence, Tag: r.Tag, Attribute: r.Attribute,
 		Params: r.Params, JSONBodyParams: r.JSONBodyParams, ParamValues: r.ParamValues}
 	result.Headers = r.Headers
 	params := append([]string(nil), r.Params...)
 	sort.Strings(params)
 	body := append([]string(nil), r.JSONBodyParams...)
 	sort.Strings(body)
-	key, _ := json.Marshal([]any{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute, params, body, r.ParamValues})
+	key, _ := json.Marshal([]any{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute, r.Evidence, params, body, r.ParamValues})
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	if c.discoveries == nil {

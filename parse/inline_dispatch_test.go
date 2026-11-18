@@ -6,6 +6,8 @@ package parse
 import (
 	"strings"
 	"testing"
+
+	"github.com/winezer0/basecrawler/base"
 )
 
 // TestInlineScriptFallsBackWithoutPayload 守住「命中 __next_f 但无 payload」的归零。
@@ -56,6 +58,44 @@ func TestInlineScriptMergesASTAndJSON(t *testing.T) {
 	}
 	if !structured {
 		t.Error("结构化解析的独立 source 丢失")
+	}
+}
+
+func TestInlineJSONRejectsSourceExamplesFromASTSupplement(t *testing.T) {
+	doc := parseHTML(t, `<script id="__NUXT_DATA__" type="application/json">["/docs/4.x"]</script>`)
+	opts := Options{
+		JSMode: JSModeAST,
+		JSExtract: func(string) ([]base.Request, bool) {
+			return []base.Request{
+				{Raw: "/docs/4.x"},
+				{Raw: "/docs/ast-extra"},
+				{Raw: "/pages/foo.vue"},
+				{Raw: "/pages/explicit.vue", Method: "GET", Evidence: "request-call"},
+				{Raw: "/admin/**"},
+				{Raw: "https://scripts.example.com/runtime.js"},
+			}, true
+		},
+	}
+	got := raws(FromHTML(doc, opts))
+
+	for _, want := range []string{"/docs/4.x", "/docs/ast-extra", "/pages/explicit.vue", "https://scripts.example.com/runtime.js"} {
+		if !contains(got, want) {
+			t.Errorf("safe AST supplement %q was lost: %v", want, got)
+		}
+	}
+	for _, unwanted := range []string{"/pages/foo.vue", "/admin/**"} {
+		if contains(got, unwanted) {
+			t.Errorf("documentation example %q leaked from hydration payload: %v", unwanted, got)
+		}
+	}
+	count := 0
+	for _, raw := range got {
+		if raw == "/docs/4.x" {
+			count++
+		}
+	}
+	if count != 1 {
+		t.Errorf("structured and AST paths were not deduplicated: %v", got)
 	}
 }
 

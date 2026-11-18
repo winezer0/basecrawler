@@ -133,7 +133,8 @@ func (c *Crawler) walkLLMS(ctx context.Context, raw string, origin *url.URL, htm
 	res, err := c.fetcher.Get(ctx, u, "")
 	if res == nil || res.StatusCode != 200 || len(res.Body) == 0 {
 		if err != nil && !isCancellation(err) {
-			c.emitError(u.String(), err)
+			c.noteRequestFailure(u.String(), err)
+			c.emitRequestError(u.String(), "GET", "llms", depth, "", res, err)
 		}
 		return
 	}
@@ -215,7 +216,8 @@ func (c *Crawler) readRobots(ctx context.Context, origin *url.URL) ([]string, []
 	res, err := c.fetcher.Get(ctx, u, "")
 	if res == nil || res.StatusCode != 200 || len(res.Body) == 0 {
 		if err != nil && !isCancellation(err) {
-			c.emitError(u.String(), err)
+			c.noteRequestFailure(u.String(), err)
+			c.emitRequestError(u.String(), "GET", "robots", 0, "", res, err)
 		}
 		return nil, nil, nil
 	}
@@ -271,7 +273,8 @@ func (c *Crawler) walkSitemap(ctx context.Context, raw string, depth int, seen m
 	res, err := c.fetcher.Get(ctx, u, "")
 	if res == nil || res.StatusCode != 200 || len(res.Body) == 0 {
 		if err != nil && !isCancellation(err) {
-			c.emitError(u.String(), err)
+			c.noteRequestFailure(u.String(), err)
+			c.emitRequestError(u.String(), "GET", "sitemap", depth, "", res, err)
 		}
 		return
 	}

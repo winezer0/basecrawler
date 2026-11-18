@@ -44,6 +44,7 @@ type Result struct {
 	Tag         string            `json:"tag,omitempty"`
 	Depth       int               `json:"depth"`
 	StatusCode  int               `json:"status,omitempty"`
+	Error       string            `json:"error,omitempty"`
 	ContentType string            `json:"content_type,omitempty"`
 	Referer     string            `json:"referer,omitempty"`
 	Headers     map[string]string `json:"headers,omitempty"`
@@ -53,6 +54,8 @@ type Result struct {
 	Confidence string `json:"confidence,omitempty"`
 	// Kind marks special assets such as bundle chunks, routes, or curl examples.
 	Kind string `json:"kind,omitempty"`
+	// Evidence records whether an item came from a request sink or a path-shaped string.
+	Evidence string `json:"evidence,omitempty"`
 	// Params contains parameter names inferred from the surrounding context.
 	Params         []string `json:"params,omitempty"`
 	JSONBodyParams []string `json:"json_body_params,omitempty"`

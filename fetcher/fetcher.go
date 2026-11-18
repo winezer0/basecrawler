@@ -20,6 +20,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -83,8 +84,25 @@ type Fetcher struct {
 	client  *http.Client
 	limiter *rateLimiter
 
+	wireRequests  atomic.Int64
+	retryAttempts atomic.Int64
+
 	hostSemMu sync.Mutex
 	hostSem   map[string]chan struct{}
+}
+
+// Metrics separates actual HTTP exchanges from logical Send calls. Redirects
+// count as additional wire requests; retries count each repeated Send attempt.
+type Metrics struct {
+	WireRequests  int64
+	RetryAttempts int64
+}
+
+func (f *Fetcher) Metrics() Metrics {
+	return Metrics{
+		WireRequests:  f.wireRequests.Load(),
+		RetryAttempts: f.retryAttempts.Load(),
+	}
 }
 
 // New 创建抓取器。

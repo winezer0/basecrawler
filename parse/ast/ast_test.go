@@ -15,7 +15,7 @@ func TestAutoCanBeInjectedIntoParse(t *testing.T) {
 
 	reqs := parse.ParseJS([]byte(`axios.post("/api/orders", {page: 1})`), options)
 	for _, req := range reqs {
-		if req.Raw == "/api/orders" && req.Method == "POST" && req.Source == "goja" {
+		if req.Raw == "/api/orders" && req.Method == "POST" && req.Source == "goja" && req.Evidence == "request-call" {
 			return
 		}
 	}
@@ -36,6 +36,9 @@ export{a};`
 		if strings.Contains(req.Raw, "/v1/users") {
 			if req.Source != "treesitter" {
 				t.Fatalf("ESM request source = %q, want treesitter", req.Source)
+			}
+			if req.Evidence != "request-call" {
+				t.Fatalf("ESM request evidence = %q, want request-call", req.Evidence)
 			}
 			return
 		}

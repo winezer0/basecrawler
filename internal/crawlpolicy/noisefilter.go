@@ -34,6 +34,7 @@ func sourceCodeExt(path string) bool {
 	if i := strings.LastIndexByte(path, '/'); i >= 0 {
 		last = path[i+1:]
 	}
+	last = strings.ToLower(last)
 	switch {
 	case strings.HasSuffix(last, ".ts"),
 		strings.HasSuffix(last, ".tsx"),
@@ -43,6 +44,25 @@ func sourceCodeExt(path string) bool {
 		strings.HasSuffix(last, ".coffee"),
 		strings.HasSuffix(last, ".elm"):
 		return true
+	}
+	return false
+}
+
+// SourceTreeJavaScriptPath recognizes a JS bundle string that still contains a
+// source-tree path. Ordinary .js assets remain crawlable because they may be
+// real deployed chunks.
+func SourceTreeJavaScriptPath(raw string) bool {
+	path := strings.ToLower(raw)
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	if !strings.HasSuffix(path, ".js") && !strings.HasSuffix(path, ".mjs") && !strings.HasSuffix(path, ".cjs") {
+		return false
+	}
+	for _, segment := range strings.Split(path, "/") {
+		if segment == "src" {
+			return true
+		}
 	}
 	return false
 }

@@ -83,6 +83,7 @@ type task struct {
 	resourceDepth  int
 	method         string
 	kind           string
+	evidence       string
 	params         []string
 	jsonBodyParams []string
 	paramValues    []base.ParamValue
@@ -395,10 +396,12 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	c.completionMu.Unlock()
 	res, err := c.fetcher.Send(ctx, fetcher.Request{URL: t.url, Method: "GET", Referer: t.referer, Headers: t.headers})
 	if err != nil && !isCancellation(err) {
-		c.noteCompletion("request_failure", 1)
-		c.emitError(t.url.String(), err)
+		c.noteRequestFailure(t.url.String(), err)
 	}
 	if res == nil {
+		if err != nil && !isCancellation(err) {
+			c.emitRequestError(t.url.String(), t.method, t.source, t.depth, t.referer, nil, err)
+		}
 		return nil
 	}
 	if res.Truncated {
@@ -412,7 +415,11 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 		return nil
 	}
 
-	c.emit(c.resultOf(t, res))
+	result := c.resultOf(t, res)
+	if err != nil {
+		result.Error = err.Error()
+	}
+	c.emit(result)
 	c.rememberModule(res, t)
 
 	nextDepth := t.depth + 1
@@ -690,7 +697,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
 				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source,
 					Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer,
-					Confidence: "interface", Params: r.Params, ParamValues: r.ParamValues})
+					Confidence: "interface", Evidence: r.Evidence, Params: r.Params, ParamValues: r.ParamValues})
 			}
 			// A browser GET submission replaces the action's query with the
 			// form's original successful controls; it does not append test data.
@@ -706,7 +713,18 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		}
 		if r.Confidence == "clue" {
 			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
-				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source, Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer, Confidence: "clue", Params: r.Params, JSONBodyParams: r.JSONBodyParams})
+				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source, Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer, Confidence: "clue", Evidence: r.Evidence, Params: r.Params, JSONBodyParams: r.JSONBodyParams})
+			}
+			continue
+		}
+		// A standalone literal can be documentation or a source-module example.
+		// Resolve it for reporting without reserving it in the navigation frontier,
+		// so a later explicit request call can still schedule the same URL.
+		if c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") &&
+			r.Evidence == "literal" && crawlpolicy.SourceTreeJavaScriptPath(r.Raw) {
+			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
+				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source,
+					Depth: depth, Referer: referer, Confidence: "clue", Evidence: r.Evidence})
 			}
 			continue
 		}
@@ -728,12 +746,8 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		//   - :param 路由模板：不是噪音而是「接口形状」——直接请求必然 404，
 		//     但它是 testfill 填充测试请求的输入，按 Confidence=template
 		//     只报告不入队（与 routeexec 的 route 同处理模式）。
-		// js-ast 来源的高噪音候选分两类处理（I-1 实测 + O-5 修正）：
-		//   - :param 路由模板：接口形状，emit-only 不入队（testfill 的输入）；
-		//   - node_modules/.pnpm 虚拟路径、源码扩展：入队但降优先级
-		//     （deferPage）——I-1 A/B 实测 remix.run 有 27 条真实部署的
-		//     .pnpm/.ts 返回 200，丢弃即误伤；排到同层资源之后，配额紧张时
-		//     先抓真资产（噪音率不回升），富余时仍抓到（消误伤）。
+		// JS AST 保留候选来源语义：独立字面量中的源码路径只作为 clue，
+		// 显式请求调用中的同一路径仍进入队列；其他高噪音候选继续延后。
 		noisy := false
 		if c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") && crawlpolicy.NoisyJSPath(r.Raw) {
 			if crawlpolicy.HasRouteParam(r.Raw) {
@@ -744,6 +758,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 					Depth:      depth,
 					Referer:    referer,
 					Confidence: "template",
+					Evidence:   r.Evidence,
 				})
 				continue
 			}
@@ -802,6 +817,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 				Referer:        referer,
 				Confidence:     "template",
 				Kind:           r.Kind,
+				Evidence:       r.Evidence,
 				Params:         r.Params,
 				JSONBodyParams: r.JSONBodyParams,
 				ParamValues:    r.ParamValues,
@@ -823,6 +839,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 				Referer:        referer,
 				Confidence:     "interface",
 				Kind:           r.Kind,
+				Evidence:       r.Evidence,
 				Params:         r.Params,
 				JSONBodyParams: r.JSONBodyParams,
 				ParamValues:    r.ParamValues,
@@ -848,6 +865,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			tag:            r.Tag,
 			method:         r.Method,
 			kind:           r.Kind,
+			evidence:       r.Evidence,
 			params:         r.Params,
 			jsonBodyParams: r.JSONBodyParams,
 			paramValues:    r.ParamValues,
@@ -957,6 +975,7 @@ func (c *Crawler) resultOf(t task, res *fetcher.Response) Result {
 		Referer:        t.referer,
 		Headers:        t.headers,
 		Kind:           t.kind,
+		Evidence:       t.evidence,
 		Params:         t.params,
 		JSONBodyParams: t.jsonBodyParams,
 		ParamValues:    t.paramValues,
@@ -986,6 +1005,9 @@ func (c *Crawler) emit(r Result) {
 // CSS 仍会入队并经过 extractAll，因而 CSS 资源引用和 sourceMappingURL
 // 继续解析；source map（.map）不属于静态资源后缀表，可独立抓取、解析。
 func shouldSuppressResult(r Result) bool {
+	if r.Error != "" {
+		return false
+	}
 	if base.IsStaticAsset(r.URL) {
 		return true
 	}
@@ -1007,6 +1029,32 @@ func (c *Crawler) emitError(url string, err error) {
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	c.opts.OnError(url, err)
+}
+
+func (c *Crawler) noteRequestFailure(raw string, err error) {
+	if err == nil || isCancellation(err) {
+		return
+	}
+	c.noteCompletion("request_failure", 1)
+	c.emitError(raw, err)
+}
+
+func (c *Crawler) emitRequestError(raw, method, source string, depth int, referer string, res *fetcher.Response, err error) {
+	if err == nil || isCancellation(err) {
+		return
+	}
+	result := Result{
+		URL: raw, Method: method, Source: source, Depth: depth,
+		Referer: referer, Error: err.Error(),
+	}
+	if res != nil {
+		if res.URL != nil {
+			result.URL = res.URL.String()
+		}
+		result.StatusCode = res.StatusCode
+		result.ContentType = res.ContentType
+	}
+	c.emit(result)
 }
 
 // reserveFetch 预留一次抓取配额。

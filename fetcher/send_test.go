@@ -110,6 +110,9 @@ func TestSendRetainsLast5xxResponseAfterRetries(t *testing.T) {
 	if resp.StatusCode != http.StatusServiceUnavailable || string(resp.Body) != "upstream unavailable" {
 		t.Fatalf("last response = status %d body %q", resp.StatusCode, resp.Body)
 	}
+	if got := f.Metrics(); got.WireRequests != 3 || got.RetryAttempts != 2 {
+		t.Fatalf("fetch metrics = %+v, want 3 wire requests and 2 retries", got)
+	}
 }
 
 // TestSendDefaultsToGET 零值 Method 按 GET 发送。

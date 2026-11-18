@@ -74,3 +74,23 @@ func TestVirtualFilesystemPathsDoNotBecomeRequests(t *testing.T) {
 		t.Fatalf("filesystem path leaked or URL-sink request was lost: %+v", got)
 	}
 }
+
+func TestObjectLiteralEvidenceFiltersSourceExamples(t *testing.T) {
+	got, err := Extract([]byte(`const links={label:"/src/App.js", href:"/docs/guide"}; fetch("/api/orders");`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	seen := map[string]jsext.Request{}
+	for _, req := range got {
+		seen[req.URL] = req
+	}
+	if _, ok := seen["/src/App.js"]; ok {
+		t.Fatalf("unrelated source example leaked: %+v", got)
+	}
+	if req, ok := seen["/docs/guide"]; !ok || req.Evidence != jsext.EvidenceLiteral {
+		t.Errorf("URL-bearing field should be retained as literal evidence: %+v", got)
+	}
+	if req, ok := seen["/api/orders"]; !ok || req.Evidence != jsext.EvidenceCall {
+		t.Errorf("recognized network sink should carry call evidence: %+v", got)
+	}
+}

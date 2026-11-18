@@ -296,6 +296,7 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 					URL: raw, Method: method,
 					BodyParams: e.objKeys(e.objField(args[0], "data")),
 					Confidence: conf,
+					Evidence:   jsext.EvidenceCall,
 				}, true
 			}
 		}
@@ -308,7 +309,7 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 			if !certain {
 				conf = jsext.Template
 			}
-			return jsext.Request{URL: raw, Confidence: conf}, true
+			return jsext.Request{URL: raw, Confidence: conf, Evidence: jsext.EvidenceModule}, true
 		}
 		return jsext.Request{}, false
 	}
@@ -359,6 +360,7 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 		BodyParams:     body,
 		JSONBodyParams: e.jsonParamsOf(obj, name, args),
 		Confidence:     conf,
+		Evidence:       jsext.EvidenceCall,
 	}, true
 }
 
@@ -402,7 +404,7 @@ func (e *extractor) collectBinaries(root ast.Node) {
 		if !a.certain {
 			conf = jsext.Template
 		}
-		e.out = append(e.out, jsext.Request{URL: a.text, Confidence: conf})
+		e.out = append(e.out, jsext.Request{URL: a.text, Confidence: conf, Evidence: jsext.EvidenceExpression})
 	}
 }
 
@@ -424,7 +426,7 @@ func (e *extractor) collectLiterals(root ast.Node) {
 		if !certain || !standaloneURL(v) {
 			return
 		}
-		e.out = append(e.out, jsext.Request{URL: v, Confidence: jsext.Certain})
+		e.out = append(e.out, jsext.Request{URL: v, Confidence: jsext.Certain, Evidence: jsext.EvidenceLiteral})
 	}
 	// emitBare 处理 var/let/const 直接赋一个完整地址（而非前缀）的情况：
 	// `var api = "/api/hidden/endpoint"` 只在正则时代能拿到，
@@ -457,6 +459,11 @@ func (e *extractor) collectLiterals(root ast.Node) {
 		case *ast.ObjectLiteral:
 			for _, prop := range v.Value {
 				if kv, ok := prop.(*ast.PropertyKeyed); ok {
+					value, certain := e.eval(kv.Value)
+					if !jsext.IsURLishName(keyName(kv.Key)) &&
+						(!certain || !endpointShaped(value) || jsext.IsSourceModulePath(value)) {
+						continue
+					}
 					emit(kv.Value)
 				}
 			}
@@ -731,7 +738,7 @@ func looksLikeESM(src []byte) bool { return esmMarkerRe.Match(src) }
 func (e *extractor) collectComments(src []byte) {
 	for _, m := range sourceMapRe.FindAllSubmatch(src, -1) {
 		if raw := string(m[1]); urlLike(raw) {
-			e.out = append(e.out, jsext.Request{URL: raw, Confidence: jsext.Certain})
+			e.out = append(e.out, jsext.Request{URL: raw, Confidence: jsext.Certain, Evidence: jsext.EvidenceComment})
 		}
 	}
 }

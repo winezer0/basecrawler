@@ -48,6 +48,7 @@ type Result struct {
 	Tag         string            `json:"tag,omitempty"`
 	Depth       int               `json:"depth"`
 	StatusCode  int               `json:"status,omitempty"`
+	Error       string            `json:"error,omitempty"`
 	ContentType string            `json:"content_type,omitempty"`
 	Referer     string            `json:"referer,omitempty"`
 	Headers     map[string]string `json:"headers,omitempty"`
@@ -58,6 +59,8 @@ type Result struct {
 	Confidence string `json:"confidence,omitempty"`
 	// Kind 标记资产类别："chunk"（打包分片）、"route"（前端路由），空为普通 URL。
 	Kind string `json:"kind,omitempty"`
+	// Evidence distinguishes an observed request sink from a path-shaped string.
+	Evidence string `json:"evidence,omitempty"`
 	// Params 是从上下文推断出的参数名（表单控件、JS 调用参数对象）。
 	// 只有名字没有取值：真实取值要么在客户端生成，要么需要交互才能得到。
 	Params         []string `json:"params,omitempty"`

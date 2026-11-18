@@ -167,6 +167,9 @@ func TestHTTP5xxResponseIsRecordedAfterRetries(t *testing.T) {
 			if result.StatusCode != http.StatusInternalServerError {
 				t.Fatalf("recorded status = %d, want 500", result.StatusCode)
 			}
+			if result.Error == "" {
+				t.Fatal("recorded 500 response should retain its retry failure")
+			}
 		}
 	}
 	if !found {
@@ -176,6 +179,90 @@ func TestHTTP5xxResponseIsRecordedAfterRetries(t *testing.T) {
 	if len(completion.Reasons) != 1 || completion.Reasons[0].Code != "request_failure" || completion.Reasons[0].Count != 1 {
 		t.Fatalf("5xx failure should remain visible in completion: %+v", completion)
 	}
+	if completion.RequestsAttempted != 1 || completion.WireRequests != 3 || completion.RetryAttempts != 2 {
+		t.Fatalf("logical/wire/retry metrics = %+v", completion)
+	}
+}
+
+func TestTransportFailureEmitsPerURLErrorResult(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h, ok := w.(http.Hijacker)
+		if !ok {
+			t.Error("test server does not support hijacking")
+			return
+		}
+		conn, _, err := h.Hijack()
+		if err != nil {
+			t.Errorf("hijack: %v", err)
+			return
+		}
+		_ = conn.Close()
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.Concurrency = 1
+	opts.Retries = 0
+	opts.FollowRobots = false
+	opts.FollowSitemap = false
+	opts.FollowLLMS = false
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	results, err := c.Crawl(context.Background(), srv.URL+"/disconnect")
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, result := range results {
+		if result.URL == srv.URL+"/disconnect" {
+			if result.StatusCode != 0 || result.Error == "" {
+				t.Fatalf("transport failure row = %+v", result)
+			}
+			return
+		}
+	}
+	t.Fatalf("transport failure missing from per-URL results: %+v", results)
+}
+
+func TestBootstrapFailureEmitsPerURLErrorResult(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/robots.txt" {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, "<html><body>ok</body></html>")
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.Concurrency = 1
+	opts.Retries = 0
+	opts.FollowRobots = true
+	opts.FollowSitemap = false
+	opts.FollowLLMS = false
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	results, err := c.Crawl(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, result := range results {
+		if result.URL == srv.URL+"/robots.txt" {
+			if result.StatusCode != http.StatusInternalServerError || result.Error == "" {
+				t.Fatalf("bootstrap failure row = %+v", result)
+			}
+			return
+		}
+	}
+	t.Fatalf("robots failure missing from per-URL results: %+v", results)
 }
 
 func TestCompletionTimeout(t *testing.T) {

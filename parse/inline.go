@@ -1,6 +1,8 @@
 package parse
 
 import (
+	"strings"
+
 	"golang.org/x/net/html"
 )
 
@@ -19,7 +21,7 @@ func fromInlineScript(n *html.Node, src string, o Options) []Request {
 		// 两者语义不同：一个按 JSON 解码还原 \u002F，一个覆盖更宽的字段，
 		// 合并后由 frontier 去重，不会互相抵消。
 		reqs := FromInlineJSONWithLimits(src, kind, o.Limits)
-		return append(reqs, FromJS(src, o)...)
+		return mergeInlineScriptRequests(reqs, filterInlineASTCandidates(FromJS(src, o)))
 	}
 	if LooksLikeNextFlight(src) {
 		if reqs := FromNextFlightWithLimits(src, o.Limits); len(reqs) > 0 {
@@ -27,4 +29,43 @@ func fromInlineScript(n *html.Node, src string, o Options) []Request {
 		}
 	}
 	return FromJS(src, o)
+}
+
+func filterInlineASTCandidates(reqs []Request) []Request {
+	out := make([]Request, 0, len(reqs))
+	for _, req := range reqs {
+		if req.Evidence == "request-call" || req.Evidence == "module-load" {
+			out = append(out, req)
+			continue
+		}
+		if !inlineASTCandidateUsable(req.Raw) {
+			continue
+		}
+		out = append(out, req)
+	}
+	return out
+}
+
+func mergeInlineScriptRequests(primary, supplemental []Request) []Request {
+	seen := make(map[string]struct{}, len(primary)+len(supplemental))
+	out := make([]Request, 0, len(primary)+len(supplemental))
+	add := func(req Request) {
+		method := strings.ToUpper(strings.TrimSpace(req.Method))
+		if method == "" {
+			method = "GET"
+		}
+		key := method + "\x00" + req.Raw
+		if _, ok := seen[key]; ok {
+			return
+		}
+		seen[key] = struct{}{}
+		out = append(out, req)
+	}
+	for _, req := range primary {
+		add(req)
+	}
+	for _, req := range supplemental {
+		add(req)
+	}
+	return out
 }

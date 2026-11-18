@@ -235,7 +235,7 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 			if !certain {
 				conf = jsext.Template
 			}
-			return jsext.Request{URL: raw, Method: "GET", Kind: "chunk", Confidence: conf}, true
+			return jsext.Request{URL: raw, Method: "GET", Kind: "chunk", Confidence: conf, Evidence: jsext.EvidenceModule}, true
 		}
 		return jsext.Request{}, false
 	}
@@ -263,6 +263,7 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 					URL: raw, Method: method,
 					BodyParams: e.objKeys(e.objField(args[0], "data")),
 					Confidence: conf,
+					Evidence:   jsext.EvidenceCall,
 				}, true
 			}
 		}
@@ -314,6 +315,7 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 		QueryParams: query, BodyParams: body,
 		JSONBodyParams: e.jsonParamsOf(obj, name, args),
 		Confidence:     conf,
+		Evidence:       jsext.EvidenceCall,
 	}, true
 }
 
@@ -356,7 +358,7 @@ func (e *extractor) collectBinaries(root *gotreesitter.Node) {
 		if !a.certain {
 			conf = jsext.Template
 		}
-		e.out = append(e.out, jsext.Request{URL: a.text, Confidence: conf})
+		e.out = append(e.out, jsext.Request{URL: a.text, Confidence: conf, Evidence: jsext.EvidenceExpression})
 	}
 }
 
@@ -574,7 +576,7 @@ func (e *extractor) collectLiterals(root *gotreesitter.Node) {
 		if !certain || !standaloneURL(v) {
 			return
 		}
-		e.out = append(e.out, jsext.Request{URL: v, Confidence: jsext.Certain})
+		e.out = append(e.out, jsext.Request{URL: v, Confidence: jsext.Certain, Evidence: jsext.EvidenceLiteral})
 	}
 	e.walk(root, func(n *gotreesitter.Node) {
 		switch n.Type(e.lang) {
@@ -631,21 +633,15 @@ func (e *extractor) pairValueUsable(n *gotreesitter.Node) bool {
 		return false
 	}
 	if key := n.ChildByFieldName("key", e.lang); key != nil {
-		if urlishNames[strings.ToLower(strings.Trim(key.Text(e.src), `"'`))] {
+		if jsext.IsURLishName(strings.Trim(key.Text(e.src), `"'`)) {
 			return true
 		}
 	}
 	s, certain := e.eval(val)
-	return certain && endpointShaped(s)
+	return certain && endpointShaped(s) && !jsext.IsSourceModulePath(s)
 }
 
 // urlishNames 是「键名/属性名具备地址语义」的取值集合。
-var urlishNames = map[string]bool{
-	"href": true, "src": true, "action": true, "url": true, "uri": true,
-	"path": true, "pathname": true, "location": true, "redirect": true,
-	"endpoint": true, "link": true, "target": true, "data": true,
-}
-
 // endpointShaped 判断一个「裸变量赋值」是否更像完整端点而不是可拼接的前缀。
 //
 // 变量赋值是最模糊的一类载体：`var base="/api/v3"` 是前缀，
@@ -720,7 +716,7 @@ func urlishMemberNode(left *gotreesitter.Node, src []byte, lang *gotreesitter.La
 	default:
 		return false
 	}
-	return urlishNames[strings.ToLower(name)]
+	return jsext.IsURLishName(name)
 }
 
 func (e *extractor) calleeOf(n *gotreesitter.Node) (obj, name string) {

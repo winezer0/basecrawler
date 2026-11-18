@@ -14,6 +14,9 @@ type Request struct {
 	Source    string // 来源分类：标签名 / header:xxx / js / style 等
 	Attribute string
 	Tag       string
+	// Evidence describes the semantic context that produced this candidate
+	// (for example, a request call or a standalone literal).
+	Evidence string
 	// Confidence 为空表示地址可确定；"template" 表示含 EXPR 占位符，不可直接访问。
 	Confidence string
 	// Kind 标记来源类别，目前用于区分 "chunk"（打包产物分片）与 "route"（前端路由）。

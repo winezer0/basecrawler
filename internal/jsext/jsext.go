@@ -24,6 +24,8 @@ type Request struct {
 	Method string
 	// Kind preserves explicit module-loading semantics through the adapter.
 	Kind string
+	// Evidence distinguishes request sinks from strings that merely look like URLs.
+	Evidence string
 	// QueryParams 从调用参数里推断出的 query 参数名（有序、去重）。
 	QueryParams []string
 	// BodyParams 从请求体对象里推断出的字段名。
@@ -40,7 +42,46 @@ const (
 	Certain = "certain"
 	// Template 表示 URL 中含有无法静态求值的占位符（EXPR）。
 	Template = "template"
+	// EvidenceCall marks a URL argument passed to a recognized network request API.
+	EvidenceCall = "request-call"
+	// EvidenceModule marks a dynamic module or asset import.
+	EvidenceModule = "module-load"
+	// EvidenceExpression marks a URL reconstructed from a non-call expression.
+	EvidenceExpression = "expression"
+	// EvidenceLiteral marks a standalone path-shaped string without a request sink.
+	EvidenceLiteral = "literal"
+	// EvidenceComment marks a sourceMappingURL declaration.
+	EvidenceComment = "comment-reference"
 )
+
+// IsURLishName reports whether an object key has explicit URL semantics.
+func IsURLishName(name string) bool {
+	switch strings.ToLower(name) {
+	case "href", "src", "action", "url", "uri", "path", "pathname", "location", "redirect", "endpoint", "link", "target", "data":
+		return true
+	default:
+		return false
+	}
+}
+
+// IsSourceModulePath identifies source-file examples that commonly survive in
+// framework bundles. JavaScript paths are classified only when they carry a
+// source-tree marker; deployed chunk URLs without that marker remain eligible.
+func IsSourceModulePath(raw string) bool {
+	path := strings.ToLower(raw)
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	for _, ext := range []string{".vue", ".tsx", ".jsx", ".ts", ".mts", ".cts", ".svelte", ".coffee", ".elm"} {
+		if strings.HasSuffix(path, ext) {
+			return true
+		}
+	}
+	if strings.HasSuffix(path, ".js") || strings.HasSuffix(path, ".mjs") || strings.HasSuffix(path, ".cjs") {
+		return strings.Contains(path, "/src/") || strings.Contains(path, "/node_modules/") || strings.Contains(path, "/.pnpm/")
+	}
+	return false
+}
 
 // Engine 是两个实现共同满足的签名。
 type Engine func(src []byte) ([]Request, error)
