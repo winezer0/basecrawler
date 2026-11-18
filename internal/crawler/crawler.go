@@ -59,6 +59,8 @@ type Crawler struct {
 	moduleBytes        int
 	schedulePages      int
 	scheduleBranches   map[string]int
+	protocolBranches   map[string]int
+	flightContexts     map[string]*flightContext
 	apiPending         []Result
 	apiContexts        map[string]string
 	routeContexts      []*url.URL
@@ -417,13 +419,15 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	reqs, doc, baseURL := c.extractAll(res)
 	reqs = append(reqs, c.contextRequests(res, t, doc, baseURL)...)
 	reqs = c.captureSvelteContext(reqs, res, t.url)
+	reqs = c.captureFlightContext(reqs, res, t)
 	reqs = c.captureAPIContext(reqs, res, nextDepth)
 	reqs = c.expandDataContext(reqs, res.URL, t.referer)
 	navigationAllowed := c.opts.MaxDepth <= 0 || nextDepth <= c.opts.MaxDepth
 	var eligible []base.Request
 	for _, r := range reqs {
 		resource := c.opts.MaxResourceDepth > 0 && resourceRequest(r)
-		if resource && t.resourceDepth < c.opts.MaxResourceDepth || !resource && navigationAllowed {
+		protocolContinuation := t.kind == "rsc" && r.Source == "next-rsc:segment"
+		if protocolContinuation || resource && t.resourceDepth < c.opts.MaxResourceDepth || !resource && navigationAllowed {
 			eligible = append(eligible, r)
 			continue
 		}
@@ -460,6 +464,9 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	}
 	next := c.toTasks(reqs, baseURL, nextDepth, res.URL.String())
 	for i := range next {
+		if t.kind == "rsc" && next[i].source == "next-rsc:segment" {
+			next[i].depth = t.depth
+		}
 		next[i].documentURL = t.documentURL
 		next[i].documentBase = t.documentBase
 		if doc != nil && t.resourceDepth == 0 {

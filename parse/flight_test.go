@@ -56,3 +56,10 @@ func TestFlightBinaryPayloadCannotForgeModelRecords(t *testing.T) {
 		}
 	}
 }
+
+func TestAnonymousFlightHintsDoNotHideLaterModels(t *testing.T) {
+	got := ParseFlight([]byte(":HL[\"/styles.css\",\"style\"]\n0:{\"href\":\"/real\"}\n"))
+	if len(got) != 1 || got[0].Raw != "/real" {
+		t.Fatalf("anonymous hint stopped parsing: %+v", got)
+	}
+}

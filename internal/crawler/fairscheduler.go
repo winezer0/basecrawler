@@ -43,6 +43,15 @@ func (c *Crawler) fairFrontier(in []task) []task {
 		return lane
 	}
 	pages, resources, protocols, deferred = order(pages), order(resources), order(protocols), order(deferred)
+	sort.SliceStable(protocols, func(i, j int) bool {
+		// Learn server route contracts before fetching their page payloads.
+		iTree := protocols[i].headers["Next-Router-Segment-Prefetch"] == "/_tree"
+		jTree := protocols[j].headers["Next-Router-Segment-Prefetch"] == "/_tree"
+		if iTree != jTree {
+			return iTree
+		}
+		return lessServedBranchCounts(protocols[i], protocols[j], c.protocolBranches)
+	})
 	sort.SliceStable(pages, func(i, j int) bool {
 		if pages[i].boost != pages[j].boost {
 			return pages[i].boost
@@ -139,14 +148,18 @@ func branchKeys(t task) []string {
 }
 
 func (c *Crawler) lessServedBranch(a, b task) bool {
+	return lessServedBranchCounts(a, b, c.scheduleBranches)
+}
+
+func lessServedBranchCounts(a, b task, counts map[string]int) bool {
 	aa, bb := branchKeys(a), branchKeys(b)
 	for i := 0; i < 5; i++ {
 		ac, bc := 0, 0
 		if i < len(aa) {
-			ac = c.scheduleBranches[aa[i]]
+			ac = counts[aa[i]]
 		}
 		if i < len(bb) {
-			bc = c.scheduleBranches[bb[i]]
+			bc = counts[bb[i]]
 		}
 		if ac != bc {
 			return ac < bc
@@ -160,6 +173,15 @@ func (c *Crawler) rememberSchedule(tasks []task) {
 		c.scheduleBranches = map[string]int{}
 	}
 	for _, t := range tasks {
+		if t.kind == "rsc" {
+			if c.protocolBranches == nil {
+				c.protocolBranches = map[string]int{}
+			}
+			for _, key := range branchKeys(t) {
+				c.protocolBranches[key]++
+			}
+			continue
+		}
 		if resourceTask(t) || t.kind == "rsc" || t.deferPage || t.source == "sourcemap:generated" {
 			continue
 		}

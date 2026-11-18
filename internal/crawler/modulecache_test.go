@@ -127,3 +127,49 @@ func TestStaticESMImportsKeepResourceSemantics(t *testing.T) {
 		t.Fatalf("module imports spent navigation depth or lost priority: %v %v", err, fetched)
 	}
 }
+
+func TestBundlerResourceTableKeepsDependencyLane(t *testing.T) {
+	var discoveries []Result
+	fetched := map[string]bool{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetched[r.URL.Path] = true
+		w.Header().Set("Content-Type", "application/javascript")
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<script src="/entry.js"></script>`)
+			for i := 0; i < 30; i++ {
+				fmt.Fprintf(w, `<a href="/menu/%d">menu</a>`, i)
+			}
+		case "/entry.js":
+			fmt.Fprint(w, `const dependencies=["./renamed.mjs"]; export const lookup=i=>dependencies[i];`)
+		case "/renamed.mjs":
+			fmt.Fprint(w, `fetch("/api/from-resource-table");`)
+		default:
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{}`)
+		}
+	}))
+	defer srv.Close()
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.Concurrency, opts.MaxDepth, opts.MaxURLs = 1, 1, 8
+	opts.MaxResourceDepth = 4
+	opts.OnDiscovery = func(r Result) { discoveries = append(discoveries, r) }
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	rows, err := c.Crawl(context.Background(), srv.URL)
+	rows = append(rows, discoveries...)
+	found := false
+	for _, row := range rows {
+		if strings.HasSuffix(row.URL, "/api/from-resource-table") {
+			found = true
+		}
+	}
+	if err != nil || !fetched["/renamed.mjs"] || !found {
+		t.Fatalf("dependency table lost under navigation budget: %v %v", err, fetched)
+	}
+}

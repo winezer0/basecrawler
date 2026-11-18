@@ -97,3 +97,81 @@ func TestCrawlerSendsFlightHeadersAndParsesResponse(t *testing.T) {
 		t.Fatalf("%v flight=%v html=%v model=%v", err, flight, ordinary, model)
 	}
 }
+
+func TestCrawlerDerivesPageSegmentFromServerTree(t *testing.T) {
+	segmentSeen := false
+	var discoveries []Result
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Vary", "RSC, Next-Router-Segment-Prefetch")
+		if r.URL.Path == "/" {
+			fmt.Fprint(w, `<script>self.__next_f.push([0]);</script><a href="/guide/child">child</a>`)
+			return
+		}
+		if r.Header.Get("Rsc") != "1" {
+			return
+		}
+		w.Header().Set("Content-Type", "text/x-component")
+		switch r.Header.Get("Next-Router-Segment-Prefetch") {
+		case "/_tree":
+			fmt.Fprint(w, ":HL[\"/style.css\",\"style\"]\n0:{\"t\":{\"s\":\"guide\",\"c\":\"$Q1\"}}\n1:[[\"children\",{\"s\":{\"n\":\"slug\",\"t\":\"oc\"},\"c\":\"$Q2\"}]]\n2:[[\"children\",{\"s\":\"__PAGE__\"}]]\n")
+		case "/guide/$oc$slug/__PAGE__":
+			segmentSeen = true
+			if r.Header.Get("Next-Url") != "/" {
+				t.Error("protocol context lost")
+			}
+			fmt.Fprint(w, "0:{\"href\":\"/segment-content\"}\n")
+		default:
+			t.Errorf("unobserved segment %q", r.Header.Get("Next-Router-Segment-Prefetch"))
+		}
+	}))
+	defer srv.Close()
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.Concurrency, opts.MaxDepth, opts.MaxURLs = 1, 1, 12
+	opts.OnDiscovery = func(r Result) { discoveries = append(discoveries, r) }
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	rows, err := c.Crawl(context.Background(), srv.URL)
+	rows = append(rows, discoveries...)
+	found := false
+	for _, row := range rows {
+		if strings.HasSuffix(row.URL, "/segment-content") {
+			found = true
+		}
+	}
+	if err != nil || !segmentSeen || !found {
+		t.Fatalf("segment request/response missing: %v sent=%v parsed=%v", err, segmentSeen, found)
+	}
+}
+
+func TestProtocolTreeFairnessAcrossWaves(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	var pending []task
+	for _, branch := range []string{"alpha", "beta", "gamma"} {
+		for i := 0; i < 20; i++ {
+			task := priorityTask(fmt.Sprintf("/renamed/%s/%d?_rsc=token", branch, i), "next-rsc:prefetch", false)
+			task.kind = "rsc"
+			task.headers = map[string]string{"Next-Router-Segment-Prefetch": "/_tree"}
+			pending = append(pending, task)
+		}
+	}
+	seen := map[string]bool{}
+	for i := 0; i < 3; i++ {
+		ordered := c.fairFrontier(pending)
+		chosen := ordered[:1]
+		seen[strings.Split(chosen[0].url.Path, "/")[2]] = true
+		c.rememberSchedule(chosen)
+		pending = ordered[1:]
+	}
+	if len(seen) != 3 {
+		t.Fatalf("one route branch monopolized protocol requests: %v", seen)
+	}
+}

@@ -86,14 +86,34 @@ func NextFlightRequests(doc *html.Node, links []base.Request, current *url.URL, 
 // are length-prefixed (UTF-8 bytes), so embedded newlines cannot forge records.
 func ParseFlight(body []byte) []base.Request {
 	var out []base.Request
+	visitFlightModels(body, func(_ string, line []byte) {
+		for _, r := range FromJSON(line) {
+			r.Source = "next-rsc:model"
+			out = append(out, r)
+		}
+	})
+	return out
+}
+
+func visitFlightModels(body []byte, visit func(string, []byte)) {
 	for len(body) > 0 {
 		colon := bytes.IndexByte(body, ':')
-		if colon < 1 || colon > 16 {
+		if colon < 0 || colon > 16 {
 			break
+		}
+		// Anonymous resource hints have no row id and are newline delimited.
+		if colon == 0 {
+			_, rest, ok := bytes.Cut(body, []byte{'\n'})
+			if !ok {
+				break
+			}
+			body = rest
+			continue
 		}
 		if _, err := strconv.ParseUint(string(body[:colon]), 16, 64); err != nil {
 			break
 		}
+		id := string(body[:colon])
 		body = body[colon+1:]
 		if len(body) > 0 && strings.ContainsRune("TAOobUSsLlGgMmV", rune(body[0])) {
 			comma := bytes.IndexByte(body, ',')
@@ -122,10 +142,6 @@ func ParseFlight(body []byte) []base.Request {
 		if !json.Valid(line) {
 			continue
 		}
-		for _, r := range FromJSON(line) {
-			r.Source = "next-rsc:model"
-			out = append(out, r)
-		}
+		visit(id, line)
 	}
-	return out
 }
