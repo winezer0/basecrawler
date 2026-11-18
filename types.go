@@ -83,6 +83,7 @@ type Options struct {
 	FollowRobots         bool             // Fetch and parse robots.txt.
 	FollowRobotsDisallow bool             // Fetch paths listed by robots.txt Disallow rules.
 	FollowSitemap        bool             // Fetch and recursively parse sitemap files.
+	FollowLLMS           bool             // Fetch official llms.txt indexes and collect documentation routes.
 	FollowFormActions    bool             // Fetch non-GET form action URLs using GET semantics.
 	RouteExpand          bool             // Probe concrete paths derived from frontend route templates.
 	MaxRouteExpand       int              // Maximum route templates expanded per crawl.

@@ -117,3 +117,76 @@ func TestSitemapDiscoveryIncludesURLsSkippedByFetchBudget(t *testing.T) {
 		}
 	}
 }
+
+func TestLLMSDiscoveryIncludesNestedMarkdownRoutesWithinBudget(t *testing.T) {
+	var nestedFetches atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/llms.txt", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "- [Quick start](/docs/quick-start.md)\n- [Full text](/docs/llms-full.txt)\n- [Nested index](/docs/llms.txt)\n- [External](https://external.example/skip.md)\n")
+	})
+	mux.HandleFunc("/docs/llms.txt", func(w http.ResponseWriter, r *http.Request) {
+		nestedFetches.Add(1)
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "- [Deep guide](/docs/deep-guide.md)\n- [Full text](/docs/llms-full.txt)\n")
+	})
+	var fullTextFetches atomic.Int32
+	mux.HandleFunc("/docs/llms-full.txt", func(w http.ResponseWriter, r *http.Request) {
+		fullTextFetches.Add(1)
+		w.Header().Set("Content-Type", "text/plain")
+		fmt.Fprint(w, "- [Stale guide](/docs/stale-guide.md)\n")
+	})
+	mux.HandleFunc("/start.html", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<html><body>home</body></html>`)
+	})
+	server := httptest.NewServer(mux)
+	defer server.Close()
+
+	opts := DefaultOptions()
+	opts.FollowRobots = false
+	opts.FollowSitemap = false
+	opts.FollowLLMS = true
+	opts.FuzzPaths = false
+	opts.ProbeOpenAPI = false
+	opts.MaxDepth = 1
+	opts.MaxURLs = 1 // The seed consumes the entire request budget.
+	opts.RateLimit = 0
+	var mu sync.Mutex
+	evidence := make(map[string]Result)
+	opts.OnDiscovery = func(r Result) {
+		if !strings.HasPrefix(r.Source, "llms") {
+			return
+		}
+		mu.Lock()
+		evidence[r.URL] = r
+		mu.Unlock()
+	}
+	crawler, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer crawler.Close()
+
+	results, err := crawler.Crawl(context.Background(), server.URL+"/start.html")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(results) != 1 {
+		t.Fatalf("fetch budget changed: got %d fetched URLs, want only the seed", len(results))
+	}
+	if nestedFetches.Load() != 1 {
+		t.Fatalf("nested llms index fetched %d times, want once", nestedFetches.Load())
+	}
+	if fullTextFetches.Load() != 0 {
+		t.Fatalf("full llms payload fetched %d times, want zero", fullTextFetches.Load())
+	}
+	for _, path := range []string{"/docs/quick-start.html", "/docs/deep-guide.html"} {
+		if _, ok := evidence[server.URL+path]; !ok {
+			t.Errorf("missing llms discovery evidence for %s", server.URL+path)
+		}
+	}
+	if _, ok := evidence["https://external.example/skip.html"]; ok {
+		t.Error("out-of-origin llms link should not be discovered")
+	}
+}

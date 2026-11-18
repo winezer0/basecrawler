@@ -103,6 +103,8 @@ type Options struct {
 	AllowUnsafeSend bool
 	// FollowSitemap 是否抓取并解析 sitemap.xml（递归处理 sitemap index）。
 	FollowSitemap bool
+	// FollowLLMS 是否读取官方 llms.txt 索引并收集其中的文档路由。
+	FollowLLMS bool
 	// ExtractJS 是否对 .js / .css 及内联脚本做 endpoint 提取。
 	ExtractJS bool
 	// JSEngine 选择 JS 提取引擎，见 JSEngine 常量。零值等价于 JSEngineRegex。
@@ -233,6 +235,7 @@ func DefaultOptions() *Options {
 		FollowFormActions:    false,
 		AllowUnsafeSend:      true,
 		FollowSitemap:        true,
+		FollowLLMS:           true,
 		ExtractJS:            true,
 		JSEngine:             JSEngineAuto,
 		ExtractFromStyle:     true,

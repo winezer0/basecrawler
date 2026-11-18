@@ -127,6 +127,7 @@ type cliSpec struct {
 	NoRobotsDisallow  bool   `kong:"name=no-robots-disallow,group='Active actions',help='do not enqueue robots.txt Disallow paths (enabled by default)'"`
 	FollowFormActions bool   `kong:"name=follow-form-actions,group='Active actions',help='enqueue non-GET form actions for an extra GET fetch (off by default)'"`
 	NoSitemap         bool   `kong:"name=no-sitemap,group='Active actions',help=do not read sitemap.xml"`
+	NoLLMS            bool   `kong:"name=no-llms,group='Active actions',help=do not read llms.txt documentation indexes"`
 	NoJS              bool   `kong:"name=no-js,help=disable JS/CSS endpoint extraction"`
 	JSEngine          string `kong:"name=js-engine,default=auto,help=JS extraction engine: auto | regex | goja | treesitter"`
 	NoChunk           bool   `kong:"name=no-chunk-graph,help=disable chunk/route graph recovery from bundles"`
@@ -211,6 +212,7 @@ func parseArgs(args []string, errOut io.Writer) (*cliConfig, error) {
 	opts.FollowFormActions = spec.FollowFormActions
 	opts.AllowUnsafeSend = !spec.NoUnsafeSend
 	opts.FollowSitemap = !spec.NoSitemap
+	opts.FollowLLMS = !spec.NoLLMS
 	opts.ExtractJS = !spec.NoJS
 	// 引擎名必须校验：JSEngine 的零值等价于 auto，拼错的名字会静默
 	// 落到默认分支——用户以为指定了 goja，其实拿到的可能不是他想要的。

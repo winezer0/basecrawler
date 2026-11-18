@@ -17,7 +17,7 @@ import (
 // 这三者是资产收集里性价比最高的一步：很多站点的主导航是 JS 渲染的，
 // 爬虫顺着 a[href] 走不了几页，但 sitemap.xml 会直接给出全站页面清单。
 func (c *Crawler) bootstrap(ctx context.Context, seeds []task) []task {
-	if !c.opts.FollowRobots && !c.opts.FollowSitemap &&
+	if !c.opts.FollowRobots && !c.opts.FollowSitemap && !c.opts.FollowLLMS &&
 		!c.opts.ProbeOpenAPI && !c.opts.FuzzPaths {
 		return nil
 	}
@@ -86,6 +86,10 @@ func (c *Crawler) bootstrap(ctx context.Context, seeds []task) []task {
 				c.walkSitemap(ctx, sm, 0, seen, func(raw string) { add(raw, "sitemap", 1) })
 			}
 		}
+		if c.opts.FollowLLMS {
+			seen := make(map[string]struct{})
+			c.walkLLMS(ctx, origin.String()+"/llms.txt", origin, htmlRouteStyle(seeds, origin), 0, seen, add)
+		}
 		// Q-4：OpenAPI/Swagger spec 探测（默认开启）。
 		//
 		// 只探已知候选路径，深度 0——spec 命中时能一次给出整套接口契约
@@ -108,6 +112,95 @@ func (c *Crawler) bootstrap(ctx context.Context, seeds []task) []task {
 		}
 	}
 	return out
+}
+
+const maxLLMSDepth = 1
+const maxLLMSDocuments = 10
+
+func (c *Crawler) walkLLMS(ctx context.Context, raw string, origin *url.URL, htmlRoutes bool, depth int, seen map[string]struct{}, add func(string, string, int)) {
+	if depth > maxLLMSDepth || ctx.Err() != nil || len(seen) >= maxLLMSDocuments {
+		return
+	}
+	u, ok := frontier.Normalize(raw, nil)
+	if !ok || !sameOrigin(u, origin) {
+		return
+	}
+	key := u.String()
+	if _, exists := seen[key]; exists {
+		return
+	}
+	seen[key] = struct{}{}
+	res, err := c.fetcher.Get(ctx, u, "")
+	if res == nil || res.StatusCode != 200 || len(res.Body) == 0 {
+		if err != nil && !isCancellation(err) {
+			c.emitError(u.String(), err)
+		}
+		return
+	}
+	for _, link := range parse2.ParseLLMS(res.Body) {
+		linked, ok := frontier.Normalize(link, u)
+		if !ok || !sameOrigin(linked, origin) {
+			continue
+		}
+		if isLLMSIndex(linked) {
+			c.walkLLMS(ctx, linked.String(), origin, htmlRoutes, depth+1, seen, add)
+			continue
+		}
+		if isLLMSPayload(linked) {
+			continue
+		}
+		addLLMSRoute(linked, u, htmlRoutes, add)
+	}
+}
+
+func addLLMSRoute(linked, source *url.URL, htmlRoutes bool, add func(string, string, int)) {
+	if ext := urlPathExt(linked.Path); strings.EqualFold(ext, ".md") {
+		linked.Path = strings.TrimSuffix(linked.Path, ext)
+		if htmlRoutes {
+			linked.Path += ".html"
+		}
+		linked.RawPath = ""
+	}
+	linked.Fragment = ""
+	linked.RawFragment = ""
+	add(linked.String(), urlBaseName(source.Path), 1)
+}
+
+func urlPathExt(path string) string {
+	i := strings.LastIndexByte(path, '.')
+	if i < 0 || strings.Contains(path[i:], "/") {
+		return ""
+	}
+	return path[i:]
+}
+
+func urlBaseName(path string) string {
+	if i := strings.LastIndexByte(path, '/'); i >= 0 {
+		return path[i+1:]
+	}
+	return path
+}
+
+func isLLMSIndex(u *url.URL) bool {
+	return strings.EqualFold(urlBaseName(u.Path), "llms.txt")
+}
+
+func isLLMSPayload(u *url.URL) bool {
+	name := strings.ToLower(urlBaseName(u.Path))
+	return strings.HasPrefix(name, "llms-") && strings.HasSuffix(name, ".txt")
+}
+
+func sameOrigin(a, b *url.URL) bool {
+	return a != nil && b != nil && strings.EqualFold(a.Scheme, b.Scheme) && strings.EqualFold(a.Host, b.Host)
+}
+
+func htmlRouteStyle(seeds []task, origin *url.URL) bool {
+	for _, seed := range seeds {
+		if sameOrigin(seed.url, origin) && strings.EqualFold(urlPathExt(seed.url.Path), ".html") {
+			return true
+		}
+	}
+	return false
 }
 
 // readRobots 读取 robots.txt，返回 sitemap 地址与可还原的 Disallow / Allow 路径。
