@@ -408,7 +408,7 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 	// source map 与下面的内容分派并行：`.map` 常以 application/json 返回，
 	// 会被 JSON 分支按普通响应处理，而它的 sources 需要专门归一化。
 	if parse2.LooksLikeSourceMap(res.URL.Path, res.Body) {
-		out = append(out, parse2.ParseSourceMapWithLimits(res.Body, c.limits)...)
+		out = append(out, parse2.ParseSourceMapWithOptionsAndLimits(res.Body, c.opts.parseOptions(c.limits), c.limits)...)
 	}
 
 	// Q-4：OpenAPI/Swagger spec（opt-in）。放在内容分派之前：spec 是

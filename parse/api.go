@@ -84,6 +84,11 @@ func ParseSourceMapWithLimits(body []byte, limits *base.LimitReport) []Request {
 	return FromSourceMapWithLimits(body, limits)
 }
 
+// ParseSourceMapWithOptionsAndLimits parses embedded source code with the crawler's JS settings.
+func ParseSourceMapWithOptionsAndLimits(body []byte, opts Options, limits *base.LimitReport) []Request {
+	return FromSourceMapWithOptionsAndLimits(body, opts, limits)
+}
+
 // ParseBundle statically recovers chunk and frontend route candidates.
 func ParseBundle(src []byte, opts Options) BundleResult {
 	if !opts.ChunkRecover {
