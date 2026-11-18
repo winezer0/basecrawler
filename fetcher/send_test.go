@@ -76,6 +76,42 @@ func TestSendMethodAndBody(t *testing.T) {
 	}
 }
 
+func TestSendRetainsLast5xxResponseAfterRetries(t *testing.T) {
+	attempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		w.Header().Set("Content-Type", "text/plain")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = io.WriteString(w, "upstream unavailable")
+	}))
+	defer srv.Close()
+
+	f, err := New(Options{Timeout: 5 * time.Second, MaxBodySize: 1 << 20, Retries: 2})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer f.Close()
+
+	u, _ := url.Parse(srv.URL + "/unavailable")
+	resp, err := f.Get(context.Background(), u, "")
+	if err == nil {
+		t.Fatal("5xx response should still be reported as an error")
+	}
+	statusErr, ok := err.(*StatusError)
+	if !ok || statusErr.Code != http.StatusServiceUnavailable {
+		t.Fatalf("unexpected error: %T %v", err, err)
+	}
+	if attempts != 3 {
+		t.Fatalf("request attempts = %d, want 3", attempts)
+	}
+	if resp == nil {
+		t.Fatal("last HTTP response was discarded")
+	}
+	if resp.StatusCode != http.StatusServiceUnavailable || string(resp.Body) != "upstream unavailable" {
+		t.Fatalf("last response = status %d body %q", resp.StatusCode, resp.Body)
+	}
+}
+
 // TestSendDefaultsToGET 零值 Method 按 GET 发送。
 func TestSendDefaultsToGET(t *testing.T) {
 	var gotMethod string

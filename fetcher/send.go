@@ -64,11 +64,13 @@ func (f *Fetcher) Send(ctx context.Context, req Request) (*Response, error) {
 
 	attempts := f.opts.Retries + 1
 	var lastErr error
+	var lastResponse *Response
 	for i := 0; i < attempts; i++ {
 		res, err := f.doWithRedirects(ctx, method, req)
 		if err == nil {
 			return res, nil
 		}
+		lastResponse = res
 		lastErr = err
 		var se *StatusError
 		if errors.As(err, &se) && se.Code < 500 {
@@ -87,7 +89,9 @@ func (f *Fetcher) Send(ctx context.Context, req Request) (*Response, error) {
 			return res, ctx.Err()
 		}
 	}
-	return nil, lastErr
+	// A final 5xx still carries useful status, headers, and body evidence. Keep
+	// that response alongside the error so callers can report the failed URL.
+	return lastResponse, lastErr
 }
 
 // Get 保留的 GET 便捷入口，行为委托 Send。
