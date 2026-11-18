@@ -98,6 +98,7 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 	}
 
 	var literalCandidates []base.Request
+	clientModules := mapClientModules(doc)
 	for i, content := range doc.SourcesContent {
 		if content == nil || strings.TrimSpace(*content) == "" {
 			continue
@@ -142,7 +143,9 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 			req.Source = "sourcemap:content"
 			req.Attribute = "sourcesContent"
 			req.Tag = sourceName
-			add(req)
+			for _, bound := range bindMapClient(req, clientModules[path.Clean(strings.ReplaceAll(sourceName, `\`, "/"))]) {
+				add(bound)
+			}
 		}
 		literalCandidates = append(literalCandidates, literals...)
 	}
@@ -161,7 +164,9 @@ func fromSourceMap(body []byte, opts Options, limits *base.LimitReport) []base.R
 				continue
 			}
 		}
-		add(req)
+		for _, bound := range bindMapClient(req, clientModules[path.Clean(strings.ReplaceAll(req.Tag, `\`, "/"))]) {
+			add(bound)
+		}
 	}
 
 	for i, source := range doc.Sources {

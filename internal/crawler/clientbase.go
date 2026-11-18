@@ -31,7 +31,7 @@ func (c *Crawler) captureAPIContext(reqs []base.Request, res *fetcher.Response, 
 	generated.RawPath = ""
 	filtered := make([]base.Request, 0, len(reqs)+1)
 	for _, r := range reqs {
-		if r.Source != "sourcemap:content" || !strings.HasPrefix(r.Raw, "/api/") {
+		if r.Confidence == "clue" || r.Source != "sourcemap:content" || !strings.HasPrefix(r.Raw, "/api/") {
 			filtered = append(filtered, r)
 			continue
 		}

@@ -55,6 +55,9 @@ type Crawler struct {
 	apiPending         []Result
 	apiContexts        map[string]string
 	routeContexts      []*url.URL
+	sveltePages        map[string]map[string]*url.URL
+	svelteManifests    map[string]*parse2.SvelteManifest
+	svelteIssued       map[string]bool
 }
 
 // task 是一个待抓取项。来源字段会一路带到结果里，
@@ -386,6 +389,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 
 	nextDepth := t.depth + 1
 	reqs, doc, baseURL := c.extractAll(res)
+	reqs = c.captureSvelteContext(reqs, res, t.url)
 	reqs = c.captureAPIContext(reqs, res, nextDepth)
 	reqs = c.expandDataContext(reqs, res.URL, t.referer)
 	if c.opts.MaxDepth > 0 && nextDepth > c.opts.MaxDepth {
@@ -615,6 +619,12 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			continue
 		}
 		c.recordDiscovery(r, baseURL, depth, referer)
+		if r.Confidence == "clue" {
+			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
+				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source, Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer, Confidence: "clue", Params: r.Params, JSONBodyParams: r.JSONBodyParams})
+			}
+			continue
+		}
 		// Interface shapes are input to testfill, which distinguishes HTTP
 		// methods. Navigation deduplication only keys on URL and would drop
 		// POST/DELETE variants sharing a path with GET.
@@ -757,7 +767,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			jsonBodyParams: r.JSONBodyParams,
 			paramValues:    r.ParamValues,
 			deferPage:      shouldDeferPage(r.Source, r.Attribute, noisy),
-			boost:          r.Source == "sourcemap:generated" || r.Source == "json-pagination" || isNavigationHub(u),
+			boost:          r.Source == "sourcemap:generated" || r.Source == "svelte:manifest-script" || r.Source == "json-pagination" || isNavigationHub(u),
 		})
 	}
 	return next
@@ -823,7 +833,7 @@ func shouldDeferPage(source, attribute string, noisy bool) bool {
 	if noisy {
 		return true
 	}
-	if strings.HasPrefix(source, "inline-json:") || source == "next-data:route" || source == "svelte-data:hydration" {
+	if strings.HasPrefix(source, "inline-json:") || source == "next-data:route" || strings.HasPrefix(source, "svelte-data:") {
 		return true
 	}
 	return source == "sourcemap" && attribute == "sources"

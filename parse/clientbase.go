@@ -10,7 +10,7 @@ import (
 // SourceMapUsesAPIEnvironment requires explicit build-time API configuration.
 // It does not infer an API host from arbitrary absolute URLs in source code.
 func SourceMapUsesAPIEnvironment(body []byte) bool {
-	if !bytes.Contains(body, []byte("VITE_API_BASE_URL")) {
+	if !bytes.Contains(body, []byte("baseURL")) {
 		return false
 	}
 	var doc sourceMapDoc
@@ -18,14 +18,25 @@ func SourceMapUsesAPIEnvironment(body []byte) bool {
 		return false
 	}
 	for _, content := range doc.SourcesContent {
-		if content == nil || !strings.Contains(*content, "VITE_API_BASE_URL") {
+		if content == nil || !strings.Contains(*content, "baseURL") {
 			continue
 		}
 		src := []byte(*content)
-		lexer := NewLexer(src)
-		for t := lexer.Next(); t.Kind != TokEOF; t = lexer.Next() {
-			if t.Kind == TokIdent && t.Text(src) == "VITE_API_BASE_URL" {
-				return true
+		ts := literalTokens(src)
+		for i, t := range ts {
+			if t.Value(src) != "baseURL" || i+1 >= len(ts) || ts[i+1].Text(src) != ":" {
+				continue
+			}
+			for j := i + 2; j < len(ts) && j < i+24; j++ {
+				if ts[j].Text(src) == "," || ts[j].Text(src) == "}" {
+					break
+				}
+				if j >= 2 && ts[j].Kind == TokIdent && ts[j-1].Text(src) == "." && ts[j-2].Text(src) == "env" {
+					name := strings.ToUpper(ts[j].Text(src))
+					if strings.Contains(name, "API") || strings.Contains(name, "BASE_URL") {
+						return true
+					}
+				}
 			}
 		}
 	}
