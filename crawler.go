@@ -21,6 +21,7 @@ func DefaultOptions() *Options {
 	defaults := engine.DefaultOptions()
 	return &Options{
 		MaxDepth:             defaults.MaxDepth,
+		Strategy:             defaults.Strategy,
 		MaxURLs:              defaults.MaxURLs,
 		Concurrency:          defaults.Concurrency,
 		PerHostConcurrency:   defaults.PerHostConcurrency,
@@ -141,6 +142,7 @@ func toEngineOptions(options *Options) *engine.Options {
 
 	return &engine.Options{
 		MaxDepth:             options.MaxDepth,
+		Strategy:             options.Strategy,
 		MaxURLs:              options.MaxURLs,
 		Concurrency:          options.Concurrency,
 		PerHostConcurrency:   options.PerHostConcurrency,

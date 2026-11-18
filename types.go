@@ -69,14 +69,15 @@ type Result struct {
 // Start with DefaultOptions and override the fields needed by the application.
 type Options struct {
 	// Crawl limits and scheduling.
-	MaxDepth           int  // Maximum link depth; seeds are depth 0 and 0 means unlimited.
-	MaxURLs            int  // Maximum number of fetched URLs; 0 means unlimited.
-	Concurrency        int  // Global concurrent fetch limit.
-	PerHostConcurrency int  // Per-host concurrent fetch limit.
-	RateLimit          int  // Global requests per second; 0 disables rate limiting.
-	MaxSeen            int  // Maximum number of distinct URLs; 0 means unlimited.
-	MaxPagesPerHost    int  // Maximum successful HTML pages per host; 0 means unlimited.
-	StableHostQuota    bool // Use deterministic per-host task ordering.
+	MaxDepth           int    // Maximum link depth; seeds are depth 0 and 0 means unlimited.
+	Strategy           string // breadth-first (default) or depth-first; depth-first visits serially.
+	MaxURLs            int    // Maximum number of fetched URLs; 0 means unlimited.
+	Concurrency        int    // Global concurrent fetch limit.
+	PerHostConcurrency int    // Per-host concurrent fetch limit.
+	RateLimit          int    // Global requests per second; 0 disables rate limiting.
+	MaxSeen            int    // Maximum number of distinct URLs; 0 means unlimited.
+	MaxPagesPerHost    int    // Maximum successful HTML pages per host; 0 means unlimited.
+	StableHostQuota    bool   // Use deterministic per-host task ordering.
 
 	// URL scope and crawl policy.
 	Scope                Scope            // URL scope, such as ScopeSameHost or ScopeSubdomain.

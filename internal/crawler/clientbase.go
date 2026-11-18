@@ -23,6 +23,9 @@ func (c *Crawler) captureAPIContext(reqs []base.Request, res *fetcher.Response, 
 	if !parse2.LooksLikeSourceMap(res.URL.Path, res.Body) || !parse2.SourceMapUsesAPIEnvironment(res.Body) || !strings.HasSuffix(res.URL.Path, ".js.map") {
 		return reqs
 	}
+	if c.opts.MaxDepth > 0 && depth > c.opts.MaxDepth {
+		return reqs
+	}
 	generated := *res.URL
 	generated.Path = strings.TrimSuffix(generated.Path, ".map")
 	generated.RawPath = ""

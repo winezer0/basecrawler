@@ -50,7 +50,7 @@ func (c *Crawler) bootstrap(ctx context.Context, seeds []task) []task {
 		if !added {
 			return
 		}
-		out = append(out, task{url: u, depth: depth, source: source, method: "GET"})
+		out = append(out, task{url: u, depth: depth, source: source, method: "GET", boost: source == "llms.txt" && isNavigationHub(u)})
 	}
 
 	for _, k := range order {

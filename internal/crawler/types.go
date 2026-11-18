@@ -76,6 +76,7 @@ type Result struct {
 type Options struct {
 	// MaxDepth 最大爬取深度，种子页为 0。0 表示不限制（谨慎）。
 	MaxDepth int
+	Strategy string
 	// MaxURLs 最多抓取的页面数上限，防止失控。0 表示不限制。
 	MaxURLs int
 	// Concurrency 全局并发抓取数，默认 10。
@@ -228,6 +229,7 @@ type Options struct {
 func DefaultOptions() *Options {
 	return &Options{
 		MaxDepth:             3,
+		Strategy:             "breadth-first",
 		MaxURLs:              2000,
 		Concurrency:          10,
 		PerHostConcurrency:   4,
@@ -265,6 +267,9 @@ func DefaultOptions() *Options {
 
 // normalize 兜底非法值，避免调用方传 0/负数导致死锁或除零。
 func (o *Options) normalize() {
+	if o.Strategy == "" {
+		o.Strategy = "breadth-first"
+	}
 	if o.Concurrency <= 0 {
 		o.Concurrency = 10
 	}

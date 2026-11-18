@@ -86,6 +86,9 @@ func New(opts *Options) (*Crawler, error) {
 		opts = DefaultOptions()
 	}
 	opts.normalize()
+	if opts.Strategy != "breadth-first" && opts.Strategy != "depth-first" {
+		return nil, fmt.Errorf("unsupported crawl strategy: %s", opts.Strategy)
+	}
 
 	f, err := fetcher.New(opts.fetcherOptions())
 	if err != nil {
@@ -160,47 +163,60 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, run
 	// 否则它们会和种子页同层，把配额吃光。
 	boot := c.bootstrap(ctx, current)
 
-	for depth := 0; len(current) > 0; depth++ {
-		if ctx.Err() != nil {
-			break
-		}
-		if c.opts.MaxDepth > 0 && depth > c.opts.MaxDepth {
-			break
-		}
-		// 同层内按规范化 URL 去重后再派发。R-0 实测：同一 URL 出现在同层
-		// 多个父页里时（vite.dev 的 /、/blog 各有 2 条），会被抓两遍、
-		// 结果里出两行、还多占一份 MaxURLs 配额 —— 配额是硬上限，
-		// 多花一份就是实实在在的召回损失。frontier 的去重只在入队时生效，
-		// 同批并发派发绕过了它。
-		//
-		// 去重必须在「本层调度结果」与「第 0 层的引导任务」合并之后做：
-		// 引导任务（sitemap 页面 depth 1、已知路径 depth 0）与后续层发现
-		// 的同一页面只差一层，不合并就会各抓一次（vite.dev 的 /blog 实测如此）。
-		current = dedupeTasks(current)
-		level := c.runLevel(ctx, current)
-		var next []task
-		if c.opts.StableHostQuota {
-			next = orderTasksStable(level)
-		} else {
-			next = orderTasks(level)
-		}
+	if c.opts.Strategy == "depth-first" {
+		c.crawlDepthFirst(ctx, current, boot)
+	} else {
+		for depth := 0; len(current) > 0; depth++ {
+			if ctx.Err() != nil {
+				break
+			}
+			if c.opts.MaxDepth > 0 && depth > c.opts.MaxDepth {
+				break
+			}
+			// 同层内按规范化 URL 去重后再派发。R-0 实测：同一 URL 出现在同层
+			// 多个父页里时（vite.dev 的 /、/blog 各有 2 条），会被抓两遍、
+			// 结果里出两行、还多占一份 MaxURLs 配额 —— 配额是硬上限，
+			// 多花一份就是实实在在的召回损失。frontier 的去重只在入队时生效，
+			// 同批并发派发绕过了它。
+			//
+			// 去重必须在「本层调度结果」与「第 0 层的引导任务」合并之后做：
+			// 引导任务（sitemap 页面 depth 1、已知路径 depth 0）与后续层发现
+			// 的同一页面只差一层，不合并就会各抓一次（vite.dev 的 /blog 实测如此）。
+			current = dedupeTasks(current)
+			level := c.runLevel(ctx, current)
+			var next []task
+			if c.opts.StableHostQuota {
+				next = orderTasksStable(level)
+			} else {
+				next = orderTasks(level)
+			}
 
-		// 第 0 层结束后并入引导任务。顺序上把种子页提取出的资源排在前面：
-		// 配额紧张时优先抓 JS/CSS，而不是把额度全给 sitemap 里的页面。
-		// 合并与去重放在下面一起做（boot 排在本层结果之前，理由见那里）。
-		// 引导任务与本层结果合并后必须再去重一次（并同时登记进 frontier 的
-		// 已见集合）。否则第 1 层抓到的页面会在第 2 层被「重新发现」再抓一次：
-		// vite.dev 的 /blog 来自 sitemap（depth 1），metadata.js 里也有同一个
-		// 地址（depth 2），两份都进结果。
-		//
-		// 顺序：引导任务 append 在本层结果之后。这是 I-1/§P0-2 定下的配额次序
-		// （种子页提取出的 JS/CSS 排在 sitemap 页面之前），TestSitemapDoesNotStarveAssets
-		// 锁定了它；放在前面会让 sitemap 抢光小配额下的资源名额。
-		if depth == 0 && len(boot) > 0 {
-			next = append(next, boot...)
-			boot = nil
+			// 第 0 层结束后并入引导任务。顺序上把种子页提取出的资源排在前面：
+			// 配额紧张时优先抓 JS/CSS，而不是把额度全给 sitemap 里的页面。
+			// 合并与去重放在下面一起做（boot 排在本层结果之前，理由见那里）。
+			// 引导任务与本层结果合并后必须再去重一次（并同时登记进 frontier 的
+			// 已见集合）。否则第 1 层抓到的页面会在第 2 层被「重新发现」再抓一次：
+			// vite.dev 的 /blog 来自 sitemap（depth 1），metadata.js 里也有同一个
+			// 地址（depth 2），两份都进结果。
+			//
+			// 顺序：引导任务 append 在本层结果之后。这是 I-1/§P0-2 定下的配额次序
+			// （种子页提取出的 JS/CSS 排在 sitemap 页面之前），TestSitemapDoesNotStarveAssets
+			// 锁定了它；放在前面会让 sitemap 抢光小配额下的资源名额。
+			if depth == 0 && len(boot) > 0 {
+				next = append(next, boot...)
+				var hubs, rest []task
+				for _, t := range next {
+					if t.boost {
+						hubs = append(hubs, t)
+					} else {
+						rest = append(rest, t)
+					}
+				}
+				next = append(hubs, rest...)
+				boot = nil
+			}
+			current = c.dedupeAndMark(next)
 		}
-		current = c.dedupeAndMark(next)
 	}
 
 	// 上限截断必须让调用方知道：静默少收一半结果比直接报错更难排查。
@@ -734,7 +750,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			jsonBodyParams: r.JSONBodyParams,
 			paramValues:    r.ParamValues,
 			deferPage:      shouldDeferPage(r.Source, r.Attribute, noisy),
-			boost:          r.Source == "json-pagination",
+			boost:          r.Source == "sourcemap:generated" || r.Source == "json-pagination" || isNavigationHub(u),
 		})
 	}
 	return next

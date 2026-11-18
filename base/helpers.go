@@ -57,7 +57,7 @@ func AttrVal(n *html.Node, key string) (string, bool) {
 // staticAssetRe 识别「大概率不是接口」的静态资源。
 // 资产收集场景下这些 URL 本身仍有价值（可能泄露信息），
 // 解析器与爬虫共用此判定：避免 JS/JSON 候选和后续抓取被大量静态文件淹没。
-var staticAssetRe = regexp.MustCompile(`(?i)\.(png|jpe?g|gif|webp|svg|ico|bmp|tiff|woff2?|ttf|otf|eot|mp4|webm|avi|mov|mp3|wav|ogg|zip|rar|7z|gz|tar|pdf|docx?|xlsx?|pptx?|exe|dll|apk|ipa)$`)
+var staticAssetRe = regexp.MustCompile(`(?i)\.(png|apng|avif|jpe?g|gif|webp|svg|ico|bmp|tiff?|woff2?|ttf|otf|eot|mp4|webm|avi|mov|mp3|wav|ogg|zip|rar|7z|gz|tar|pdf|docx?|xlsx?|pptx?|exe|dll|apk|ipa)$`)
 
 // IsStaticAsset 判断原始地址是否指向静态资源（忽略 query）。
 func IsStaticAsset(raw string) bool {

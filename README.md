@@ -713,6 +713,14 @@ hidden 值占位符化与每接口用例数量限制，但都不是强保证。
 
 ## 测试
 
+### 现代站点发现与调度
+
+- `--strategy breadth-first` 为默认分层遍历；`--strategy depth-first` 为串行深度优先遍历，均遵守深度、范围和请求预算。导航入口和分页链保留优先级。
+- Next.js Pages Router 根据明确的 `__NEXT_DATA__` 构建 ID、SSG/SSR 标记、当前路由和已观察链接恢复数据请求；这些仍是候选，不保证业务成功。当前不推导带 locale 的数据地址。
+- Source Map 中实际代码引用 `VITE_API_BASE_URL` 时，会在同一访问预算内读取配套 `.js`，从唯一明确的客户端 `create({baseURL: ...})` 配置恢复 `/api/` 地址。配置不明确、超出 scope 或未取得编译脚本时保留线索。多客户端分别绑定、其他环境变量命名尚未支持。
+- JSONL/CSV 保留 `api_base_url`、`api_base_evidence`、`original_url`。`URLSearchParams` 只恢复可静态确定的参数名。
+- 相似过滤继续工作；同 URL 的不同 HTTP 方法、查询字段或 JSON 请求体字段属于不同接口契约，不应互相过滤。来源发现记录保留过滤前证据。
+
 ```bash
 go test ./...              # 10 个包的全量单测（用例数见 tools/metrics.py）
 go test -race ./...        # 已验证无竞态

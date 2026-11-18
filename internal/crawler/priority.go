@@ -1,9 +1,18 @@
 package crawler
 
 import (
+	"net/url"
 	"sort"
 	"strings"
 )
+
+func isNavigationHub(u *url.URL) bool {
+	if u == nil || u.RawQuery != "" {
+		return false
+	}
+	path := strings.Trim(u.Path, "/")
+	return !strings.ContainsAny(path, "/.{}:") && !strings.Contains(path, "EXPR")
+}
 
 // orderTasks 在每一层内做稳定分区：静态资源与常规链接在前，
 // 「可以晚一点抓」的页面类任务在后。
@@ -39,8 +48,17 @@ func orderTasksStable(in []task) []task {
 // can expose its links. Keep resource priority, but admit one page after each
 // four resources. Ordering within each lane remains deterministic.
 func balanceResources(in []task) []task {
-	var assets, pages []task
+	var assets, pages, boosted, normal, contexts []task
 	for _, t := range in {
+		if t.source == "sourcemap:generated" {
+			contexts = append(contexts, t)
+			continue
+		}
+		if t.boost {
+			boosted = append(boosted, t)
+			continue
+		}
+		normal = append(normal, t)
 		path := ""
 		if t.url != nil {
 			path = strings.ToLower(t.url.Path)
@@ -52,7 +70,7 @@ func balanceResources(in []task) []task {
 		}
 	}
 	if len(assets) < 4 || len(pages) == 0 {
-		return in
+		return append(append(contexts, boosted...), normal...)
 	}
 	// Rotate first-level page branches so a dense /docs tree cannot exhaust
 	// navigation slots before an observed /playground or /blog entry is read.
@@ -79,7 +97,7 @@ func balanceResources(in []task) []task {
 		}
 		pages = rotated
 	}
-	out := make([]task, 0, len(in))
+	out := append(append(make([]task, 0, len(in)), contexts...), boosted...)
 	a, p := 0, 0
 	for a < len(assets) || p < len(pages) {
 		for n := 0; n < 4 && a < len(assets); n++ {

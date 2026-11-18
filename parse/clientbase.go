@@ -2,6 +2,7 @@ package parse
 
 import (
 	"bytes"
+	"encoding/json"
 	"net/url"
 	"strings"
 )
@@ -9,7 +10,26 @@ import (
 // SourceMapUsesAPIEnvironment requires explicit build-time API configuration.
 // It does not infer an API host from arbitrary absolute URLs in source code.
 func SourceMapUsesAPIEnvironment(body []byte) bool {
-	return bytes.Contains(body, []byte("VITE_API_BASE_URL"))
+	if !bytes.Contains(body, []byte("VITE_API_BASE_URL")) {
+		return false
+	}
+	var doc sourceMapDoc
+	if json.Unmarshal(body, &doc) != nil {
+		return false
+	}
+	for _, content := range doc.SourcesContent {
+		if content == nil || !strings.Contains(*content, "VITE_API_BASE_URL") {
+			continue
+		}
+		src := []byte(*content)
+		lexer := NewLexer(src)
+		for t := lexer.Next(); t.Kind != TokEOF; t = lexer.Next() {
+			if t.Kind == TokIdent && t.Text(src) == "VITE_API_BASE_URL" {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // CompiledAPIBase reads literal baseURL properties in actual JS tokens. Only a
@@ -46,15 +66,31 @@ func CompiledAPIBase(content string) string {
 			continue
 		}
 		j := i + 2
+		knownTrue := false
 		if j+2 < len(tokens) && tokens[j].Text(src) == "true" && tokens[j+1].Text(src) == "?" {
+			knownTrue = true
 			j += 2
 		}
 		if tokens[j].Kind != TokString {
 			return ""
 		}
-		u, err := url.Parse(tokens[j].Value(src))
+		value := tokens[j].Value(src)
+		j++
+		for j+1 < len(tokens) && tokens[j].Text(src) == "+" && tokens[j+1].Kind == TokString {
+			value += tokens[j+1].Value(src)
+			j += 2
+		}
+		if j >= len(tokens) {
+			return ""
+		}
+		next := tokens[j].Text(src)
+		truthyOr := next == "||" || next == "|" && j+1 < len(tokens) && tokens[j+1].Text(src) == "|"
+		if next != "," && next != "}" && !truthyOr && !(knownTrue && next == ":") {
+			return ""
+		}
+		u, err := url.Parse(value)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			continue
+			return ""
 		}
 		found[strings.TrimRight(u.String(), "/")] = true
 	}

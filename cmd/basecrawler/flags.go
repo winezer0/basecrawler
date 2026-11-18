@@ -102,6 +102,7 @@ type cliSpec struct {
 	RateLimit    int    `kong:"name=rl,default=0,help=global requests per second (0 = unlimited)"`
 	Timeout      int    `kong:"name=timeout,default=10,help=per-request timeout in seconds"`
 	MaxURLs      int    `kong:"name=max-urls,default=2000,help=max pages to fetch"`
+	Strategy     string `kong:"name=strategy,default=breadth-first,enum='breadth-first,depth-first',help='navigation strategy; depth-first visits serially'"`
 	Report       string `kong:"name=report,help=write scan completion report as JSON"`
 	MaxBody      int64  `kong:"name=max-body,default=2097152,help=max response body bytes"`
 	Scope        string `kong:"name=scope,default=rdn,help=scope: rdn | fqdn | dn | regex | all (aliases: subdomain | same-host | any)"`
@@ -204,6 +205,7 @@ func parseArgs(args []string, errOut io.Writer) (*cliConfig, error) {
 
 	opts := basecrawler.DefaultOptions()
 	opts.MaxDepth = spec.Depth
+	opts.Strategy = spec.Strategy
 	opts.Concurrency = spec.Concurrency
 	opts.PerHostConcurrency = spec.PerHost
 	opts.RateLimit = spec.RateLimit

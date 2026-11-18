@@ -41,3 +41,16 @@ func TestNavigationBranchesShareBudget(t *testing.T) {
 		t.Fatalf("dense branch starved navigation: %v", taskOrder(got[:10]))
 	}
 }
+
+func TestCompiledContextPrecedesNavigationHubs(t *testing.T) {
+	hub := priorityTask("/v1", "js", false)
+	hub.boost = true
+	context := priorityTask("/index.js", "sourcemap:generated", false)
+	context.boost = true
+	for _, order := range []func([]task) []task{orderTasks, orderTasksStable} {
+		got := order([]task{hub, context})
+		if got[0].source != "sourcemap:generated" {
+			t.Fatalf("API context starved: %v", taskOrder(got))
+		}
+	}
+}
