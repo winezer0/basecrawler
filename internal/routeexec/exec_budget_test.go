@@ -14,7 +14,7 @@ func TestExecBudgetCoversParseAndTransform(t *testing.T) {
 	src := []byte(strings.Repeat("export const x = 1;\n", 100000))
 	start := time.Now()
 	_, err := ExtractByExec(src, ExecOptions{Timeout: time.Millisecond})
-	if err == nil {
+	if !errors.Is(err, ErrTimeLimit) {
 		t.Fatal("1ms 预算下不应完成解析+转译+执行")
 	}
 	if d := time.Since(start); d > 2*time.Second {
@@ -28,7 +28,7 @@ func TestExecBudgetIncludesVMRun(t *testing.T) {
 	src := `(self.webpackChunkapp=self.webpackChunkapp||[]).push([["routes"],{500:function(m,e,r){while(true){}}}]);`
 	start := time.Now()
 	_, err := ExtractByExec([]byte(src), ExecOptions{Timeout: 60 * time.Millisecond})
-	if err == nil {
+	if !errors.Is(err, ErrTimeLimit) {
 		t.Fatal("死循环 chunk 应超时")
 	}
 	if d := time.Since(start); d > 2*time.Second {
@@ -40,7 +40,7 @@ func TestExecBudgetIncludesVMRun(t *testing.T) {
 // 非自注册 chunk、ESM 转译失败；调用方据此静默跳过而不是报错刷屏。
 func TestExecSkipAndSizeGuards(t *testing.T) {
 	if _, err := ExtractByExec([]byte(strings.Repeat("a", 100)),
-		ExecOptions{MaxSourceBytes: 10}); err == nil {
+		ExecOptions{MaxSourceBytes: 10}); !errors.Is(err, ErrSourceLimit) {
 		t.Error("超过 MaxSourceBytes 应直接拒绝")
 	}
 	for _, src := range []string{

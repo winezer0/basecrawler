@@ -35,6 +35,10 @@ import (
 // 默认执行兜底是「尽力而为」，调用方应静默忽略这类错误而不是刷屏。
 var ErrSkipExec = errors.New("跳过执行兜底")
 
+// ErrSourceLimit and ErrTimeLimit distinguish bounded execution from analysis failures.
+var ErrSourceLimit = errors.New("执行源码体积受限")
+var ErrTimeLimit = errors.New("执行时间受限")
+
 // ExecOptions 控制执行兜底的行为。
 type ExecOptions struct {
 	// Timeout 单次执行的时间上限，默认 2 秒。
@@ -232,7 +236,7 @@ JSON.stringify({ routes: __out, chunkIds: __chunkIds });
 func ExtractByExec(src []byte, opts ExecOptions) (Result, error) {
 	opts = opts.withDefaults()
 	if len(src) > opts.MaxSourceBytes {
-		return Result{}, fmt.Errorf("源码 %d 字节超过执行上限 %d", len(src), opts.MaxSourceBytes)
+		return Result{}, fmt.Errorf("%w: 源码 %d 字节超过执行上限 %d", ErrSourceLimit, len(src), opts.MaxSourceBytes)
 	}
 	type outcome struct {
 		res Result
@@ -247,7 +251,7 @@ func ExtractByExec(src []byte, opts ExecOptions) (Result, error) {
 	case o := <-ch:
 		return o.res, o.err
 	case <-time.After(opts.Timeout):
-		return Result{}, fmt.Errorf("执行超时（%v，含解析与转译）", opts.Timeout)
+		return Result{}, execTimeoutErr(opts)
 	}
 }
 
@@ -256,7 +260,7 @@ func execRemaining(deadline time.Time) time.Duration {
 }
 
 func execTimeoutErr(opts ExecOptions) error {
-	return fmt.Errorf("执行超时（%v，含解析与转译）", opts.Timeout)
+	return fmt.Errorf("%w: 执行超时（%v，含解析与转译）", ErrTimeLimit, opts.Timeout)
 }
 
 // extractByExec 是实际执行段，deadline 覆盖从 goja.Parse 到结果反序列化的全过程。

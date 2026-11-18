@@ -461,6 +461,7 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 		}
 		out = append(out, parse2.ParseHTMLNode(doc, c.opts.parseOptions(c.limits))...)
 		out = append(out, parse2.NextDataRequests(doc, out, res.URL)...)
+		out = append(out, parse2.SvelteKitDataRequests(doc, res.URL)...)
 		// <base href> 会改变相对路径的解析基准；是否采纳由编排层决定，
 		// parse 只负责把值读出来。
 		if bh := parse2.BaseHref(doc); bh != "" {
@@ -563,7 +564,13 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 		if err != nil {
 			// 尽力而为的路径：源码形态不匹配时静默跳过，其它错误照常上报。
 			if !errors.Is(err, routeexec2.ErrSkipExec) {
-				c.noteCompletion("analysis_failure", 1)
+				reason := "analysis_failure"
+				if errors.Is(err, routeexec2.ErrSourceLimit) {
+					reason = "execution_source_limit"
+				} else if errors.Is(err, routeexec2.ErrTimeLimit) {
+					reason = "execution_time_limit"
+				}
+				c.noteCompletion(reason, 1)
 				c.emitError(source, err)
 			}
 		} else {
@@ -816,7 +823,7 @@ func shouldDeferPage(source, attribute string, noisy bool) bool {
 	if noisy {
 		return true
 	}
-	if strings.HasPrefix(source, "inline-json:") || source == "next-data:route" {
+	if strings.HasPrefix(source, "inline-json:") || source == "next-data:route" || source == "svelte-data:hydration" {
 		return true
 	}
 	return source == "sourcemap" && attribute == "sources"
