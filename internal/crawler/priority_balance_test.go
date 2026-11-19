@@ -29,6 +29,9 @@ func TestChunkQueueDoesNotStarvePages(t *testing.T) {
 	if !shouldDeferPage("inline-script:relative", "", true) {
 		t.Fatal("unscoped inline-script relative clues must remain deferred")
 	}
+	if !shouldDeferPage("inline-json:nuxt-data:relative", "", true) {
+		t.Fatal("unscoped hydration relative clues must remain deferred")
+	}
 }
 
 func TestRelativeEndpointPromotionRequiresPathContext(t *testing.T) {
@@ -36,17 +39,19 @@ func TestRelativeEndpointPromotionRequiresPathContext(t *testing.T) {
 	contextual := &url.URL{Scheme: "https", Host: "docs.example", Path: "/en/vue/pages/"}
 	rootLevel := &url.URL{Scheme: "https", Host: "docs.example", Path: "/pages/"}
 	sibling := &url.URL{Scheme: "https", Host: "docs.example", Path: "/en/pages/"}
-	if !shouldPromoteRelativeEndpoint("inline-script:relative", "relative-endpoint", contextual, reference) {
-		t.Fatal("a relative endpoint resolved inside the referring page subtree should be promoted")
+	for _, source := range []string{"inline-script:relative", "inline-json:nuxt-data:relative"} {
+		if !shouldPromoteRelativeEndpoint(source, "relative-endpoint", contextual, reference) {
+			t.Fatalf("a contextual endpoint from %s should be promoted", source)
+		}
 	}
 	for _, candidate := range []*url.URL{rootLevel, sibling} {
 		if shouldPromoteRelativeEndpoint("inline-script:relative", "relative-endpoint", candidate, reference) {
 			t.Fatalf("candidate outside the referring page subtree was promoted: %s", candidate)
 		}
 	}
-	if shouldPromoteRelativeEndpoint("inline-json:nuxt-data:relative", "relative-endpoint", contextual, reference) ||
+	if shouldPromoteRelativeEndpoint("sitemap:relative", "relative-endpoint", contextual, reference) ||
 		shouldPromoteRelativeEndpoint("inline-script:relative", "literal", contextual, reference) {
-		t.Fatal("promotion must require bounded inline-script endpoint evidence")
+		t.Fatal("promotion must require a bounded relative-endpoint source")
 	}
 
 	asset := priorityTask("/assets/main.js", "script", false)
@@ -57,9 +62,14 @@ func TestRelativeEndpointPromotionRequiresPathContext(t *testing.T) {
 	relative.url = contextual
 	relative.boost = shouldPromoteRelativeEndpoint(relative.source, "relative-endpoint", contextual, reference)
 	relative.deferPage = shouldDeferPage(relative.source, "", true) && !relative.boost
-	hydration := priorityTask("/docs/hydrated/", "inline-json:nuxt-data:relative", true)
+	jsonRelativeURL := &url.URL{Scheme: "https", Host: "docs.example", Path: "/en/vue/utils/"}
+	jsonRelative := priorityTask(jsonRelativeURL.Path, "inline-json:nuxt-data:relative", true)
+	jsonRelative.url = jsonRelativeURL
+	jsonRelative.boost = shouldPromoteRelativeEndpoint(jsonRelative.source, "relative-endpoint", jsonRelativeURL, reference)
+	jsonRelative.deferPage = shouldDeferPage(jsonRelative.source, "", true) && !jsonRelative.boost
+	hydration := priorityTask("/docs/hydrated/", "inline-json:nuxt-data", true)
 
-	ordered := orderTasksStable([]task{asset, navigation, relative, hydration})
+	ordered := orderTasksStable([]task{asset, navigation, relative, jsonRelative, hydration})
 	position := func(source string) int {
 		for i, current := range ordered {
 			if current.source == source {
@@ -69,7 +79,8 @@ func TestRelativeEndpointPromotionRequiresPathContext(t *testing.T) {
 		return len(ordered)
 	}
 	if position("inline-script:relative") > position("a") ||
-		position("inline-script:relative") > position("inline-json:nuxt-data:relative") {
+		position("inline-script:relative") > position("inline-json:nuxt-data") ||
+		position("inline-json:nuxt-data:relative") > position("inline-json:nuxt-data") {
 		t.Fatalf("contextual script endpoints should use the bounded priority lane before bulk hydration: %v", taskOrder(ordered))
 	}
 }

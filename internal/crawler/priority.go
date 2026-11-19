@@ -18,7 +18,7 @@ func isNavigationHub(u *url.URL) bool {
 // unless URL resolution places the candidate within the current page's path
 // subtree. Root-level examples from a localized route stay in the deferred lane.
 func shouldPromoteRelativeEndpoint(source, evidence string, candidate, reference *url.URL) bool {
-	if source != "inline-script:relative" || evidence != "relative-endpoint" ||
+	if (source != "inline-script:relative" && source != "inline-json:nuxt-data:relative") || evidence != "relative-endpoint" ||
 		candidate == nil || reference == nil || candidate.Scheme != reference.Scheme || candidate.Host != reference.Host {
 		return false
 	}
