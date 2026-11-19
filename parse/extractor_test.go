@@ -136,6 +136,43 @@ func TestFromHTMLInlineScript(t *testing.T) {
 	}
 }
 
+func TestFromHTMLInlineScriptRelativeDirectoryEndpoints(t *testing.T) {
+	const body = `<html><body><script>
+		const pageDescription = "The pages/ directory is optional.";
+		const utilityDirectory = 'utils/';
+		const componentDirectory = "../components/";
+		const sourceFile = "utils/index.ts";
+	</script></body></html>`
+
+	options := []Options{
+		DefaultOptions(),
+		{JSMode: JSModeAST, JSExtract: func(string) ([]Request, bool) { return nil, true }},
+	}
+	for _, opts := range options {
+		got := FromHTML(parseHTML(t, body), opts)
+		for _, want := range []string{"pages/", "utils/", "../components/"} {
+			found := false
+			for _, req := range got {
+				if req.Raw != want {
+					continue
+				}
+				found = true
+				if req.Evidence != "relative-endpoint" || req.Source != "inline-script:relative" {
+					t.Errorf("relative endpoint %q lost source/evidence: %+v", want, req)
+				}
+			}
+			if !found {
+				t.Errorf("missing relative directory endpoint %q in %v", want, raws(got))
+			}
+		}
+		for _, unwanted := range []string{"pages/index.vue", "utils/index.ts", "The pages directory is optional."} {
+			if contains(raws(got), unwanted) {
+				t.Errorf("non-endpoint script string was emitted: %q in %v", unwanted, raws(got))
+			}
+		}
+	}
+}
+
 func TestFromHTMLNoJS(t *testing.T) {
 	const body = `<html><body><script>var x="/api/secret";</script></body></html>`
 	doc := parseHTML(t, body)

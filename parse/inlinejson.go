@@ -39,11 +39,12 @@ const maxInlineJSONURLs = 200
 // 只取带引号的字面量，不扫裸字符串。
 var inlineJSONStringRe = regexp.MustCompile(`"((?:[^"\\]|\\.){2,300})"`)
 
-// inlineRelativeDirectoryRe mirrors the bounded part of Katana's relative
-// endpoint extraction for complete hydration string values. Requiring the
-// whole value to be a directory-shaped path avoids turning prose such as
-// "the pages/ directory" into a URL.
-var inlineRelativeDirectoryRe = regexp.MustCompile(`^(?:\.{1,2}/)?[A-Za-z0-9_-]{3,}(?:/[A-Za-z0-9_-]+)*/$`)
+// relativeDirectoryPathPattern is shared by hydration JSON and inline-script
+// extraction. Hydration values must match it in full; inline scripts apply
+// quote/whitespace boundaries around the same directory token.
+const relativeDirectoryPathPattern = `(?:\.{1,2}/)?[A-Za-z0-9_-]{3,}(?:/[A-Za-z0-9_-]+)*/`
+
+var inlineRelativeDirectoryRe = regexp.MustCompile(`^` + relativeDirectoryPathPattern + `$`)
 
 // inlineJSONKind 判断 <script> 是否是 hydration JSON 载体。
 //
@@ -133,7 +134,7 @@ func walkInlineJSON(v any, source string) ([]base.Request, base.LimitEvent) {
 		case string:
 			relative := false
 			if !inlinePathUsable(t) {
-				if !inlineRelativeDirectoryUsable(t) {
+				if !relativeDirectoryPathUsable(t) {
 					return
 				}
 				relative = true
@@ -260,7 +261,7 @@ func inlinePathUsable(s string) bool {
 	return true
 }
 
-func inlineRelativeDirectoryUsable(s string) bool {
+func relativeDirectoryPathUsable(s string) bool {
 	if len(s) > 300 || !inlineRelativeDirectoryRe.MatchString(s) {
 		return false
 	}

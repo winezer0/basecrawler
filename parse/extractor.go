@@ -402,7 +402,7 @@ func FromHTML(doc *html.Node, o Options) []Request {
 				} else if LooksLikeNextFlight(script) {
 					nextFlightScripts = append(nextFlightScripts, script)
 				} else {
-					out = append(out, FromJS(script, o)...)
+					out = append(out, fromInlineScript(n, script, o)...)
 				}
 			}
 		}
@@ -418,13 +418,15 @@ func FromHTML(doc *html.Node, o Options) []Request {
 	// 7) 注释里的路径
 	if len(nextFlightScripts) > 0 {
 		flightRequests := FromNextFlightWithLimits(strings.Join(nextFlightScripts, "\n"), o.Limits)
-		if len(flightRequests) > 0 {
-			out = append(out, flightRequests...)
-		} else {
+		if len(flightRequests) == 0 {
 			for _, script := range nextFlightScripts {
-				out = append(out, FromJS(script, o)...)
+				flightRequests = append(flightRequests, FromJS(script, o)...)
 			}
 		}
+		for _, script := range nextFlightScripts {
+			flightRequests = withInlineScriptRelativeDirectories(script, flightRequests)
+		}
+		out = append(out, flightRequests...)
 	}
 	out = append(out, fromComments(doc)...)
 

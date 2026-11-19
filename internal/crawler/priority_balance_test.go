@@ -25,6 +25,9 @@ func TestChunkQueueDoesNotStarvePages(t *testing.T) {
 	if !shouldDeferPage("next-data:route", "", false) {
 		t.Fatal("derived data must not starve observed navigation")
 	}
+	if !shouldDeferPage("inline-script:relative", "", false) {
+		t.Fatal("relative inline-script clues must not starve observed navigation")
+	}
 }
 
 func TestLargeNavigationFrontierGetsMorePageSlots(t *testing.T) {

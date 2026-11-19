@@ -976,6 +976,9 @@ func shouldDeferPage(source, attribute string, noisy bool) bool {
 	if noisy {
 		return true
 	}
+	if strings.HasSuffix(source, ":relative") {
+		return true
+	}
 	if strings.HasPrefix(source, "inline-json:") || source == "next-data:route" || strings.HasPrefix(source, "svelte-data:") {
 		return true
 	}
