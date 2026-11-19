@@ -693,3 +693,43 @@ func TestMaxPagesPerHost(t *testing.T) {
 		t.Errorf("抓取页面数 = %d，超过 -mdp 3 的上限", got)
 	}
 }
+
+func TestMaxPagesPerHostDoesNotCountStaticResource(t *testing.T) {
+	var resourceHits, pageHits int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<html><script src="/assets/app.js"></script><a href="/next">next</a></html>`)
+	})
+	mux.HandleFunc("/assets/app.js", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&resourceHits, 1)
+		w.Header().Set("Content-Type", "application/javascript")
+		fmt.Fprint(w, `window.assetLoaded = true;`)
+	})
+	mux.HandleFunc("/next", func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&pageHits, 1)
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<html>next page</html>`)
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.MaxPagesPerHost = 2
+	opts.MaxDepth = 1
+	opts.Concurrency = 1
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Crawl(context.Background(), srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if got := atomic.LoadInt32(&resourceHits); got != 1 {
+		t.Errorf("static resource requests = %d, want 1", got)
+	}
+	if got := atomic.LoadInt32(&pageHits); got != 1 {
+		t.Errorf("navigation pages visited after resource = %d, want 1", got)
+	}
+}

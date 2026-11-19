@@ -382,6 +382,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	// 在并发下会超卖）；只约束导航类 GET 页面，静态资产与线索类不受限。
 	// 预留即计数，含最终非 2xx 的页面——它们同样消耗了抓取配额。
 	if c.opts.MaxPagesPerHost > 0 && (t.method == "" || t.method == "GET") &&
+		!resourceTask(t) && !base.IsStaticAsset(t.url.String()) &&
 		!c.reservePageSlot(t.url.Host) {
 		c.noteCompletion("host_page_limit", 1)
 		return nil
