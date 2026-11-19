@@ -120,6 +120,14 @@ func TestRouteTable(t *testing.T) {
 	}
 }
 
+func TestRouteTableIgnoresSwitchCaseLabels(t *testing.T) {
+	src := []byte(`function setTag(node){switch(node){case "path":case "a":case "component":break;}}`)
+	got := lexAll(src).routeTables()
+	if len(got) != 0 {
+		t.Fatalf("switch case labels are not route object keys: %+v", got)
+	}
+}
+
 // TestCommentManifestIgnored 说明注释里的清单不是活的。
 func TestCommentManifestIgnored(t *testing.T) {
 	src := "// o.u=function(e){return\"chunk-\"+e+\".\"+{1:\"dead\"}[e]+\".js\"}\n" +

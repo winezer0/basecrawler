@@ -22,3 +22,11 @@ func TestBoundedPerformanceAPIProvidesRealMarkAndMeasureSemantics(t *testing.T) 
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+func TestConsoleOutputIsAvailableDuringRouteExtraction(t *testing.T) {
+	src := `console.log("boot");console.warn("optional warning");console.time("startup");console.timeEnd("startup");export const routes=[{path:"/console-ready"}];`
+	got, err := ExtractByExec([]byte(src), ExecOptions{})
+	if err != nil || len(got.Routes) != 1 || got.Routes[0].Path != "/console-ready" {
+		t.Fatalf("console calls should not stop route extraction: routes=%+v err=%v", got.Routes, err)
+	}
+}

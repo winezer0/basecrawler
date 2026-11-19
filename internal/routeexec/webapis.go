@@ -8,6 +8,16 @@ import (
 
 func newExecutionRuntime() *goja.Runtime {
 	vm := goja.New()
+	console := vm.NewObject()
+	noConsoleOutput := func(goja.FunctionCall) goja.Value { return goja.Undefined() }
+	for _, name := range []string{
+		"assert", "clear", "count", "countReset", "debug", "dir", "dirxml", "error",
+		"group", "groupCollapsed", "groupEnd", "info", "log", "table", "time", "timeEnd",
+		"timeLog", "trace", "warn",
+	} {
+		_ = console.Set(name, noConsoleOutput)
+	}
+	_ = vm.Set("console", console)
 	_ = vm.Set("__decodeUTF8", func(call goja.FunctionCall) goja.Value {
 		raw, ok := call.Argument(0).Export().([]uint8)
 		if !ok {

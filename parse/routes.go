@@ -258,6 +258,11 @@ func (tl *tokenList) routeTables() []Route {
 						}
 					}
 					pending = keyOther
+				} else {
+					// A pending object key must consume the immediately following value.
+					// Keeping it across an unrelated identifier/string lets switch labels
+					// such as `case "path": case "a":` fabricate a /a route.
+					pending = keyOther
 				}
 			}
 		}
