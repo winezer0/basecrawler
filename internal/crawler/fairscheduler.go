@@ -7,13 +7,13 @@ import (
 
 // Each wave reserves three of five slots for observed navigation and two for
 // dependencies. RSC gets one navigation slot when present. Explicit framework
-// hydration routes receive one bounded slot every other wave; noisy candidates
+// hydration routes receive bounded slots in each wave; noisy candidates
 // remain a fallback. Page depth is ordered independently of resource depth.
 func (c *Crawler) fairFrontier(in []task) []task {
-	return c.fairFrontierWithHydrationSlot(in, true)
+	return c.fairFrontierWithHydrationSlots(in, 2)
 }
 
-func (c *Crawler) fairFrontierWithHydrationSlot(in []task, hydrationSlot bool) []task {
+func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) []task {
 	var resources, pages, protocols, hydration, deferred, contexts []task
 	for _, t := range in {
 		switch {
@@ -130,8 +130,11 @@ func (c *Crawler) fairFrontierWithHydrationSlot(in []task, hydrationSlot bool) [
 	}
 	out := append(make([]task, 0, len(in)), contexts...)
 	r, p, q, h := 0, 0, 0, 0
-	slotPending := hydrationSlot && len(hydration) > 0
-	for r < len(resources) || p < len(pages) || q < len(protocols) || slotPending {
+	slotsPending := hydrationSlots
+	if slotsPending > len(hydration) {
+		slotsPending = len(hydration)
+	}
+	for r < len(resources) || p < len(pages) || q < len(protocols) || slotsPending > 0 {
 		resourceSlots := 2
 		pageSlots := 3
 		// HTML imports initialize a document recursively (web components).
@@ -141,7 +144,7 @@ func (c *Crawler) fairFrontierWithHydrationSlot(in []task, hydrationSlot bool) [
 		// starve navigation until the crawl deadline.
 		for _, dependency := range resources[r:] {
 			if dependency.kind == "resource" {
-				if len(pages) >= 8 {
+				if len(pages)+len(hydration) >= 8 {
 					resourceSlots = 1
 					pageSlots = 4
 				} else {
@@ -158,16 +161,19 @@ func (c *Crawler) fairFrontierWithHydrationSlot(in []task, hydrationSlot bool) [
 				pageSlots--
 			}
 		}
-		includeHydration := slotPending
-		if includeHydration {
+		includeHydration := 0
+		for slotsPending > 0 && h+includeHydration < len(hydration) {
 			switch {
 			case p < len(pages) && pageSlots > 0:
 				pageSlots--
 			case r < len(resources) && resourceSlots > 0:
 				resourceSlots--
 			case q < len(protocols):
-				includeHydration = false
+				slotsPending = 0
+				continue
 			}
+			includeHydration++
+			slotsPending--
 		}
 		for i := 0; i < resourceSlots && r < len(resources); i++ {
 			out = append(out, resources[r])
@@ -181,10 +187,9 @@ func (c *Crawler) fairFrontierWithHydrationSlot(in []task, hydrationSlot bool) [
 			out = append(out, protocols[q])
 			q++
 		}
-		if includeHydration {
+		for i := 0; i < includeHydration; i++ {
 			out = append(out, hydration[h])
 			h++
-			slotPending = false
 		}
 	}
 	out = append(out, hydration[h:]...)

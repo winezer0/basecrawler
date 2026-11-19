@@ -5,8 +5,11 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
+	"strings"
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestResourceClosureIsFetchedWithinFixedBudget(t *testing.T) {
@@ -63,5 +66,63 @@ func TestResourceClosureIsFetchedWithinFixedBudget(t *testing.T) {
 		if !found {
 			t.Log("leaf request remains subject to page/depth/fetch budgets")
 		}
+	}
+}
+
+func TestResourceWavesScheduleHydrationPageEveryWave(t *testing.T) {
+	var mu sync.Mutex
+	var requested []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		requested = append(requested, r.URL.Path)
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/plain")
+		_, _ = fmt.Fprint(w, "ok")
+	}))
+	defer server.Close()
+
+	opts := testNoProbeOptions()
+	opts.Concurrency = 1
+	opts.RateLimit = 0
+	opts.Timeout = 2 * time.Second
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	makeTask := func(path, source string) task {
+		u, err := url.Parse(server.URL + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return task{url: u, source: source, depth: 1, deferPage: source == "inline-json:nuxt-data"}
+	}
+	var pending []task
+	for i := 0; i < 12; i++ {
+		asset := makeTask(fmt.Sprintf("/assets/app-%02d.js", i), "script")
+		asset.kind, asset.tag, asset.attribute = "resource", "script", "src"
+		pending = append(pending, asset)
+	}
+	for i := 0; i < 12; i++ {
+		pending = append(pending, makeTask(fmt.Sprintf("/docs/page-%02d/", i), "a"))
+	}
+	for i := 0; i < 12; i++ {
+		pending = append(pending, makeTask(fmt.Sprintf("/docs/hydrated-%02d/", i), "inline-json:nuxt-data"))
+	}
+
+	c.runResourceLevel(context.Background(), pending)
+
+	mu.Lock()
+	firstWaves := append([]string(nil), requested[:15]...)
+	mu.Unlock()
+	hydrationPages := 0
+	for _, path := range firstWaves {
+		if strings.HasPrefix(path, "/docs/hydrated-") {
+			hydrationPages++
+		}
+	}
+	if hydrationPages != 6 {
+		t.Fatalf("first three five-request waves visited %d hydration pages, want two per wave: %v", hydrationPages, firstWaves)
 	}
 }

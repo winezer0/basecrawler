@@ -5,7 +5,8 @@ import "context"
 // Resource dependencies are part of their containing page's initialization,
 // rather than another complete navigation layer. Dispatch bounded waves so a
 // newly observed dependency does not wait behind hundreds of sibling pages.
-// Navigation has an independent reserved lane with a bounded lookahead slot.
+// Each bounded wave reserves up to two-fifths of its slots for explicit
+// hydration routes, scaled to the active batch size.
 // Existing dispatch dedupe, depth limits and fetch budgets remain authoritative.
 func (c *Crawler) runResourceLevel(ctx context.Context, pending []task) []task {
 	c.trackPending(pending)
@@ -16,7 +17,6 @@ func (c *Crawler) runResourceLevel(ctx context.Context, pending []task) []task {
 	if wave < 5 {
 		wave = 5
 	}
-	frontierWave := 0
 	for len(pending) > 0 && ctx.Err() == nil {
 		c.mu.Lock()
 		exhausted := c.opts.MaxURLs > 0 && c.fetched >= c.opts.MaxURLs
@@ -31,8 +31,8 @@ func (c *Crawler) runResourceLevel(ctx context.Context, pending []task) []task {
 		}
 		// Rebalance on every wave, including newly discovered pages. Resource
 		// chains must not hold the entire next navigation layer hostage.
-		pending = c.fairFrontierWithHydrationSlot(pending, frontierWave%2 == 1)
-		frontierWave++
+		hydrationSlots := (2*n + 4) / 5
+		pending = c.fairFrontierWithHydrationSlots(pending, hydrationSlots)
 		c.rememberSchedule(pending[:n])
 		found := c.runLevel(ctx, pending[:n])
 		pending = pending[n:]
