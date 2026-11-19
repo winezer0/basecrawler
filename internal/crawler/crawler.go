@@ -879,8 +879,8 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			jsonBodyParams: r.JSONBodyParams,
 			paramValues:    r.ParamValues,
 			headers:        r.Headers,
-			deferPage:      shouldDeferPage(r.Source, r.Attribute, noisy),
-			boost:          r.Source == "sourcemap:generated" || r.Source == "svelte:manifest-script" || r.Source == "json-pagination" || isNavigationHub(u),
+			deferPage:      shouldDeferPage(r.Source, r.Attribute, noisy) && !shouldPromoteRelativeEndpoint(r.Source, r.Evidence, u, baseURL),
+			boost:          r.Source == "sourcemap:generated" || r.Source == "svelte:manifest-script" || r.Source == "json-pagination" || isNavigationHub(u) || shouldPromoteRelativeEndpoint(r.Source, r.Evidence, u, baseURL),
 		})
 	}
 	return next
@@ -973,12 +973,6 @@ func dedupeWith(tasks []task, mark func(task)) []task {
 // 注意：延后不是丢弃——live 与否由请求本身决定（以获取到 URL 资源为准）。
 // 纯函数。
 func shouldDeferPage(source, attribute string, noisy bool) bool {
-	// Inline-script relative endpoints are bounded directory-shaped tokens
-	// extracted from script text. Keep them in the normal page lane; unlike a
-	// hydration payload, they do not represent a bulk route table.
-	if source == "inline-script:relative" {
-		return false
-	}
 	if noisy {
 		return true
 	}

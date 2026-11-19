@@ -14,6 +14,32 @@ func isNavigationHub(u *url.URL) bool {
 	return !strings.ContainsAny(path, "/.{}:") && !strings.Contains(path, "EXPR")
 }
 
+// shouldPromoteRelativeEndpoint keeps script-text directory clues deferred
+// unless URL resolution places the candidate within the current page's path
+// subtree. Root-level examples from a localized route stay in the deferred lane.
+func shouldPromoteRelativeEndpoint(source, evidence string, candidate, reference *url.URL) bool {
+	if source != "inline-script:relative" || evidence != "relative-endpoint" ||
+		candidate == nil || reference == nil || candidate.Scheme != reference.Scheme || candidate.Host != reference.Host {
+		return false
+	}
+
+	basePath := reference.Path
+	if !strings.HasSuffix(basePath, "/") {
+		slash := strings.LastIndex(basePath, "/")
+		if slash < 0 {
+			return false
+		}
+		basePath = basePath[:slash+1]
+	}
+	basePath = strings.TrimSuffix(basePath, "/")
+	if basePath == "" || basePath == "/" {
+		return false
+	}
+
+	candidatePath := strings.TrimSuffix(candidate.Path, "/")
+	return candidatePath == basePath || strings.HasPrefix(candidatePath, basePath+"/")
+}
+
 // orderTasks 在每一层内做稳定分区：静态资源与常规链接在前，
 // 「可以晚一点抓」的页面类任务在后。
 //
