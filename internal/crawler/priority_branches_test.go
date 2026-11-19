@@ -2,6 +2,7 @@ package crawler
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 )
 
@@ -78,5 +79,36 @@ func TestBroadNavigationFrontierPreventsHTMLImportStarvation(t *testing.T) {
 	}
 	if pageSlots < 3 || resourceSlots == 0 {
 		t.Fatalf("broad observed pages were starved or dependencies stopped: first wave has %d pages and %d resources: %v", pageSlots, resourceSlots, taskOrder(ordered[:5]))
+	}
+}
+
+func TestBroadNavigationFrontierPrioritizesHTMLImportsOverStylesheets(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var pending []task
+	for i := 0; i < 12; i++ {
+		style := priorityTask(fmt.Sprintf("/styles/app-%02d.css", i), "link", false)
+		style.kind = "resource"
+		pending = append(pending, style)
+	}
+	for i := 0; i < 8; i++ {
+		pending = append(pending, priorityTask(fmt.Sprintf("/examples/framework-%02d/", i), "a", false))
+	}
+	imported := priorityTask("/components/element.html", "link", false)
+	imported.kind = "resource"
+	pending = append(pending, imported)
+
+	ordered := c.fairFrontier(pending)
+	foundImport, foundStylesheet := false, false
+	for _, current := range ordered[:5] {
+		foundImport = foundImport || current.url.Path == imported.url.Path
+		foundStylesheet = foundStylesheet || strings.HasSuffix(current.url.Path, ".css")
+	}
+	if !foundImport || foundStylesheet {
+		t.Fatalf("first broad-frontier wave should keep HTML imports and pages ahead of stylesheets: %v", taskOrder(ordered[:5]))
 	}
 }

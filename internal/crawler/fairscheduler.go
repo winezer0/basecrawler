@@ -78,9 +78,17 @@ func (c *Crawler) fairFrontier(in []task) []task {
 		}
 		return c.lessServedBranch(pages[i], pages[j])
 	})
-	// Finish observed dependency chains inside their reserved lane. This never
-	// consumes navigation slots, unlike putting all deep chunks before pages.
-	sort.SliceStable(resources, func(i, j int) bool { return resources[i].resourceDepth > resources[j].resourceDepth })
+	// Finish observed dependency chains inside their reserved lane. HTML imports
+	// can expose additional documents and routes; stylesheets mostly expose
+	// static assets, so keep them behind HTML/JS dependencies when a crawl is
+	// time-bounded. Within each class, finish deeper dependency chains first.
+	sort.SliceStable(resources, func(i, j int) bool {
+		iRank, jRank := resourceLaneRank(resources[i]), resourceLaneRank(resources[j])
+		if iRank != jRank {
+			return iRank < jRank
+		}
+		return resources[i].resourceDepth > resources[j].resourceDepth
+	})
 	// Keep breadth-first preference, but reserve one in four page slots for
 	// the next observed layer. Otherwise a large global navigation menu prevents
 	// every content page behind its hubs from being inspected under a URL budget.
@@ -172,6 +180,21 @@ func branchKeys(t task) []string {
 		keys = append(keys, key)
 	}
 	return keys
+}
+
+func resourceLaneRank(t task) int {
+	path := ""
+	if t.url != nil {
+		path = strings.ToLower(t.url.Path)
+	}
+	switch {
+	case t.kind == "resource" && strings.HasSuffix(path, ".html"):
+		return 0 // imported HTML can expose routes, scripts, and nested components
+	case strings.HasSuffix(path, ".css"):
+		return 2 // stylesheets usually reveal static assets rather than pages
+	default:
+		return 1 // scripts and other route-bearing dependencies
+	}
 }
 
 func (c *Crawler) lessServedBranch(a, b task) bool {
