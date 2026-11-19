@@ -973,6 +973,12 @@ func dedupeWith(tasks []task, mark func(task)) []task {
 // 注意：延后不是丢弃——live 与否由请求本身决定（以获取到 URL 资源为准）。
 // 纯函数。
 func shouldDeferPage(source, attribute string, noisy bool) bool {
+	// Inline-script relative endpoints are bounded directory-shaped tokens
+	// extracted from script text. Keep them in the normal page lane; unlike a
+	// hydration payload, they do not represent a bulk route table.
+	if source == "inline-script:relative" {
+		return false
+	}
 	if noisy {
 		return true
 	}

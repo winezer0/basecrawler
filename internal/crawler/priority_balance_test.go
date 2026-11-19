@@ -25,8 +25,33 @@ func TestChunkQueueDoesNotStarvePages(t *testing.T) {
 	if !shouldDeferPage("next-data:route", "", false) {
 		t.Fatal("derived data must not starve observed navigation")
 	}
-	if !shouldDeferPage("inline-script:relative", "", false) {
-		t.Fatal("relative inline-script clues must not starve observed navigation")
+	if shouldDeferPage("inline-script:relative", "", true) {
+		t.Fatal("bounded inline-script relative endpoints should stay in the normal page lane")
+	}
+	if !shouldDeferPage("inline-json:nuxt-data:relative", "", false) {
+		t.Fatal("relative hydration clues must remain deferred")
+	}
+}
+
+func TestInlineScriptRelativeEndpointsJoinPageLane(t *testing.T) {
+	asset := priorityTask("/assets/main.js", "script", false)
+	asset.attribute = "src"
+	navigation := priorityTask("/docs/observed", "a", false)
+	relative := priorityTask("/docs/generated/", "inline-script:relative", true)
+	hydration := priorityTask("/docs/hydrated/", "inline-json:nuxt-data:relative", true)
+
+	ordered := orderTasksStable([]task{asset, navigation, relative, hydration})
+	position := func(source string) int {
+		for i, current := range ordered {
+			if current.source == source {
+				return i
+			}
+		}
+		return len(ordered)
+	}
+	if position("a") > position("inline-script:relative") ||
+		position("inline-script:relative") > position("inline-json:nuxt-data:relative") {
+		t.Fatalf("relative script endpoints should share the page lane after observed navigation and before bulk hydration: %v", taskOrder(ordered))
 	}
 }
 
