@@ -77,8 +77,14 @@ func balanceResources(in []task) []task {
 	sort.SliceStable(assets, func(i, j int) bool { return assets[i].resourceDepth > assets[j].resourceDepth })
 	out := append(append(make([]task, 0, len(in)), contexts...), boosted...)
 	a, p := 0, 0
+	resourceBurst := 4
+	if len(pages) >= 8 {
+		// A broad navigation frontier should not spend most of a bounded URL
+		// budget on sibling assets before visiting its page branches.
+		resourceBurst = 2
+	}
 	for a < len(assets) || p < len(pages) {
-		for n := 0; n < 4 && a < len(assets); n++ {
+		for n := 0; n < resourceBurst && a < len(assets); n++ {
 			out = append(out, assets[a])
 			a++
 		}

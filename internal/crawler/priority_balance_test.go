@@ -27,6 +27,23 @@ func TestChunkQueueDoesNotStarvePages(t *testing.T) {
 	}
 }
 
+func TestLargeNavigationFrontierGetsMorePageSlots(t *testing.T) {
+	var in []task
+	for i := 0; i < 40; i++ {
+		in = append(in, priorityTask(fmt.Sprintf("/_app/%03d.js", i), "script", false))
+	}
+	for i := 0; i < 30; i++ {
+		in = append(in, priorityTask(fmt.Sprintf("/docs/%03d", i), "a", false))
+	}
+
+	for _, order := range []func([]task) []task{orderTasks, orderTasksStable} {
+		got := order(in)
+		if got[2].source != "a" {
+			t.Fatalf("large page backlog did not get a slot after two assets: %v", taskOrder(got[:5]))
+		}
+	}
+}
+
 func TestNavigationBranchesShareBudget(t *testing.T) {
 	var in []task
 	for i := 0; i < 40; i++ {
@@ -37,7 +54,14 @@ func TestNavigationBranchesShareBudget(t *testing.T) {
 	}
 	in = append(in, priorityTask("/playground", "a", false))
 	got := orderTasksStable(in)
-	if got[9].url.Path != "/playground" {
+	position := len(got)
+	for i := 0; i < 10 && i < len(got); i++ {
+		if got[i].url.Path == "/playground" {
+			position = i
+			break
+		}
+	}
+	if position >= 10 {
 		t.Fatalf("dense branch starved navigation: %v", taskOrder(got[:10]))
 	}
 }
