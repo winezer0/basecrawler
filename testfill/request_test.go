@@ -95,6 +95,26 @@ func TestGenerateRequestsOnlyOK(t *testing.T) {
 	}
 }
 
+func TestGenerateRequestsExcludesExpressionTemplatesButKeepsRequestCalls(t *testing.T) {
+	results := []basecrawler.Result{
+		{URL: "https://target.test/EXPR", Method: "GET", Source: "js-ast:goja", Confidence: "template", Evidence: "expression"},
+		{URL: "https://target.test/api/users/{id}", Method: "GET", Source: "js-ast:goja", Confidence: "template", Evidence: "request-call"},
+		{URL: "https://target.test/guide?_rsc=flight", Method: "GET", Source: "next-rsc:prefetch", Kind: "rsc"},
+	}
+	reqs := GenerateRequests(results, Config{CasesPerInterface: 3})
+	if len(reqs) != 3 {
+		t.Fatalf("only the request-call template should produce three cases, got %d: %+v", len(reqs), reqs)
+	}
+	for _, request := range reqs {
+		if strings.Contains(request.URL, "/EXPR") || strings.Contains(request.URL, "_rsc") {
+			t.Errorf("non-business candidate generated a request: %+v", request)
+		}
+		if request.Evidence != "request-call" || request.Source != "js-ast:goja" {
+			t.Errorf("template provenance was lost: %+v", request)
+		}
+	}
+}
+
 func TestGenerateRequestsIncludePages(t *testing.T) {
 	reqs := GenerateRequests(fixtureResults(), Config{CasesPerInterface: 1, IncludePages: true})
 	found := false

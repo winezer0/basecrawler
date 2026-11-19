@@ -63,7 +63,9 @@ type Result struct {
 	// to the URL because hidden values commonly contain session or CSRF tokens.
 	ParamValues []base.ParamValue `json:"param_values,omitempty"`
 	// Raw contains the original command for Kind=curl results.
-	Raw             string `json:"raw,omitempty"`
+	Raw string `json:"raw,omitempty"`
+	// RequestSource preserves the discovery source when Source is "testfill".
+	RequestSource   string `json:"request_source,omitempty"`
 	APIBaseURL      string `json:"api_base_url,omitempty"`
 	APIBaseEvidence string `json:"api_base_evidence,omitempty"`
 	OriginalURL     string `json:"original_url,omitempty"`

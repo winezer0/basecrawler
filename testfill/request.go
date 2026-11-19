@@ -55,6 +55,8 @@ type TestRequest struct {
 	Notes          []string          `json:"notes,omitempty"`
 	Source         string            `json:"source,omitempty"`
 	Confidence     string            `json:"confidence,omitempty"`
+	Evidence       string            `json:"evidence,omitempty"`
+	Kind           string            `json:"kind,omitempty"`
 	InterfaceID    string            `json:"interface_id,omitempty"`
 	CaseIndex      int               `json:"case_index,omitempty"`
 	CaseLimit      int               `json:"case_limit,omitempty"`
@@ -114,15 +116,23 @@ func looksLikeAssetPath(p string) bool {
 
 // isClueResult 判定一条采集结果是不是「只报告不请求的情报线索」。
 //
-// 主判据完全是 Result 的语义字段，不再按 source 字符串前缀判断：
-//   - 已抓取结果（StatusCode > 0）、curl 代码块、接口形状
-//     （Confidence=interface / template）都要生成测试请求；
+// 主判据以 Result 的语义字段为主：已抓取结果与 curl 代码块可执行，
+// 接口形状（Confidence=interface / template）可填充。JS AST 只有明确的
+// request-call 证据才视为可执行模板；表达式字符串只是候选线索。
 //   - Confidence=clue（CSP 线索、robots Disallow/Allow）与路由形状
 //     （Kind=route）是线索，不生成测试请求。
 //
-// redirect 是唯一未打标记的历史线索产出点，保留单条兜底。其余新增来源
-// 默认按接口形状放行（fail-open），不会因为漏登记而误杀新接口。
+// Next.js RSC 请求是框架内部页面传输，不作为业务接口填充。
 func isClueResult(r basecrawler.Result) bool {
+	if r.Kind == "rsc" || strings.Contains(strings.ToLower(r.ContentType), "text/x-component") {
+		return true
+	}
+	if u, err := url.Parse(r.URL); err == nil && u.Query().Has("_rsc") {
+		return true
+	}
+	if r.Confidence == "template" && strings.HasPrefix(r.Source, "js-ast") && r.Evidence != "request-call" {
+		return true
+	}
 	if r.StatusCode > 0 || r.Kind == "curl" {
 		return false
 	}
@@ -226,7 +236,7 @@ func fromCurl(r basecrawler.Result, cfg Config, src ValueSource) (TestRequest, b
 	}
 	tr := TestRequest{
 		FromURL: r.URL,
-		Source:  r.Source, Confidence: r.Confidence,
+		Source:  r.Source, Confidence: r.Confidence, Evidence: r.Evidence, Kind: r.Kind,
 		Method:  cmd.Method,
 		URL:     cmd.URL,
 		Headers: map[string]string{},
@@ -259,7 +269,10 @@ func fromPlain(r basecrawler.Result, cfg Config, src ValueSource) TestRequest {
 	if method == "" {
 		method = cfg.DefaultMethod
 	}
-	tr := TestRequest{FromURL: r.URL, Method: method, URL: r.URL, Headers: map[string]string{}, Source: r.Source, Confidence: r.Confidence}
+	tr := TestRequest{
+		FromURL: r.URL, Method: method, URL: r.URL, Headers: map[string]string{},
+		Source: r.Source, Confidence: r.Confidence, Evidence: r.Evidence, Kind: r.Kind,
+	}
 	for k, v := range r.Headers {
 		tr.Headers[k] = v
 	}

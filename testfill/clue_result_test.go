@@ -27,6 +27,12 @@ func TestIsClueResult(t *testing.T) {
 		{"sitemap 已抓页面", basecrawler.Result{Source: "sitemap", StatusCode: 200}, false},
 		{"POST 表单接口形状", basecrawler.Result{Source: "form", Method: "POST", Confidence: "interface", StatusCode: 0}, false},
 		{"OpenAPI 模板形状", basecrawler.Result{Source: "openapi", Confidence: "template", StatusCode: 0}, false},
+		{"JS AST 表达式不是请求调用", basecrawler.Result{URL: "https://target/EXPR", Source: "js-ast:goja", Confidence: "template", Evidence: "expression"}, true},
+		{"已响应的 JS AST 表达式仍不是请求调用", basecrawler.Result{URL: "https://target/EXPR", Source: "js-ast:goja", Confidence: "template", Evidence: "expression", StatusCode: 200}, true},
+		{"JS AST 请求调用模板", basecrawler.Result{URL: "https://target/api/{id}", Source: "js-ast:goja", Confidence: "template", Evidence: "request-call"}, false},
+		{"Next RSC kind", basecrawler.Result{URL: "https://target/guide", Kind: "rsc", Source: "next-rsc:prefetch"}, true},
+		{"Next RSC content type", basecrawler.Result{URL: "https://target/guide", ContentType: "text/x-component"}, true},
+		{"Next RSC query token", basecrawler.Result{URL: "https://target/guide?_rsc=abc"}, true},
 		{"curl 代码块", basecrawler.Result{Kind: "curl", Source: "code:curl", StatusCode: 0}, false},
 	}
 	for _, c := range cases {
