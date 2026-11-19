@@ -1,11 +1,13 @@
 package parse
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
 
 	"github.com/winezer0/basecrawler/base"
+	"github.com/winezer0/basecrawler/internal/jsast"
 )
 
 // TestFromSourceMap 覆盖 sources 的归一化。
@@ -141,6 +143,37 @@ func TestFromSourceMapExtractsEmbeddedContentAndSkipsUnavailableSources(t *testi
 			}
 		}
 	}
+}
+
+func TestFromSourceMapSkipsEmbeddedModuleChunksButKeepsAPIRequests(t *testing.T) {
+	content := `import DOMAPI from "../src/DOMAPI"; import("../src/Events"); fetch("/api/orders");`
+	body, err := json.Marshal(map[string]any{
+		"version":        3,
+		"sources":        []string{"webpack://app/./src/app.js"},
+		"sourcesContent": []string{content},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	opts := Options{
+		JSMode:    JSModeAST,
+		JSExtract: jsast.Auto,
+	}
+
+	got := FromSourceMapWithOptionsAndLimits(body, opts, nil)
+	for _, req := range got {
+		if req.Kind == "chunk" || strings.Contains(req.Raw, "/src/DOMAPI") || strings.Contains(req.Raw, "/src/Events") {
+			t.Fatalf("embedded module specifier leaked as a fetchable URL: %+v", req)
+		}
+		if req.Raw == "/api/orders" {
+			if req.Source != "sourcemap:content" || req.Attribute != "sourcesContent" || req.Evidence != "request-call" {
+				t.Fatalf("API request provenance was not preserved: %+v", req)
+			}
+			return
+		}
+	}
+	t.Fatalf("embedded API request was lost: %+v", got)
 }
 
 func TestFromSourceMapResolvesHTTPSourceRoot(t *testing.T) {

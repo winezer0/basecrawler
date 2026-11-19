@@ -144,6 +144,13 @@ func (x *sourceMapExtractor) parse(body []byte, opts Options, depth int) {
 			literals = sourceMapAPILiterals(*content, sourceName)
 		}
 		for _, req := range reqs {
+			// sourcesContent contains original source modules. Their import
+			// specifiers describe the bundler's source graph, not necessarily
+			// deployed HTTP chunks; the generated bundle is where fetchable
+			// chunks are discovered. Keep request/API evidence from these sources.
+			if req.Kind == "chunk" {
+				continue
+			}
 			for _, literal := range literals {
 				if sourceMapSameShape(req.Raw, literal.Raw) &&
 					(literal.Attribute == "api-literal" || literal.Method == req.Method) {
