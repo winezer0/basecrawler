@@ -118,12 +118,19 @@ func (c *Crawler) fairFrontier(in []task) []task {
 		resourceSlots := 2
 		pageSlots := 3
 		// HTML imports initialize a document recursively (web components).
-		// Prefer finishing that observed dependency graph, while retaining a
-		// page slot; ordinary script graphs retain the larger page share.
+		// Prefer finishing a small observed dependency graph, while retaining a
+		// page slot. Once a broad page frontier exists, keep dependencies moving
+		// but spend most slots on observed pages so a large component graph cannot
+		// starve navigation until the crawl deadline.
 		for _, dependency := range resources[r:] {
 			if dependency.kind == "resource" {
-				resourceSlots = 4
-				pageSlots = 1
+				if len(pages) >= 8 {
+					resourceSlots = 1
+					pageSlots = 4
+				} else {
+					resourceSlots = 4
+					pageSlots = 1
+				}
 				break
 			}
 		}

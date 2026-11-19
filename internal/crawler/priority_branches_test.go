@@ -47,3 +47,36 @@ func TestHTMLImportsShareResourceLane(t *testing.T) {
 		t.Fatalf("import not treated as resource: %v", taskOrder(got))
 	}
 }
+
+func TestBroadNavigationFrontierPreventsHTMLImportStarvation(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var pending []task
+	for i := 0; i < 12; i++ {
+		page := priorityTask(fmt.Sprintf("/examples/framework-%02d/", i), "a", false)
+		dep := priorityTask(fmt.Sprintf("/components/element-%02d.html", i), "link", false)
+		dep.kind = "resource"
+		pending = append(pending, dep, page)
+	}
+
+	ordered := c.fairFrontier(pending)
+	if len(ordered) < 5 {
+		t.Fatalf("scheduler returned only %d tasks", len(ordered))
+	}
+	pageSlots, resourceSlots := 0, 0
+	for _, current := range ordered[:5] {
+		if current.source == "a" {
+			pageSlots++
+		}
+		if resourceTask(current) {
+			resourceSlots++
+		}
+	}
+	if pageSlots < 3 || resourceSlots == 0 {
+		t.Fatalf("broad observed pages were starved or dependencies stopped: first wave has %d pages and %d resources: %v", pageSlots, resourceSlots, taskOrder(ordered[:5]))
+	}
+}
