@@ -84,6 +84,9 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		if iAnchor != jAnchor {
 			return iAnchor
 		}
+		if pages[i].relativeEndpoint != pages[j].relativeEndpoint {
+			return pages[i].relativeEndpoint
+		}
 		return c.lessServedBranch(pages[i], pages[j])
 	})
 	// Finish observed dependency chains inside their reserved lane. HTML imports

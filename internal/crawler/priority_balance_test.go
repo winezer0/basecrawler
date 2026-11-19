@@ -2,8 +2,18 @@ package crawler
 
 import (
 	"fmt"
+	"net/url"
 	"testing"
 )
+
+func mustURL(t *testing.T, raw string) *url.URL {
+	t.Helper()
+	u, err := url.Parse(raw)
+	if err != nil {
+		t.Fatalf("parse URL %q: %v", raw, err)
+	}
+	return u
+}
 
 func TestChunkQueueDoesNotStarvePages(t *testing.T) {
 	var in []task
@@ -27,6 +37,44 @@ func TestChunkQueueDoesNotStarvePages(t *testing.T) {
 	}
 	if !shouldDeferPage("inline-script:relative", "", false) {
 		t.Fatal("relative inline-script clues must not starve observed navigation")
+	}
+	if !shouldDeferPage("inline-json:nuxt-data:relative", "", false) {
+		t.Fatal("relative hydration clues must not starve observed navigation")
+	}
+}
+
+func TestRelativeEndpointPriorityAfterAnchors(t *testing.T) {
+	anchor := priorityTask("/docs/observed", "a", false)
+	anchor.url = mustURL(t, "https://docs.example/docs/observed")
+	relative := priorityTask("/docs/generated/", "inline-script:relative", true)
+	relative.url = mustURL(t, "https://docs.example/docs/generated/")
+	relative.evidence = "relative-endpoint"
+	relative.relativeEndpoint = shouldPromoteRelativeEndpoint(relative.source, relative.evidence, relative.url, mustURL(t, "https://docs.example/docs/index"))
+	relative.deferPage = shouldDeferPage(relative.source, "", false) && !relative.relativeEndpoint
+	ordinary := priorityTask("/docs/other", "link", false)
+	ordinary.url = mustURL(t, "https://docs.example/docs/other")
+
+	c := &Crawler{opts: DefaultOptions()}
+	got := c.fairFrontier([]task{ordinary, relative, anchor})
+	if len(got) != 3 || got[0].source != "a" || !got[1].relativeEndpoint || got[2].source != "link" {
+		t.Fatalf("relative endpoints should follow observed anchors and precede ordinary pages: %v", taskOrder(got))
+	}
+}
+
+func TestRelativeEndpointPromotionRequiresPathContext(t *testing.T) {
+	reference := mustURL(t, "https://docs.example/en/vue/components")
+	for _, source := range []string{"inline-script:relative", "inline-json:nuxt-data:relative"} {
+		if !shouldPromoteRelativeEndpoint(source, "relative-endpoint", mustURL(t, "https://docs.example/en/vue/pages/"), reference) {
+			t.Fatalf("expected contextual endpoint to promote for %s", source)
+		}
+	}
+	for _, candidate := range []string{"https://docs.example/pages/", "https://docs.example/en/pages/", "https://elsewhere.example/en/vue/pages/"} {
+		if shouldPromoteRelativeEndpoint("inline-script:relative", "relative-endpoint", mustURL(t, candidate), reference) {
+			t.Fatalf("endpoint outside page context promoted: %s", candidate)
+		}
+	}
+	if shouldPromoteRelativeEndpoint("inline-script:relative", "literal", mustURL(t, "https://docs.example/en/vue/pages/"), reference) {
+		t.Fatal("ordinary literal must not promote")
 	}
 }
 

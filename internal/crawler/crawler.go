@@ -95,6 +95,9 @@ type task struct {
 	// JSON 数据 URL 的级联提取会把配额吃到尽头，链尾页被饿死
 	// （dummyjson 实测漏链尾 1 条 = 198/200 配额耗尽）。
 	boost bool
+	// relativeEndpoint 表示带页面路径上下文的脚本相对目录线索。
+	// 它排在显式链接之后、普通页面候选之前，不进入最高优先级队列。
+	relativeEndpoint bool
 }
 
 // New 创建采集器。
@@ -865,22 +868,24 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			}
 			continue
 		}
+		relativeEndpoint := shouldPromoteRelativeEndpoint(r.Source, r.Evidence, u, baseURL)
 		next = append(next, task{
-			url:            u,
-			depth:          depth,
-			referer:        referer,
-			source:         r.Source,
-			attribute:      r.Attribute,
-			tag:            r.Tag,
-			method:         r.Method,
-			kind:           r.Kind,
-			evidence:       r.Evidence,
-			params:         r.Params,
-			jsonBodyParams: r.JSONBodyParams,
-			paramValues:    r.ParamValues,
-			headers:        r.Headers,
-			deferPage:      shouldDeferPage(r.Source, r.Attribute, noisy),
-			boost:          r.Source == "sourcemap:generated" || r.Source == "svelte:manifest-script" || r.Source == "json-pagination" || isNavigationHub(u),
+			url:              u,
+			depth:            depth,
+			referer:          referer,
+			source:           r.Source,
+			attribute:        r.Attribute,
+			tag:              r.Tag,
+			method:           r.Method,
+			kind:             r.Kind,
+			evidence:         r.Evidence,
+			params:           r.Params,
+			jsonBodyParams:   r.JSONBodyParams,
+			paramValues:      r.ParamValues,
+			headers:          r.Headers,
+			deferPage:        shouldDeferPage(r.Source, r.Attribute, noisy) && !relativeEndpoint,
+			boost:            r.Source == "sourcemap:generated" || r.Source == "svelte:manifest-script" || r.Source == "json-pagination" || isNavigationHub(u),
+			relativeEndpoint: relativeEndpoint,
 		})
 	}
 	return next
