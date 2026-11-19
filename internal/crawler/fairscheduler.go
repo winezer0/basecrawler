@@ -22,7 +22,7 @@ func (c *Crawler) fairFrontierWithHydrationSlot(in []task, hydrationSlot bool) [
 		case t.kind == "rsc":
 			protocols = append(protocols, t)
 		case t.deferPage:
-			if deferredRouteTask(t) {
+			if deferredRouteTask(t) && !strings.HasSuffix(t.source, ":relative") {
 				hydration = append(hydration, t)
 			} else {
 				deferred = append(deferred, t)

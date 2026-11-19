@@ -31,6 +31,33 @@ func TestFromInlineJSONNuxtData(t *testing.T) {
 	}
 }
 
+func TestFromInlineJSONRelativeDirectoryEndpoints(t *testing.T) {
+	const payload = `["pages/","utils/","components/","api/v1/","The pages/ directory is optional.","utils/double.ts","pages/index.vue"]`
+
+	got := FromInlineJSON(payload, "nuxt-data")
+	want := []string{"pages/", "utils/", "components/", "api/v1/"}
+	for _, path := range want {
+		var found bool
+		for _, req := range got {
+			if req.Raw != path {
+				continue
+			}
+			found = true
+			if req.Source != "inline-json:nuxt-data:relative" || req.Evidence != "relative-endpoint" {
+				t.Errorf("relative endpoint %q lost provenance: %+v", path, req)
+			}
+		}
+		if !found {
+			t.Errorf("missing relative endpoint %q in %v", path, raws(got))
+		}
+	}
+	for _, bad := range []string{"The pages/ directory is optional.", "utils/double.ts", "pages/index.vue"} {
+		if contains(raws(got), bad) {
+			t.Errorf("non-endpoint string was emitted: %q in %v", bad, raws(got))
+		}
+	}
+}
+
 func TestFromInlineJSONRejectsGlobAndSourceFileExamples(t *testing.T) {
 	const payload = `["/admin/**","/pages/foo.vue","/pages/[id].vue","/api/orders","/docs/guide"]`
 	got := raws(FromInlineJSON(payload, "nuxt-data"))

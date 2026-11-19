@@ -39,6 +39,12 @@ const maxInlineJSONURLs = 200
 // 只取带引号的字面量，不扫裸字符串。
 var inlineJSONStringRe = regexp.MustCompile(`"((?:[^"\\]|\\.){2,300})"`)
 
+// inlineRelativeDirectoryRe mirrors the bounded part of Katana's relative
+// endpoint extraction for complete hydration string values. Requiring the
+// whole value to be a directory-shaped path avoids turning prose such as
+// "the pages/ directory" into a URL.
+var inlineRelativeDirectoryRe = regexp.MustCompile(`^(?:\.{1,2}/)?[A-Za-z0-9_-]{3,}(?:/[A-Za-z0-9_-]+)*/$`)
+
 // inlineJSONKind 判断 <script> 是否是 hydration JSON 载体。
 //
 // 只认 id 白名单，或 type=application/json 且带 data-nuxt-data 标记；
@@ -125,8 +131,12 @@ func walkInlineJSON(v any, source string) ([]base.Request, base.LimitEvent) {
 				walk(val, depth+1)
 			}
 		case string:
+			relative := false
 			if !inlinePathUsable(t) {
-				return
+				if !inlineRelativeDirectoryUsable(t) {
+					return
+				}
+				relative = true
 			}
 			if _, dup := seen[t]; dup {
 				return
@@ -134,7 +144,12 @@ func walkInlineJSON(v any, source string) ([]base.Request, base.LimitEvent) {
 			seen[t] = struct{}{}
 			candidates++
 			if len(out) < maxInlineJSONURLs {
-				out = append(out, base.Request{Raw: t, Method: http.MethodGet, Source: source, Evidence: "hydration"})
+				req := base.Request{Raw: t, Method: http.MethodGet, Source: source, Evidence: "hydration"}
+				if relative {
+					req.Source += ":relative"
+					req.Evidence = "relative-endpoint"
+				}
+				out = append(out, req)
 			}
 		}
 	}
@@ -240,6 +255,16 @@ func inlinePathUsable(s string) bool {
 	}
 	// 图片/字体等静态资源由标签属性提取，不在导航数据里重复收
 	if base.IsStaticAsset(s) {
+		return false
+	}
+	return true
+}
+
+func inlineRelativeDirectoryUsable(s string) bool {
+	if len(s) > 300 || !inlineRelativeDirectoryRe.MatchString(s) {
+		return false
+	}
+	if strings.Contains(s, "EXPR") || isInlineSourceFilePath(s) {
 		return false
 	}
 	return true

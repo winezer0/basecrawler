@@ -132,13 +132,14 @@ func TestHydrationRoutesGetBoundedFrontierSlots(t *testing.T) {
 	for i := 0; i < 12; i++ {
 		pending = append(pending, priorityTask(fmt.Sprintf("/docs/hydrated-%02d/", i), "inline-json:nuxt-data", true))
 	}
+	pending = append(pending, priorityTask("/docs/from-relative-script/", "inline-json:nuxt-data:relative", true))
 	pending = append(pending, priorityTask("/noise/route", "js-ast:treesitter", true))
 
 	ordered := c.fairFrontier(pending)
 	if len(ordered) < 10 {
 		t.Fatalf("scheduler returned only %d tasks", len(ordered))
 	}
-	hydration, pages, resources, noise := 0, 0, 0, -1
+	hydration, pages, resources, noise, relative := 0, 0, 0, -1, -1
 	for i, current := range ordered[:10] {
 		if deferredRouteTask(current) {
 			hydration++
@@ -152,8 +153,11 @@ func TestHydrationRoutesGetBoundedFrontierSlots(t *testing.T) {
 		if current.url.Path == "/noise/route" {
 			noise = i
 		}
+		if current.source == "inline-json:nuxt-data:relative" {
+			relative = i
+		}
 	}
-	if hydration != 1 || pages < 5 || resources < 4 || noise >= 0 {
-		t.Fatalf("expected one bounded hydration slot without displacing navigation or dependencies: hydration=%d pages=%d resources=%d noise-index=%d first-wave=%v", hydration, pages, resources, noise, taskOrder(ordered[:10]))
+	if hydration != 1 || pages < 5 || resources < 4 || noise >= 0 || relative >= 0 {
+		t.Fatalf("expected one bounded hydration slot without displacing navigation/dependencies, and relative clues deferred: hydration=%d pages=%d resources=%d noise-index=%d relative-index=%d first-wave=%v", hydration, pages, resources, noise, relative, taskOrder(ordered[:10]))
 	}
 }
