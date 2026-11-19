@@ -396,7 +396,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	c.completionMu.Unlock()
 	res, err := c.fetcher.Send(ctx, fetcher.Request{URL: t.url, Method: "GET", Referer: t.referer, Headers: t.headers})
 	if err != nil && !isCancellation(err) {
-		c.noteRequestFailure(t.url.String(), err)
+		c.noteFetchError(t.url.String(), res, err)
 	}
 	if res == nil {
 		if err != nil && !isCancellation(err) {
@@ -1079,6 +1079,19 @@ func (c *Crawler) noteRequestFailure(raw string, err error) {
 	}
 	c.noteCompletion("request_failure", 1)
 	c.emitError(raw, err)
+}
+
+func (c *Crawler) noteFetchError(raw string, res *fetcher.Response, err error) {
+	if err == nil || isCancellation(err) {
+		return
+	}
+	var statusErr *fetcher.StatusError
+	if res != nil && errors.As(err, &statusErr) && res.StatusCode == statusErr.Code {
+		c.noteCompletion("http_status_error", 1)
+		c.emitError(raw, err)
+		return
+	}
+	c.noteRequestFailure(raw, err)
 }
 
 func (c *Crawler) emitRequestError(raw, method, source string, depth int, referer string, res *fetcher.Response, err error) {

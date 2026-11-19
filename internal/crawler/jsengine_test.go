@@ -1,12 +1,73 @@
 package crawler
 
 import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/winezer0/basecrawler/internal/jsast"
 	"github.com/winezer0/basecrawler/internal/jsext"
 )
+
+func TestFetcherCallbackURLIsRequestedWithoutSendingBareLiteral(t *testing.T) {
+	var apiCalls, unusedCalls atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<script src="/app.js"></script>`)
+		case "/app.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, `var endpoint="/api/show-consent-banner",unused="/api/not-requested";function showBanner(){let {showBannerApiUrl:a=endpoint}=getConfig();return useSWR(a,a=>(function(a=endpoint){return fetch(a).then(r=>r.json())})(a))}`)
+		case "/api/show-consent-banner":
+			apiCalls.Add(1)
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{ "showBanner": false }`)
+		case "/api/not-requested":
+			unusedCalls.Add(1)
+			fmt.Fprint(w, `{}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.Concurrency, opts.MaxDepth, opts.MaxURLs = 1, 2, 10
+	opts.RouteExec = false
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	results, err := c.Crawl(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := apiCalls.Load(); got != 1 {
+		t.Fatalf("request-backed endpoint dispatched %d times, want 1", got)
+	}
+	if got := unusedCalls.Load(); got != 0 {
+		t.Fatalf("bare URL literal dispatched %d times, want 0", got)
+	}
+	foundResponse, foundClue := false, false
+	for _, result := range results {
+		if strings.HasSuffix(result.URL, "/api/show-consent-banner") && result.StatusCode == http.StatusOK && result.Evidence == jsext.EvidenceCall {
+			foundResponse = true
+		}
+		if strings.HasSuffix(result.URL, "/api/not-requested") && result.StatusCode == 0 && result.Confidence == "clue" {
+			foundClue = true
+		}
+	}
+	if !foundResponse || !foundClue {
+		t.Fatalf("request/clue results missing: response=%t clue=%t results=%+v", foundResponse, foundClue, results)
+	}
+}
 
 // TestDefaultJSEngineIsAuto 锁住默认引擎：零值配置也必须拿到 AST 能力。
 //

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -49,11 +50,58 @@ func TestExecutionErrorRemainsAnalysisFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	c.extractRouteGraph([]byte("throw new Error('broken');\n"+esmExecBundle), "https://example.test/broken.js")
+	routes := c.extractRouteGraph([]byte("throw new Error('broken');\n"+esmExecBundle), "https://example.test/broken.js")
+	staticRouteFound := false
+	for _, route := range routes {
+		staticRouteFound = staticRouteFound || route.Raw == "/static"
+	}
+	if !staticRouteFound {
+		t.Fatalf("runtime exception discarded statically parsed routes: %+v", routes)
+	}
 	c.finishCompletion(context.Background(), nil)
 	got := c.Completion()
 	if got.Status != "partial_failure" || len(got.Reasons) != 1 || got.Reasons[0].Code != "analysis_failure" {
 		t.Fatalf("actual execution failure hidden: %+v", got)
+	}
+}
+
+func TestReplayContinuesAfterOneModuleExecutionError(t *testing.T) {
+	opts := testNoProbeOptions()
+	opts.RouteExec = true
+	opts.ExtractChunkGraph = true
+	opts.MaxDepth = 3
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	badURL, _ := url.Parse("https://example.test/a-broken.js")
+	goodURL, _ := url.Parse("https://example.test/z-good.js")
+	c.frontier.AddSeed(badURL)
+	c.moduleBodies = map[string][]byte{
+		badURL.String():  []byte("throw new Error('broken');\n" + esmExecBundle),
+		goodURL.String(): []byte(strings.ReplaceAll(esmExecBundle, "/static", "/still-ok")),
+	}
+	c.moduleTasks = map[string]task{
+		badURL.String():  {url: badURL, depth: 0},
+		goodURL.String(): {url: goodURL, depth: 0},
+	}
+
+	pending := c.replayObservedModules(context.Background())
+	foundGoodRoute := false
+	for _, item := range pending {
+		if item.url != nil && item.url.Path == "/still-ok" {
+			foundGoodRoute = true
+		}
+	}
+	if !foundGoodRoute {
+		t.Fatalf("later module route was lost after an earlier execution error: %+v", pending)
+	}
+	c.finishCompletion(context.Background(), nil)
+	completion := c.Completion()
+	if completion.Status != "partial_failure" || len(completion.Reasons) != 1 || completion.Reasons[0].Code != "analysis_failure" {
+		t.Fatalf("module execution error should remain visible: %+v", completion)
 	}
 }
 
@@ -93,7 +141,7 @@ func TestTraversalCompletion(t *testing.T) {
 		name   string
 		quota  int
 		status string
-	}{{"normal", 0, "complete"}, {"quota", 1, "limited"}, {"failure", 0, "partial_failure"}} {
+	}{{"normal", 0, "complete"}, {"quota", 1, "limited"}, {"failure", 0, "limited"}} {
 		t.Run(tc.name, func(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Type", "text/html")
@@ -176,8 +224,11 @@ func TestHTTP5xxResponseIsRecordedAfterRetries(t *testing.T) {
 		t.Fatalf("failed HTTP response missing from crawler results: %+v", results)
 	}
 	completion := c.Completion()
-	if len(completion.Reasons) != 1 || completion.Reasons[0].Code != "request_failure" || completion.Reasons[0].Count != 1 {
-		t.Fatalf("5xx failure should remain visible in completion: %+v", completion)
+	if completion.Status != "limited" || completion.Complete {
+		t.Fatalf("HTTP status response should be a completed attempt with a warning: %+v", completion)
+	}
+	if len(completion.Reasons) != 1 || completion.Reasons[0].Code != "http_status_error" || completion.Reasons[0].Count != 1 {
+		t.Fatalf("5xx status should remain visible in completion: %+v", completion)
 	}
 	if completion.RequestsAttempted != 1 || completion.WireRequests != 3 || completion.RetryAttempts != 2 {
 		t.Fatalf("logical/wire/retry metrics = %+v", completion)

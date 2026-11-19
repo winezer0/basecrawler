@@ -3,6 +3,8 @@ package goja
 import (
 	"strings"
 	"testing"
+
+	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
 // TestExtractBoundaries 锁死 goja 引擎的六类边界行为。
@@ -138,4 +140,80 @@ func contains(ss []string, s string) bool {
 		}
 	}
 	return false
+}
+
+func TestFetcherCallbackPromotesURLDefaultWithRequestEvidence(t *testing.T) {
+	src := `var endpoint="/api/show-consent-banner";
+function showBanner(){
+  let {showBannerApiUrl:url=endpoint}=getConfig();
+  return useSWR(url, url=>fetch(url).then(r=>r.json()));
+}`
+	reqs, err := Extract([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range reqs {
+		if req.URL == "/api/show-consent-banner" && req.Evidence == jsext.EvidenceCall {
+			if req.Method != "GET" || req.Confidence != jsext.Certain {
+				t.Fatalf("request evidence = %+v; want certain GET", req)
+			}
+			return
+		}
+	}
+	t.Fatalf("fetcher callback did not promote API URL: %+v", reqs)
+}
+
+func TestFetcherCallbackDoesNotPromoteUnusedURLKey(t *testing.T) {
+	src := `var endpoint="/api/not-requested";
+function showBanner(){
+  let {apiUrl:url=endpoint}=getConfig();
+  return useThing(url, url=>url);
+}`
+	reqs, err := Extract([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range reqs {
+		if req.URL == "/api/not-requested" && req.Evidence == jsext.EvidenceCall {
+			t.Fatalf("unused callback was treated as a request: %+v", req)
+		}
+	}
+}
+
+func TestFetcherCallbackPromotesURLDefaultThroughIIFE(t *testing.T) {
+	src := `var ay="/api/show-consent-banner";
+function useBanner(){
+  let {showBannerApiUrl:a=ay}=getConfig();
+  return ax(a,a=>(function(a=ay){return fetch(a).then(a=>a.json())})(a),{shouldRetryOnError:!1});
+}`
+	reqs, err := Extract([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range reqs {
+		if req.URL == "/api/show-consent-banner" && req.Evidence == jsext.EvidenceCall {
+			if req.Method != "GET" || req.Confidence != jsext.Certain {
+				t.Fatalf("request evidence = %+v; want certain GET", req)
+			}
+			return
+		}
+	}
+	t.Fatalf("nested fetcher callback did not promote API URL: %+v", reqs)
+}
+
+func TestFetcherCallbackDoesNotPromoteShadowedIIFEParameter(t *testing.T) {
+	src := `var endpoint="/api/not-requested";
+function useBanner(){
+  let {apiUrl:a=endpoint}=getConfig();
+  return useSWR(a,a=>(function(a){return fetch(a)})(otherUrl));
+}`
+	reqs, err := Extract([]byte(src))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range reqs {
+		if req.URL == "/api/not-requested" && req.Evidence == jsext.EvidenceCall {
+			t.Fatalf("shadowed callback was treated as a request: %+v", req)
+		}
+	}
 }

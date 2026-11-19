@@ -53,6 +53,7 @@ func Extract(src []byte) ([]jsext.Request, error) {
 	}
 	e.collectParameterScopes(f)
 	e.collectConsts(f)
+	e.collectScopedURLDefaults(f)
 	e.collectHTTPClients(f)
 	e.collectPrefixVars(f)
 	e.collectCalls(f)
@@ -67,12 +68,18 @@ type extractor struct {
 	// prefixVars 记录「被当作拼接前缀使用」的变量名。
 	// var api = "/api/v3" 若后续出现 api + "/x"，它就是前缀而不是端点；
 	// 反之 var ep = "/api/hidden/endpoint" 从未参与拼接，本身就是一个地址。
-	prefixVars      map[string]bool
-	httpClients     map[string]bool
-	clientBases     map[string]string
-	unknownBases    map[string]bool
-	out             []jsext.Request
-	parameterScopes []parameterScope
+	prefixVars        map[string]bool
+	httpClients       map[string]bool
+	clientBases       map[string]string
+	unknownBases      map[string]bool
+	out               []jsext.Request
+	parameterScopes   []parameterScope
+	scopedURLDefaults []scopedURLDefault
+}
+
+type scopedURLDefault struct {
+	start, end, index int
+	name, value       string
 }
 
 func (e *extractor) collectHTTPClients(root ast.Node) {
@@ -159,6 +166,123 @@ func (e *extractor) collectParameterScopes(root ast.Node) {
 		}
 		e.parameterScopes = append(e.parameterScopes, parameterScope{int(node.Idx0()), int(node.Idx1()), names})
 	})
+}
+
+// collectScopedURLDefaults follows URL-shaped defaults in object destructuring
+// without promoting the literal by itself. The alias is usable only inside its
+// containing function; request evidence must still come from a request sink.
+func (e *extractor) collectScopedURLDefaults(root ast.Node) {
+	type sourceRange struct{ start, end int }
+	var functions []sourceRange
+	walk(root, func(n any) {
+		switch fn := n.(type) {
+		case *ast.FunctionLiteral:
+			functions = append(functions, sourceRange{int(fn.Idx0()), int(fn.Idx1())})
+		case *ast.ArrowFunctionLiteral:
+			functions = append(functions, sourceRange{int(fn.Idx0()), int(fn.Idx1())})
+		}
+	})
+
+	owner := func(index int) (sourceRange, bool) {
+		var best sourceRange
+		found := false
+		for _, scope := range functions {
+			if scope.start <= index && index < scope.end && (!found || scope.end-scope.start < best.end-best.start) {
+				best, found = scope, true
+			}
+		}
+		return best, found
+	}
+	add := func(index int, key, name string, value ast.Expression) {
+		if name == "" || !requestURLField(key) {
+			return
+		}
+		raw, certain := e.eval(value)
+		if !certain || !endpointShaped(raw) || jsext.IsSourceModulePath(raw) {
+			return
+		}
+		scope, ok := owner(index)
+		if !ok {
+			return
+		}
+		e.scopedURLDefaults = append(e.scopedURLDefaults, scopedURLDefault{
+			start: scope.start, end: scope.end, index: index, name: name, value: raw,
+		})
+	}
+	var collectPattern func(ast.BindingTarget, int)
+	collectPattern = func(target ast.BindingTarget, index int) {
+		pattern, ok := target.(*ast.ObjectPattern)
+		if !ok {
+			return
+		}
+		for _, property := range pattern.Properties {
+			switch property := property.(type) {
+			case *ast.PropertyKeyed:
+				key := keyName(property.Key)
+				switch value := property.Value.(type) {
+				case *ast.AssignExpression:
+					if id, ok := value.Left.(*ast.Identifier); ok {
+						add(index, key, id.Name.String(), value.Right)
+					}
+				case ast.BindingTarget:
+					collectPattern(value, index)
+				}
+			case *ast.PropertyShort:
+				if property.Initializer != nil {
+					add(index, property.Name.Name.String(), property.Name.Name.String(), property.Initializer)
+				}
+			}
+		}
+	}
+	walk(root, func(n any) {
+		var bindings []*ast.Binding
+		switch declaration := n.(type) {
+		case *ast.VariableStatement:
+			bindings = declaration.List
+		case *ast.LexicalDeclaration:
+			bindings = declaration.List
+		}
+		for _, binding := range bindings {
+			collectPattern(binding.Target, int(binding.Idx0()))
+		}
+	})
+}
+
+func requestURLField(name string) bool {
+	lower := strings.ToLower(name)
+	return jsext.IsURLishName(lower) || strings.Contains(lower, "apiurl") || strings.Contains(lower, "apiuri") || strings.Contains(lower, "endpoint")
+}
+
+func (e *extractor) scopedURLDefault(name string, index int) (*scopedURLDefault, bool) {
+	var best *scopedURLDefault
+	for i := range e.scopedURLDefaults {
+		candidate := &e.scopedURLDefaults[i]
+		if candidate.name != name || candidate.index > index || index < candidate.start || index >= candidate.end {
+			continue
+		}
+		if best == nil || candidate.end-candidate.start < best.end-best.start ||
+			(candidate.end-candidate.start == best.end-best.start && candidate.index > best.index) {
+			best = candidate
+		}
+	}
+	if best == nil {
+		return nil, false
+	}
+	return best, true
+}
+
+func (e *extractor) nearestParameterScope(name string, index int) (*parameterScope, bool) {
+	var best *parameterScope
+	for i := range e.parameterScopes {
+		candidate := &e.parameterScopes[i]
+		if !candidate.names[name] || index < candidate.start || index >= candidate.end {
+			continue
+		}
+		if best == nil || candidate.end-candidate.start < best.end-best.start {
+			best = candidate
+		}
+	}
+	return best, best != nil
 }
 
 // collectConsts 收集 `var X = "字面量"`，供常量传播使用。
@@ -330,6 +454,16 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	}
 	evidence := e.callEvidence(obj, name, args)
 	if evidence == "" {
+		if method, ok := e.fetcherCallbackMethod(ce.ArgumentList); ok {
+			raw, certain := e.eval(args[0])
+			if urlLike(raw) {
+				conf := jsext.Certain
+				if !certain {
+					conf = jsext.Template
+				}
+				return jsext.Request{URL: raw, Method: method, Confidence: conf, Evidence: jsext.EvidenceCall}, true
+			}
+		}
 		return jsext.Request{}, false
 	}
 
@@ -413,6 +547,120 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 		Confidence:     conf,
 		Evidence:       evidence,
 	}, true
+}
+
+// fetcherCallbackMethod recognizes data-fetch hooks such as useSWR(key,
+// fetcher). The callback must pass its first parameter directly to a known
+// request sink, so unrelated URL-like arguments remain clues.
+func (e *extractor) fetcherCallbackMethod(args []ast.Expression) (string, bool) {
+	if len(args) < 2 {
+		return "", false
+	}
+	var params *ast.ParameterList
+	var body any
+	var callback ast.Node
+	switch fn := args[1].(type) {
+	case *ast.FunctionLiteral:
+		params, body, callback = fn.ParameterList, fn.Body, fn
+	case *ast.ArrowFunctionLiteral:
+		params, body, callback = fn.ParameterList, fn.Body, fn
+	default:
+		return "", false
+	}
+	if params == nil || len(params.List) == 0 {
+		return "", false
+	}
+	param, ok := params.List[0].Target.(*ast.Identifier)
+	if !ok {
+		return "", false
+	}
+	callbackName := param.Name.String()
+	method := e.requestSinkMethod(body, callbackName, callback)
+	if method != "" {
+		return method, true
+	}
+	callbackStart, callbackEnd := int(callback.Idx0()), int(callback.Idx1())
+	walk(body, func(n any) {
+		call, ok := n.(*ast.CallExpression)
+		if !ok {
+			return
+		}
+		var nested ast.Node
+		var nestedParams *ast.ParameterList
+		var nestedBody any
+		switch fn := call.Callee.(type) {
+		case *ast.FunctionLiteral:
+			nested, nestedParams, nestedBody = fn, fn.ParameterList, fn.Body
+		case *ast.ArrowFunctionLiteral:
+			nested, nestedParams, nestedBody = fn, fn.ParameterList, fn.Body
+		default:
+			return
+		}
+		if nestedParams == nil {
+			return
+		}
+		for i, arg := range call.ArgumentList {
+			if i >= len(nestedParams.List) {
+				break
+			}
+			argID, ok := arg.(*ast.Identifier)
+			if !ok || argID.Name.String() != callbackName {
+				continue
+			}
+			argScope, ok := e.nearestParameterScope(callbackName, int(argID.Idx0()))
+			if !ok || argScope.start != callbackStart || argScope.end != callbackEnd {
+				continue
+			}
+			nestedParam, ok := nestedParams.List[i].Target.(*ast.Identifier)
+			if !ok {
+				continue
+			}
+			if method = e.requestSinkMethod(nestedBody, nestedParam.Name.String(), nested); method != "" {
+				return
+			}
+		}
+	})
+	if method != "" {
+		return method, true
+	}
+	return "", false
+}
+
+func (e *extractor) requestSinkMethod(body any, paramName string, owner ast.Node) string {
+	ownerStart, ownerEnd := int(owner.Idx0()), int(owner.Idx1())
+	var method string
+	walk(body, func(n any) {
+		call, ok := n.(*ast.CallExpression)
+		if !ok {
+			return
+		}
+		obj, name := calleeOf(call.Callee)
+		urlIndex := 0
+		if strings.EqualFold(name, "open") {
+			urlIndex = 1
+		}
+		if len(call.ArgumentList) <= urlIndex {
+			return
+		}
+		urlArg, ok := call.ArgumentList[urlIndex].(*ast.Identifier)
+		if !ok || urlArg.Name.String() != paramName || e.callEvidence(obj, name, call.ArgumentList) != jsext.EvidenceCall {
+			return
+		}
+		scope, ok := e.nearestParameterScope(paramName, int(urlArg.Idx0()))
+		if !ok || scope.start != ownerStart || scope.end != ownerEnd {
+			return
+		}
+		method = e.methodOf(obj, name, call.ArgumentList)
+		if strings.EqualFold(name, "open") && len(call.ArgumentList) > 0 {
+			if value, certain := e.eval(call.ArgumentList[0]); certain && jsext.IsHTTPVerb(value) {
+				method = strings.ToUpper(value)
+			}
+		}
+		if method == "" {
+			method = "GET"
+		}
+	})
+	return method
 }
 
 // collectBinaries 处理不在调用参数中的字符串拼接（例如赋值给 location、变量初始化）。
@@ -712,10 +960,17 @@ func (e *extractor) eval(n ast.Expression) (string, bool) {
 	case *ast.StringLiteral:
 		return v.Value.String(), true
 	case *ast.Identifier:
-		for _, scope := range e.parameterScopes {
-			if int(v.Idx0()) >= scope.start && int(v.Idx0()) < scope.end && scope.names[v.Name.String()] {
-				return "EXPR", false
-			}
+		index := int(v.Idx0())
+		parameter, hasParameter := e.nearestParameterScope(v.Name.String(), index)
+		binding, hasBinding := e.scopedURLDefault(v.Name.String(), index)
+		if hasBinding && (!hasParameter || binding.end-binding.start < parameter.end-parameter.start) {
+			return binding.value, true
+		}
+		if hasParameter {
+			return "EXPR", false
+		}
+		if hasBinding {
+			return binding.value, true
 		}
 		if s, ok := e.vars[v.Name.String()]; ok {
 			return s, true
