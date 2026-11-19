@@ -20,7 +20,7 @@ import (
 //   - 静态 import 变成 require(...) —— 桩返回路由感知 stub；
 //   - 动态 import() 转译后变成 Promise.resolve().then(() => require(...))
 //     形态，require 桩同时记下请求的模块 id，作为懒加载 chunk 候选；
-//   - import.meta 在 CJS 输出里被 esbuild 替换为 {}（带 warning，可忽略）。
+//   - import.meta.url uses the current module URL; other metadata follows esbuild CJS conversion.
 //
 // 执行环境与 webpack 路径共用 execPrelude（含路由感知 stub），
 // 模块以 (function(exports, module, require){...}) 包一层执行，
@@ -32,10 +32,19 @@ import (
 // goja 仍然不认——用词法器把代码区的 `import(` 改写为 `__import(`（字符串、
 // 模板、注释、正则区不受影响），桩在 extractByExecESM 里定义。
 func esmToCJS(src []byte) ([]byte, error) {
+	return esmToCJSWithURL(src, "http://localhost/")
+}
+
+func esmToCJSWithURL(src []byte, sourceURL string) ([]byte, error) {
+	if sourceURL == "" {
+		sourceURL = "http://localhost/"
+	}
+	sourceURLLiteral, _ := json.Marshal(sourceURL)
 	res := api.Transform(string(src), api.TransformOptions{
 		Loader:   api.LoaderJS,
 		Format:   api.FormatCommonJS,
 		Platform: api.PlatformBrowser,
+		Define:   map[string]string{"import.meta.url": string(sourceURLLiteral)},
 		// Async generators (ES2018) are not understood by goja. Lower them
 		// for every module, independently of framework or deployment path.
 		Target:           api.ES2017,

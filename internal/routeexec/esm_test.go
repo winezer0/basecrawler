@@ -41,6 +41,37 @@ func TestExecESMModule(t *testing.T) {
 }
 
 // TestExecESMCreateRouter：Vue Router 初始化走 stub 捕获的场景。
+func TestExecESMImportMetaURLUsesModuleSource(t *testing.T) {
+	rootURL := "https://example.test/app/entry.js"
+	moduleURL := "https://example.test/app/routes.js"
+	src := `import { route } from "./routes.js";
+export const routes = [
+  { path: import.meta.url.replace(/^https:\/\/[^/]+/, "") },
+  route
+];`
+	modules := map[string][]byte{
+		moduleURL: []byte(`export const route = { path: import.meta.url.replace(/^https:\/\/[^/]+/, "") };`),
+	}
+
+	res, err := ExtractByExec([]byte(src), ExecOptions{
+		SourceURL: rootURL,
+		Modules:   modules,
+		Timeout:   3 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("ESM import.meta.url execution failed: %v", err)
+	}
+	paths := map[string]bool{}
+	for _, route := range res.Routes {
+		paths[route.Path] = true
+	}
+	for _, want := range []string{"/app/entry.js", "/app/routes.js"} {
+		if !paths[want] {
+			t.Errorf("missing URL-derived route %q; got %v", want, paths)
+		}
+	}
+}
+
 func TestExecESMCreateRouter(t *testing.T) {
 	src := strings.Join([]string{
 		`import { createRouter, createWebHistory } from "vue-router";`,

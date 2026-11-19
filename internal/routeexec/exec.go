@@ -299,7 +299,7 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 		if execRemaining(deadline) <= 0 {
 			return Result{}, execTimeoutErr(opts)
 		}
-		cjs, terr := esmToCJS(src)
+		cjs, terr := esmToCJSWithURL(src, opts.SourceURL)
 		if terr != nil {
 			return Result{}, fmt.Errorf("%w: %v", ErrSkipExec, perr)
 		}

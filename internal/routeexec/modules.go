@@ -55,7 +55,7 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 			}
 			return v
 		}
-		cjs, e := esmToCJS(body)
+		cjs, e := esmToCJSWithURL(body, u.String())
 		if e != nil {
 			panic(vm.NewGoError(e))
 		}
