@@ -879,8 +879,8 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			jsonBodyParams: r.JSONBodyParams,
 			paramValues:    r.ParamValues,
 			headers:        r.Headers,
-			deferPage:      shouldDeferPage(r.Source, r.Attribute, noisy) && !shouldPromoteRelativeEndpoint(r.Source, r.Evidence, u, baseURL),
-			boost:          r.Source == "sourcemap:generated" || r.Source == "svelte:manifest-script" || r.Source == "json-pagination" || isNavigationHub(u) || shouldPromoteRelativeEndpoint(r.Source, r.Evidence, u, baseURL),
+			deferPage:      shouldDeferPage(r.Source, r.Attribute, noisy),
+			boost:          r.Source == "sourcemap:generated" || r.Source == "svelte:manifest-script" || r.Source == "json-pagination" || isNavigationHub(u),
 		})
 	}
 	return next

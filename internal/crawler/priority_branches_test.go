@@ -162,6 +162,6 @@ func TestHydrationRoutesGetBoundedFrontierSlots(t *testing.T) {
 		}
 	}
 	if hydration != 2 || pages < 4 || resources < 4 || noise >= 0 || relative >= 0 || inlineRelative >= 0 {
-		t.Fatalf("expected bounded hydration slots without displacing navigation/dependencies, and unscoped relative clues deferred: hydration=%d pages=%d resources=%d noise-index=%d hydration-relative-index=%d inline-relative-index=%d first-wave=%v", hydration, pages, resources, noise, relative, inlineRelative, taskOrder(ordered[:10]))
+		t.Fatalf("expected bounded hydration slots without displacing navigation/dependencies, and relative clues deferred: hydration=%d pages=%d resources=%d noise-index=%d relative-index=%d inline-relative-index=%d first-wave=%v", hydration, pages, resources, noise, relative, inlineRelative, taskOrder(ordered[:10]))
 	}
 }
