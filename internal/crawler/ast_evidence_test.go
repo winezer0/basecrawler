@@ -63,6 +63,10 @@ func TestASTSourceLiteralIsClueAndDoesNotBlockExplicitRequest(t *testing.T) {
 	for _, discovery := range discoveries {
 		sawClue = sawClue || discovery.Evidence == "literal" && discovery.Confidence == "clue"
 		sawCall = sawCall || discovery.Evidence == "request-call"
+		if discovery.URL == "https://example.test/api/search" &&
+			(discovery.Evidence != "literal" || discovery.Confidence != "clue") {
+			t.Fatalf("bare API literal should be recorded as a non-fetchable clue: %+v", discovery)
+		}
 	}
 	if !sawClue || !sawCall {
 		t.Fatalf("discovery evidence lost semantic source: %+v", discoveries)

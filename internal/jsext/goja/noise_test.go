@@ -1,6 +1,9 @@
 package goja
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestSymbolKeysDoNotBecomeURLs(t *testing.T) {
 	rows, err := Extract([]byte("Symbol.for(`react.element`);Symbol.for('/registry/key');fetch('react.element');fetch('/registry/key');fetch('/api/keep');"))
@@ -22,5 +25,22 @@ func TestSymbolKeysDoNotBecomeURLs(t *testing.T) {
 	rows, err = Extract([]byte("Symbol.for(`react.element`);Symbol.for('/registry/key');"))
 	if err != nil || len(rows) != 0 {
 		t.Fatalf("symbol-only literals emitted: %+v %v", rows, err)
+	}
+}
+
+func TestDOMSelectorTextDoesNotBecomeAURL(t *testing.T) {
+	source := `try {
+	if (localStorage.getItem('sv:show-legacy') === 'open') {
+		for (const node of document.querySelectorAll('details.legacy')) node.open = true;
+	}
+} catch {}`
+	rows, err := Extract([]byte(source))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, row := range rows {
+		if row.URL == "details.legacy" || strings.HasSuffix(row.URL, "/details.legacy") {
+			t.Fatalf("DOM selector text was interpreted as a request candidate: %+v", row)
+		}
 	}
 }
