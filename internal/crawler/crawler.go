@@ -643,9 +643,9 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 				c.noteCompletion(reason, 1)
 				c.emitError(source, err)
 			}
-		} else {
-			mergeExecResult(&res, execRes)
 		}
+		// Preserve any routes or imports collected before execution failed.
+		mergeExecResult(&res, execRes)
 	}
 
 	out := make([]base.Request, 0, len(res.Chunks)+len(res.Routes))

@@ -23,8 +23,14 @@ func TestLanguageEnvironmentAndGenuineExecutionError(t *testing.T) {
 	if err != nil || len(got.Routes) != 1 || got.Routes[0].Path != "/en-us" {
 		t.Fatalf("%+v %v", got, err)
 	}
-	_, err = ExtractByExec([]byte(`throw new Error("genuine error"); export const routes=[];`), ExecOptions{})
+	partial, err := ExtractByExec([]byte(`import { value } from "./dependency.js"; export const routes=[{path:"/before-error"}]; throw new Error("genuine error");`), ExecOptions{})
 	if err == nil || !strings.Contains(err.Error(), "genuine error") {
 		t.Fatalf("hidden runtime error: %v", err)
+	}
+	if len(partial.Routes) != 1 || partial.Routes[0].Path != "/before-error" {
+		t.Fatalf("runtime error discarded earlier routes: %+v", partial)
+	}
+	if len(partial.Chunks) != 1 || partial.Chunks[0].Path != "./dependency.js" {
+		t.Fatalf("runtime error discarded earlier imports: %+v", partial)
 	}
 }

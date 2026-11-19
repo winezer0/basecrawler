@@ -154,11 +154,13 @@ globalThis.__require = function (id) {
 		return Result{}, err
 	}
 	wrapped := "(function (exports, module, require) {" + string(cjs) + "\n}).call(globalThis.__module.exports, globalThis.__module.exports, globalThis.__module, globalThis.__require);"
+	var moduleErr error
 	if _, err := vm.RunString(wrapped); err != nil {
 		if timedOut.Load() {
 			return Result{}, execTimeoutErr(opts)
 		}
-		return Result{}, fmt.Errorf("执行 ESM 模块: %w", err)
+		// Keep routes and imports initialized before a runtime exception.
+		moduleErr = fmt.Errorf("execute ESM module: %w", err)
 	}
 	v, err := vm.RunString(esmLoader)
 	if err != nil {
@@ -181,7 +183,7 @@ globalThis.__require = function (id) {
 	if err := json.Unmarshal([]byte(v.String()), &out); err != nil {
 		return Result{}, fmt.Errorf("解析执行结果: %w", err)
 	}
-	return buildExecResult(out.Routes, out.ChunkIDs), nil
+	return buildExecResult(out.Routes, out.ChunkIDs), moduleErr
 }
 
 // fwStubSrc 是路由感知 stub 的顶层定义，从 execLoader 的 JS 里提出来，

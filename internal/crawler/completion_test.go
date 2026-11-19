@@ -50,13 +50,23 @@ func TestExecutionErrorRemainsAnalysisFailure(t *testing.T) {
 		t.Fatal(err)
 	}
 	defer c.Close()
-	routes := c.extractRouteGraph([]byte("throw new Error('broken');\n"+esmExecBundle), "https://example.test/broken.js")
+	brokenBundle := strings.Replace(esmExecBundle, "export const router =", "throw new Error('broken');\nexport const router =", 1)
+	routes := c.extractRouteGraph([]byte(brokenBundle), "https://example.test/broken.js")
 	staticRouteFound := false
+	execRoutes := map[string]bool{}
 	for _, route := range routes {
 		staticRouteFound = staticRouteFound || route.Raw == "/static"
+		if strings.Contains(route.Source, "exec") {
+			execRoutes[route.Raw] = true
+		}
 	}
 	if !staticRouteFound {
 		t.Fatalf("runtime exception discarded statically parsed routes: %+v", routes)
+	}
+	for _, want := range []string{"/billing", "/audit", "/settings"} {
+		if !execRoutes[want] {
+			t.Errorf("runtime exception discarded partial execution route %s: %+v", want, routes)
+		}
 	}
 	c.finishCompletion(context.Background(), nil)
 	got := c.Completion()
