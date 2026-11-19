@@ -14,15 +14,17 @@ import (
 
 func TestCrawlerFiltersStaticAssetsAndKeepsCSSAndSourceMaps(t *testing.T) {
 	var (
-		cssRequests     atomic.Int32
-		cssMapRequests  atomic.Int32
-		jsMapRequests   atomic.Int32
-		imageRequests   atomic.Int32
-		audioRequests   atomic.Int32
-		fontRequests    atomic.Int32
-		jsonAPIRequests atomic.Int32
-		cssAPIRequests  atomic.Int32
-		jsAPIRequests   atomic.Int32
+		cssRequests       atomic.Int32
+		cssMapRequests    atomic.Int32
+		jsMapRequests     atomic.Int32
+		imageRequests     atomic.Int32
+		audioRequests     atomic.Int32
+		fontRequests      atomic.Int32
+		jsonAPIRequests   atomic.Int32
+		cssAPIRequests    atomic.Int32
+		jsAPIRequests     atomic.Int32
+		mapModuleRequests atomic.Int32
+		mapAPIRequests    atomic.Int32
 	)
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
@@ -55,7 +57,15 @@ func TestCrawlerFiltersStaticAssetsAndKeepsCSSAndSourceMaps(t *testing.T) {
 	mux.HandleFunc("/app.js.map", func(w http.ResponseWriter, r *http.Request) {
 		jsMapRequests.Add(1)
 		w.Header().Set("Content-Type", "application/json")
-		fmt.Fprint(w, `{"version":3,"sources":["webpack:///api/js-derived"],"names":[],"mappings":""}`)
+		sourceContent := `import DOMAPI from "../src/DOMAPI"; import("../src/Events"); fetch("/api/source-map-api");`
+		fmt.Fprintf(w, `{"version":3,"sources":["webpack:///api/js-derived","webpack:///src/app.js"],"sourcesContent":[null,%q],"names":[],"mappings":""}`, sourceContent)
+	})
+	mux.HandleFunc("/src/DOMAPI", func(w http.ResponseWriter, r *http.Request) { mapModuleRequests.Add(1) })
+	mux.HandleFunc("/src/Events", func(w http.ResponseWriter, r *http.Request) { mapModuleRequests.Add(1) })
+	mux.HandleFunc("/api/source-map-api", func(w http.ResponseWriter, r *http.Request) {
+		mapAPIRequests.Add(1)
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, "source map API endpoint")
 	})
 	mux.HandleFunc("/logo.PNG", func(w http.ResponseWriter, r *http.Request) {
 		imageRequests.Add(1)
@@ -101,20 +111,26 @@ func TestCrawlerFiltersStaticAssetsAndKeepsCSSAndSourceMaps(t *testing.T) {
 	}
 
 	for name, count := range map[string]int32{
-		"stylesheet":       cssRequests.Load(),
-		"CSS source map":   cssMapRequests.Load(),
-		"JS source map":    jsMapRequests.Load(),
-		"image":            imageRequests.Load(),
-		"audio":            audioRequests.Load(),
-		"font":             fontRequests.Load(),
-		"JSON API":         jsonAPIRequests.Load(),
-		"CSS map endpoint": cssAPIRequests.Load(),
-		"JS map endpoint":  jsAPIRequests.Load(),
+		"stylesheet":                  cssRequests.Load(),
+		"CSS source map":              cssMapRequests.Load(),
+		"JS source map":               jsMapRequests.Load(),
+		"image":                       imageRequests.Load(),
+		"audio":                       audioRequests.Load(),
+		"font":                        fontRequests.Load(),
+		"JSON API":                    jsonAPIRequests.Load(),
+		"CSS map endpoint":            cssAPIRequests.Load(),
+		"JS map endpoint":             jsAPIRequests.Load(),
+		"embedded map API endpoint":   mapAPIRequests.Load(),
+		"embedded map module imports": mapModuleRequests.Load(),
 	} {
 		switch name {
-		case "stylesheet", "CSS source map", "JS source map", "JSON API", "CSS map endpoint", "JS map endpoint":
+		case "stylesheet", "CSS source map", "JS source map", "JSON API", "CSS map endpoint", "JS map endpoint", "embedded map API endpoint":
 			if count == 0 {
 				t.Errorf("%s was not reached", name)
+			}
+		case "embedded map module imports":
+			if count != 0 {
+				t.Errorf("source-map source imports should not be fetched as deployed chunks, got %d requests", count)
 			}
 		default:
 			if count != 0 {
@@ -132,13 +148,13 @@ func TestCrawlerFiltersStaticAssetsAndKeepsCSSAndSourceMaps(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse result URL %q: %v", got, err)
 		}
-		for _, filtered := range []string{"/style.css", "/logo.PNG", "/audio.mp3", "/font.woff2", "/images/bg.png"} {
+		for _, filtered := range []string{"/style.css", "/logo.PNG", "/audio.mp3", "/font.woff2", "/images/bg.png", "/src/DOMAPI", "/src/Events"} {
 			if u.Path == filtered {
 				t.Errorf("filtered resource %q appeared in results: %s", filtered, got)
 			}
 		}
 	}
-	for _, kept := range []string{"/style.css.map", "/app.js.map", "/api/data.json", "/api/css-derived", "/api/js-derived"} {
+	for _, kept := range []string{"/style.css.map", "/app.js.map", "/api/data.json", "/api/css-derived", "/api/js-derived", "/api/source-map-api"} {
 		found := false
 		for _, got := range gotURLs {
 			if strings.Contains(got, kept) {
