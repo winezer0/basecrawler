@@ -304,22 +304,30 @@ func sourceMapAPILiterals(content, sourceName string) []base.Request {
 		}
 		method := sourceMapCallMethod(tokens, index, src)
 		attribute := "api-call"
+		confidence := ""
+		evidence := "request-call"
 		if method == "" {
 			method, attribute = http.MethodGet, "api-literal"
+			// A bare endpoint-looking string has no reliable request method or
+			// evidence that it is sent at runtime. Keep it as a clue; a recognized
+			// request call above remains schedulable and carries its actual method.
+			confidence = "clue"
+			evidence = "literal"
 		}
 		key := method + "\x00" + raw
 		if _, duplicate := seen[key]; duplicate {
 			continue
 		}
 		seen[key] = struct{}{}
-		confidence := ""
 		if dynamic {
 			confidence = "template"
+		} else if attribute == "api-literal" {
+			confidence = "clue"
 		}
 		out = append(out, base.Request{
 			Raw: raw, Method: method,
 			Source: "sourcemap:content", Attribute: attribute, Tag: sourceName,
-			Confidence:     confidence,
+			Confidence: confidence, Evidence: evidence,
 			JSONBodyParams: sourceMapJSONKeys(tokens, index, src, method),
 		})
 	}

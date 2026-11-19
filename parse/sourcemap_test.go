@@ -176,6 +176,12 @@ func TestSourceMapAPILiteralsRecoversStaticAndTemplateRoutes(t *testing.T) {
 		if req.Source != "sourcemap:content" || req.Attribute != "api-literal" || req.Tag != "src/api.ts" {
 			t.Errorf("literal provenance missing: %+v", req)
 		}
+		if req.Confidence != "template" && req.Confidence != "clue" {
+			t.Errorf("standalone API literal should remain a non-requested clue: %+v", req)
+		}
+		if req.Attribute == "api-literal" && req.Evidence != "literal" {
+			t.Errorf("standalone API literal should preserve literal evidence: %+v", req)
+		}
 	}
 	for _, raw := range []string{"/api/users", "/v2/orders", "/v1/orders/", "/api/escaped", "/api/files/:fileID"} {
 		if _, ok := byRaw[raw]; !ok {

@@ -689,6 +689,13 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// 使 HTML/CSS/AST/source map 等来源遵循同一规则且不占 MaxSeen。
 		sourceModuleLiteral := c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") &&
 			r.Evidence == "literal" && crawlpolicy.SourceModulePath(r.Raw)
+		apiPathLiteral := strings.HasPrefix(r.Source, "js-ast:") &&
+			r.Evidence == "literal" && isAPIPathLiteral(r.Raw)
+		if apiPathLiteral {
+			// A bare API-looking string is useful evidence, but it does not tell
+			// us whether the application sends GET, POST, or any request at all.
+			r.Confidence = "clue"
+		}
 		if base.IsStaticAsset(r.Raw) && !sourceModuleLiteral {
 			continue
 		}
@@ -876,6 +883,36 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		})
 	}
 	return next
+}
+
+func isAPIPathLiteral(raw string) bool {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err == nil && u.Path != "" {
+		raw = u.Path
+	}
+	path := strings.ToLower(strings.Trim(raw, "/"))
+	if path == "" {
+		return false
+	}
+	for _, segment := range strings.Split(path, "/") {
+		switch segment {
+		case "api", "apis", "graphql", "rest", "rpc", "service", "services":
+			return true
+		}
+		if len(segment) > 1 && segment[0] == 'v' {
+			allDigits := true
+			for _, ch := range segment[1:] {
+				if ch < '0' || ch > '9' {
+					allDigits = false
+					break
+				}
+			}
+			if allDigits {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // dedupeTasks 按规范化 URL 对同层任务去重，保留首次出现的那条。
