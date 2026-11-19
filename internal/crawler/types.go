@@ -193,10 +193,10 @@ type Options struct {
 	// 超出后新 URL 被拒绝并计数，采集结束时通过 OnError 报一次，
 	// 避免「结果看起来完整、其实被截断」。
 	MaxSeen int
-	// MaxPagesPerHost 单 host 最多抓取的 HTML 页面数，0 表示不限制。
+	// MaxPagesPerHost 单 host 最多调度的导航类 GET 候选数，0 表示不限制。
 	// 防爬虫陷阱：大站单域死循环跑飞是真实故障模式，全局 -max-urls
-	// 之外再按 host 封顶。只统计成功（2xx）的 text/html GET 页面，
-	// 静态资产与线索类结果不计入。CLI: -mdp。
+	// 之外再按 host 封顶。调度前预留配额；失败或非 HTML 响应也会占用，
+	// 已识别的静态资产与资源线索不计入。CLI: -mdp。
 	MaxPagesPerHost int
 	// Insecure 跳过 TLS 证书校验。
 	Insecure bool

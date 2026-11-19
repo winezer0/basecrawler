@@ -108,7 +108,7 @@ type cliSpec struct {
 	MaxBody       int64  `kong:"name=max-body,default=2097152,help=max response body bytes"`
 	Scope         string `kong:"name=scope,default=rdn,help=scope: rdn | fqdn | dn | regex | all (aliases: subdomain | same-host | any)"`
 	ScopeRegex    string `kong:"name=scope-regex,default=,help='custom scope regex, used with -scope regex (matches full URL)'"`
-	MDP           int    `kong:"name=mdp,default=0,help='max HTML pages per host, 0 = unlimited (crawler trap guard)'"`
+	MDP           int    `kong:"name=mdp,default=0,help='max navigation GET candidates per host; failures/non-HTML responses count, known resources do not (0 = unlimited)'"`
 	Status        string `kong:"name=status,short=s,default='200,204,301,302,307,401,403,405,500',help='status codes to include (allow list), comma separated with ranges, e.g. 200-399,401,403 or all'"`
 	FilterStatus  string `kong:"name=filter-status,short=S,default=,help='status codes to exclude (deny list), comma separated with ranges, e.g. 404,500-599'"`
 	CrawlTimeout  string `kong:"name=ct,default=,help='total crawl time limit, e.g. 5m / 90s / 90 (bare number = seconds); 0 or empty = unlimited'"`

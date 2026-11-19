@@ -34,7 +34,7 @@ type Crawler struct {
 	// 复用实例会累积脏数据，因此第二次调用直接报错而不是静默出错。
 	used bool
 
-	// pagesPerHost 记录每 host 已抓取的 HTML 页面数（MaxPagesPerHost 用），
+	// pagesPerHost 记录每 host 已预留的导航类 GET 配额（MaxPagesPerHost 用），
 	// 访问须持 mu。同时兼作 fetched/routeExpanded 的计数锁。
 	pagesPerHost map[string]int
 	// dispatched 是派发通道的全局去重集合，跨层共享、访问须持 mu。
@@ -365,7 +365,7 @@ func (c *Crawler) reserveDispatch(u *url.URL) bool {
 	return true
 }
 
-// reservePageSlot 原子预留一个页面配额；超限时返回 false。
+// reservePageSlot 原子预留一个导航类 GET 配额；超限时返回 false。
 func (c *Crawler) reservePageSlot(host string) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -378,9 +378,9 @@ func (c *Crawler) reservePageSlot(host string) bool {
 
 // processOne 抓取并解析单个 URL，输出一条结果并返回新发现的下层任务。
 func (c *Crawler) processOne(ctx context.Context, t task) []task {
-	// -mdp：单 host 页面数封顶。抓取前原子预留配额（check-then-act
-	// 在并发下会超卖）；只约束导航类 GET 页面，静态资产与线索类不受限。
-	// 预留即计数，含最终非 2xx 的页面——它们同样消耗了抓取配额。
+	// -mdp：单 host 导航类 GET 候选数封顶。抓取前原子预留配额（check-then-act
+	// 在并发下会超卖）；已识别的静态资产与资源线索不计入。
+	// 预留即计数，失败或非 HTML 响应也会占用，因为响应类型需抓取后才能确定。
 	if c.opts.MaxPagesPerHost > 0 && (t.method == "" || t.method == "GET") &&
 		!resourceTask(t) && !base.IsStaticAsset(t.url.String()) &&
 		!c.reservePageSlot(t.url.Host) {
