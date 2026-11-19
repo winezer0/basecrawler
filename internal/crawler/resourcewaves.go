@@ -16,6 +16,7 @@ func (c *Crawler) runResourceLevel(ctx context.Context, pending []task) []task {
 	if wave < 5 {
 		wave = 5
 	}
+	frontierWave := 0
 	for len(pending) > 0 && ctx.Err() == nil {
 		c.mu.Lock()
 		exhausted := c.opts.MaxURLs > 0 && c.fetched >= c.opts.MaxURLs
@@ -30,7 +31,8 @@ func (c *Crawler) runResourceLevel(ctx context.Context, pending []task) []task {
 		}
 		// Rebalance on every wave, including newly discovered pages. Resource
 		// chains must not hold the entire next navigation layer hostage.
-		pending = c.fairFrontier(pending)
+		pending = c.fairFrontierWithHydrationSlot(pending, frontierWave%2 == 1)
+		frontierWave++
 		c.rememberSchedule(pending[:n])
 		found := c.runLevel(ctx, pending[:n])
 		pending = pending[n:]

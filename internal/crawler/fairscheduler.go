@@ -6,11 +6,15 @@ import (
 )
 
 // Each wave reserves three of five slots for observed navigation and two for
-// dependencies. RSC gets one navigation slot when present. Empty lanes lend
-// their slots; low-confidence hydration routes
+// dependencies. RSC gets one navigation slot when present. Explicit framework
+// hydration routes receive one bounded slot every other wave; noisy candidates
 // remain a fallback. Page depth is ordered independently of resource depth.
 func (c *Crawler) fairFrontier(in []task) []task {
-	var resources, pages, protocols, deferred, contexts []task
+	return c.fairFrontierWithHydrationSlot(in, true)
+}
+
+func (c *Crawler) fairFrontierWithHydrationSlot(in []task, hydrationSlot bool) []task {
+	var resources, pages, protocols, hydration, deferred, contexts []task
 	for _, t := range in {
 		switch {
 		case t.source == "sourcemap:generated":
@@ -18,7 +22,11 @@ func (c *Crawler) fairFrontier(in []task) []task {
 		case t.kind == "rsc":
 			protocols = append(protocols, t)
 		case t.deferPage:
-			deferred = append(deferred, t)
+			if deferredRouteTask(t) {
+				hydration = append(hydration, t)
+			} else {
+				deferred = append(deferred, t)
+			}
 		case (t.source == "llms.txt" || t.source == "route:next-build-manifest") && !t.boost:
 			// Index/manifest hints are retained, but observed HTML navigation
 			// supplies the stronger evidence for choosing scarce fetch slots.
@@ -42,7 +50,7 @@ func (c *Crawler) fairFrontier(in []task) []task {
 		sort.SliceStable(lane, func(i, j int) bool { return lane[i].depth < lane[j].depth })
 		return lane
 	}
-	pages, resources, protocols, deferred = order(pages), order(resources), order(protocols), order(deferred)
+	pages, resources, protocols, hydration, deferred = order(pages), order(resources), order(protocols), order(hydration), order(deferred)
 	sort.SliceStable(protocols, func(i, j int) bool {
 		if protocols[i].depth != protocols[j].depth {
 			return protocols[i].depth < protocols[j].depth
@@ -121,8 +129,9 @@ func (c *Crawler) fairFrontier(in []task) []task {
 		}
 	}
 	out := append(make([]task, 0, len(in)), contexts...)
-	r, p, q := 0, 0, 0
-	for r < len(resources) || p < len(pages) || q < len(protocols) {
+	r, p, q, h := 0, 0, 0, 0
+	slotPending := hydrationSlot && len(hydration) > 0
+	for r < len(resources) || p < len(pages) || q < len(protocols) || slotPending {
 		resourceSlots := 2
 		pageSlots := 3
 		// HTML imports initialize a document recursively (web components).
@@ -149,6 +158,17 @@ func (c *Crawler) fairFrontier(in []task) []task {
 				pageSlots--
 			}
 		}
+		includeHydration := slotPending
+		if includeHydration {
+			switch {
+			case p < len(pages) && pageSlots > 0:
+				pageSlots--
+			case r < len(resources) && resourceSlots > 0:
+				resourceSlots--
+			case q < len(protocols):
+				includeHydration = false
+			}
+		}
 		for i := 0; i < resourceSlots && r < len(resources); i++ {
 			out = append(out, resources[r])
 			r++
@@ -161,8 +181,19 @@ func (c *Crawler) fairFrontier(in []task) []task {
 			out = append(out, protocols[q])
 			q++
 		}
+		if includeHydration {
+			out = append(out, hydration[h])
+			h++
+			slotPending = false
+		}
 	}
+	out = append(out, hydration[h:]...)
 	return append(out, deferred...)
+}
+
+func deferredRouteTask(t task) bool {
+	return strings.HasPrefix(t.source, "inline-json:") ||
+		t.source == "next-data:route" || strings.HasPrefix(t.source, "svelte-data:")
 }
 
 func branchKeys(t task) []string {

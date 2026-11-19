@@ -112,3 +112,48 @@ func TestBroadNavigationFrontierPrioritizesHTMLImportsOverStylesheets(t *testing
 		t.Fatalf("first broad-frontier wave should keep HTML imports and pages ahead of stylesheets: %v", taskOrder(ordered[:5]))
 	}
 }
+
+func TestHydrationRoutesGetBoundedFrontierSlots(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var pending []task
+	for i := 0; i < 12; i++ {
+		asset := priorityTask(fmt.Sprintf("/assets/app-%02d.js", i), "script", false)
+		asset.attribute = "src"
+		pending = append(pending, asset)
+	}
+	for i := 0; i < 12; i++ {
+		pending = append(pending, priorityTask(fmt.Sprintf("/docs/page-%02d/", i), "a", false))
+	}
+	for i := 0; i < 12; i++ {
+		pending = append(pending, priorityTask(fmt.Sprintf("/docs/hydrated-%02d/", i), "inline-json:nuxt-data", true))
+	}
+	pending = append(pending, priorityTask("/noise/route", "js-ast:treesitter", true))
+
+	ordered := c.fairFrontier(pending)
+	if len(ordered) < 10 {
+		t.Fatalf("scheduler returned only %d tasks", len(ordered))
+	}
+	hydration, pages, resources, noise := 0, 0, 0, -1
+	for i, current := range ordered[:10] {
+		if deferredRouteTask(current) {
+			hydration++
+		}
+		if current.source == "a" {
+			pages++
+		}
+		if resourceTask(current) {
+			resources++
+		}
+		if current.url.Path == "/noise/route" {
+			noise = i
+		}
+	}
+	if hydration != 1 || pages < 5 || resources < 4 || noise >= 0 {
+		t.Fatalf("expected one bounded hydration slot without displacing navigation or dependencies: hydration=%d pages=%d resources=%d noise-index=%d first-wave=%v", hydration, pages, resources, noise, taskOrder(ordered[:10]))
+	}
+}
