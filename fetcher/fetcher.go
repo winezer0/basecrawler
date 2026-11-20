@@ -73,7 +73,7 @@ func (o *Options) normalize() {
 	}
 }
 
-// StatusError 表示服务端返回了 5xx（已重试仍失败）。
+// StatusError 表示服务端返回了 429 或 5xx 状态。
 type StatusError struct{ Code int }
 
 func (e *StatusError) Error() string { return fmt.Sprintf("status %d", e.Code) }

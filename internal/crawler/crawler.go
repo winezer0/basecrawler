@@ -54,6 +54,7 @@ type Crawler struct {
 	requestsAttempted  int
 	pendingRequests    map[string]PendingRequest
 	attemptedURLs      map[string]bool
+	requestAttempts    map[string]RequestAttempt
 	moduleBodies       map[string][]byte
 	moduleTasks        map[string]task
 	moduleBytes        int
@@ -317,6 +318,7 @@ func (c *Crawler) runLevel(ctx context.Context, tasks []task) []task {
 					return
 				}
 				if !c.reserveFetch() {
+					c.markAllPending("url_limit")
 					cancel() // 达到 MaxURLs，停止本层继续派发
 					return
 				}
@@ -343,11 +345,17 @@ func (c *Crawler) runLevel(ctx context.Context, tasks []task) []task {
 		case <-levelCtx.Done():
 			close(jobs)
 			wg.Wait()
+			if reason := contextStopReason(ctx.Err()); reason != "" {
+				c.markAllPending(reason)
+			}
 			return next
 		}
 	}
 	close(jobs)
 	wg.Wait()
+	if reason := contextStopReason(ctx.Err()); reason != "" {
+		c.markAllPending(reason)
+	}
 	return next
 }
 
@@ -388,17 +396,12 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 		!resourceTask(t) && !base.IsStaticAsset(t.url.String()) &&
 		!c.reservePageSlot(t.url.Host) {
 		c.noteCompletion("host_page_limit", 1)
+		c.markPendingReason(t.url, "host_page_limit")
 		return nil
 	}
-	c.completionMu.Lock()
-	c.requestsAttempted++
-	if c.attemptedURLs == nil {
-		c.attemptedURLs = map[string]bool{}
-	}
-	c.attemptedURLs[t.url.String()] = true
-	delete(c.pendingRequests, t.url.String())
-	c.completionMu.Unlock()
+	c.beginRequest(t)
 	res, err := c.fetcher.Send(ctx, fetcher.Request{URL: t.url, Method: "GET", Referer: t.referer, Headers: t.headers})
+	c.finishRequest(t, res, err)
 	if err != nil && !isCancellation(err) {
 		c.noteFetchError(t.url.String(), res, err)
 	}
@@ -1012,6 +1015,7 @@ func (c *Crawler) resultOf(t task, res *fetcher.Response) Result {
 	}
 	return Result{
 		URL:            res.URL.String(),
+		RequestedURL:   t.url.String(),
 		Method:         method,
 		Source:         src,
 		Attribute:      t.attribute,
@@ -1108,7 +1112,7 @@ func (c *Crawler) emitRequestError(raw, method, source string, depth int, refere
 		return
 	}
 	result := Result{
-		URL: raw, Method: method, Source: source, Depth: depth,
+		URL: raw, RequestedURL: raw, Method: method, Source: source, Depth: depth,
 		Referer: referer, Error: err.Error(),
 	}
 	if res != nil {

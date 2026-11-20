@@ -41,17 +41,18 @@ const (
 // "seed" / "a" / "script" / "form" / "header:location" / "js" / "robots" / "sitemap" / "redirect"。
 // 这个字段对排查误报、评估提取质量很有用，不建议丢弃。
 type Result struct {
-	URL         string            `json:"url"`
-	Method      string            `json:"method,omitempty"`
-	Source      string            `json:"source,omitempty"`
-	Attribute   string            `json:"attribute,omitempty"`
-	Tag         string            `json:"tag,omitempty"`
-	Depth       int               `json:"depth"`
-	StatusCode  int               `json:"status,omitempty"`
-	Error       string            `json:"error,omitempty"`
-	ContentType string            `json:"content_type,omitempty"`
-	Referer     string            `json:"referer,omitempty"`
-	Headers     map[string]string `json:"headers,omitempty"`
+	URL          string            `json:"url"`
+	RequestedURL string            `json:"requested_url,omitempty"`
+	Method       string            `json:"method,omitempty"`
+	Source       string            `json:"source,omitempty"`
+	Attribute    string            `json:"attribute,omitempty"`
+	Tag          string            `json:"tag,omitempty"`
+	Depth        int               `json:"depth"`
+	StatusCode   int               `json:"status,omitempty"`
+	Error        string            `json:"error,omitempty"`
+	ContentType  string            `json:"content_type,omitempty"`
+	Referer      string            `json:"referer,omitempty"`
+	Headers      map[string]string `json:"headers,omitempty"`
 	// Confidence 为空表示地址可直接访问；"template" 表示含 EXPR 占位符，
 	// "interface" 表示非 GET 的接口形状（表单 action 等），"clue" 表示
 	// 只报告不请求的情报线索（CSP 允许域、robots Disallow/Allow 等）。
@@ -206,7 +207,7 @@ type Options struct {
 	UserAgent string
 	// Headers 额外请求头（如 Cookie、Authorization），会被附加到每个请求。
 	Headers http.Header
-	// Retries 失败重试次数，默认 1。仅对传输层错误与 5xx 重试。
+	// Retries 失败重试次数，默认 1。对传输层错误和临时状态 429/502/503/504 重试。
 	Retries int
 	// MaxRedirects 手动跟随重定向的最大跳数，默认 5。
 	// NoRedirects 为 true 时不跟随重定向：首个 3xx 直接返回（Location

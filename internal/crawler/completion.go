@@ -3,6 +3,7 @@ package crawler
 import (
 	"context"
 	"errors"
+	"net/url"
 	"sort"
 
 	"github.com/winezer0/basecrawler/base"
@@ -16,17 +17,36 @@ type Completion struct {
 	RequestsAttempted int                `json:"requests_attempted"`
 	WireRequests      int64              `json:"wire_requests_attempted"`
 	RetryAttempts     int64              `json:"retry_attempts"`
+	Requests          []RequestAttempt   `json:"requests,omitempty"`
 	Reasons           []CompletionReason `json:"reasons"`
 	Limits            []base.LimitEvent  `json:"extraction_limits,omitempty"`
 	Unvisited         []PendingRequest   `json:"unvisited,omitempty"`
 }
 
+// RequestAttempt records the requested URL separately from the final URL
+// reached after redirects, including requests interrupted by the crawl limit.
+type RequestAttempt struct {
+	Sequence         int    `json:"sequence"`
+	RequestedURL     string `json:"requested_url"`
+	FinalURL         string `json:"final_url,omitempty"`
+	Referer          string `json:"referer,omitempty"`
+	Source           string `json:"source,omitempty"`
+	Evidence         string `json:"evidence,omitempty"`
+	Depth            int    `json:"depth"`
+	RelativeEndpoint bool   `json:"relative_endpoint,omitempty"`
+	StatusCode       int    `json:"http_status,omitempty"`
+	State            string `json:"state"`
+	Error            string `json:"error,omitempty"`
+}
+
 type PendingRequest struct {
-	URL     string `json:"url"`
-	Referer string `json:"referer,omitempty"`
-	Source  string `json:"source,omitempty"`
-	Depth   int    `json:"depth"`
-	Reason  string `json:"reason"`
+	URL              string `json:"url"`
+	Referer          string `json:"referer,omitempty"`
+	Source           string `json:"source,omitempty"`
+	Evidence         string `json:"evidence,omitempty"`
+	Depth            int    `json:"depth"`
+	RelativeEndpoint bool   `json:"relative_endpoint,omitempty"`
+	Reason           string `json:"reason"`
 }
 
 func (c *Crawler) trackPending(tasks []task) {
@@ -42,7 +62,112 @@ func (c *Crawler) trackPending(tasks []task) {
 		if c.attemptedURLs[t.url.String()] {
 			continue
 		}
-		c.pendingRequests[t.url.String()] = PendingRequest{URL: t.url.String(), Referer: t.referer, Source: t.source, Depth: t.depth}
+		key := t.url.String()
+		pending := PendingRequest{
+			URL: key, Referer: t.referer, Source: t.source,
+			Evidence: t.evidence, Depth: t.depth, RelativeEndpoint: t.relativeEndpoint,
+		}
+		if previous, ok := c.pendingRequests[key]; ok {
+			pending.Reason = previous.Reason
+		}
+		c.pendingRequests[key] = pending
+	}
+}
+
+func (c *Crawler) beginRequest(t task) {
+	if t.url == nil {
+		return
+	}
+	key := t.url.String()
+	c.completionMu.Lock()
+	defer c.completionMu.Unlock()
+	c.requestsAttempted++
+	if c.attemptedURLs == nil {
+		c.attemptedURLs = map[string]bool{}
+	}
+	c.attemptedURLs[key] = true
+	delete(c.pendingRequests, key)
+	if c.requestAttempts == nil {
+		c.requestAttempts = map[string]RequestAttempt{}
+	}
+	c.requestAttempts[key] = RequestAttempt{
+		Sequence:         c.requestsAttempted,
+		RequestedURL:     key,
+		Referer:          t.referer,
+		Source:           t.source,
+		Evidence:         t.evidence,
+		Depth:            t.depth,
+		RelativeEndpoint: t.relativeEndpoint,
+		State:            "in_flight",
+	}
+}
+
+func (c *Crawler) finishRequest(t task, res *fetcher.Response, err error) {
+	if t.url == nil {
+		return
+	}
+	key := t.url.String()
+	c.completionMu.Lock()
+	defer c.completionMu.Unlock()
+	attempt, ok := c.requestAttempts[key]
+	if !ok {
+		return
+	}
+	attempt.State = "complete"
+	if err != nil {
+		attempt.Error = err.Error()
+		switch {
+		case errors.Is(err, context.DeadlineExceeded):
+			attempt.State = "timeout"
+		case errors.Is(err, context.Canceled):
+			attempt.State = "canceled"
+		default:
+			attempt.State = "failed"
+		}
+	}
+	if res != nil {
+		if res.URL != nil {
+			attempt.FinalURL = res.URL.String()
+		}
+		attempt.StatusCode = res.StatusCode
+	}
+	c.requestAttempts[key] = attempt
+}
+
+func (c *Crawler) markPendingReason(u *url.URL, reason string) {
+	if u == nil || reason == "" {
+		return
+	}
+	c.completionMu.Lock()
+	defer c.completionMu.Unlock()
+	if pending, ok := c.pendingRequests[u.String()]; ok {
+		pending.Reason = reason
+		c.pendingRequests[u.String()] = pending
+	}
+}
+
+func (c *Crawler) markAllPending(reason string) {
+	if reason == "" {
+		return
+	}
+	c.completionMu.Lock()
+	defer c.completionMu.Unlock()
+	for key, pending := range c.pendingRequests {
+		if pending.Reason == "" || pending.Reason == "not_dispatched" {
+			pending.Reason = reason
+			c.pendingRequests[key] = pending
+		}
+	}
+}
+
+func contextStopReason(err error) string {
+	switch {
+	case errors.Is(err, context.DeadlineExceeded):
+		return "timeout"
+	case errors.Is(err, context.Canceled):
+		return "canceled"
+	default:
+		return ""
 	}
 }
 
@@ -66,10 +191,13 @@ func (c *Crawler) noteCompletion(code string, count int) {
 func (c *Crawler) finishCompletion(ctx context.Context, err error) {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 		c.noteCompletion("timeout", 1)
+		c.markAllPending("timeout")
 	} else if errors.Is(ctx.Err(), context.Canceled) || errors.Is(err, context.Canceled) {
 		c.noteCompletion("canceled", 1)
+		c.markAllPending("canceled")
 	} else if err != nil {
 		c.noteCompletion("fatal_error", 1)
+		c.markAllPending("fatal_error")
 	}
 	if n := c.frontier.Dropped(); n > 0 {
 		c.noteCompletion("seen_limit", n)
@@ -90,8 +218,12 @@ func (c *Crawler) Completion() Completion {
 		Status: "complete", Complete: true,
 		RequestsAttempted: c.requestsAttempted,
 		WireRequests:      metrics.WireRequests, RetryAttempts: metrics.RetryAttempts,
-		Reasons: []CompletionReason{}, Limits: c.limits.Events(),
+		Requests: []RequestAttempt{}, Reasons: []CompletionReason{}, Limits: c.limits.Events(),
 	}
+	for _, attempt := range c.requestAttempts {
+		r.Requests = append(r.Requests, attempt)
+	}
+	sort.Slice(r.Requests, func(i, j int) bool { return r.Requests[i].RequestedURL < r.Requests[j].RequestedURL })
 	counts := map[string]int{}
 	for code, count := range c.completionReasons {
 		counts[code] = count
@@ -128,7 +260,9 @@ func (c *Crawler) Completion() Completion {
 		}
 	}
 	for _, pending := range c.pendingRequests {
-		pending.Reason = reason
+		if pending.Reason == "" {
+			pending.Reason = reason
+		}
 		r.Unvisited = append(r.Unvisited, pending)
 	}
 	sort.Slice(r.Unvisited, func(i, j int) bool { return r.Unvisited[i].URL < r.Unvisited[j].URL })

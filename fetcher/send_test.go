@@ -115,6 +115,72 @@ func TestSendRetainsLast5xxResponseAfterRetries(t *testing.T) {
 	}
 }
 
+func TestSendDoesNotRetryInternalServerError(t *testing.T) {
+	attempts := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		attempts++
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = io.WriteString(w, "permanent server error")
+	}))
+	defer srv.Close()
+
+	f, err := New(Options{Timeout: 5 * time.Second, Retries: 2})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	defer f.Close()
+
+	u, _ := url.Parse(srv.URL + "/internal-error")
+	resp, err := f.Get(context.Background(), u, "")
+	statusErr, ok := err.(*StatusError)
+	if !ok || statusErr.Code != http.StatusInternalServerError {
+		t.Fatalf("unexpected result: response=%+v error=%T %v", resp, err, err)
+	}
+	if attempts != 1 {
+		t.Fatalf("request attempts = %d, want 1", attempts)
+	}
+	if got := f.Metrics(); got.WireRequests != 1 || got.RetryAttempts != 0 {
+		t.Fatalf("fetch metrics = %+v, want one wire request and no retry", got)
+	}
+}
+
+func TestRetryAfterParsingAndRetryableStatus(t *testing.T) {
+	now := time.Date(2026, time.November, 20, 12, 0, 0, 0, time.UTC)
+	for _, tc := range []struct {
+		name  string
+		value string
+		want  time.Duration
+		ok    bool
+	}{
+		{name: "seconds", value: "2", want: 2 * time.Second, ok: true},
+		{name: "http date", value: now.Add(3 * time.Second).Format(http.TimeFormat), want: 3 * time.Second, ok: true},
+		{name: "past date", value: now.Add(-time.Second).Format(http.TimeFormat), want: 0, ok: true},
+		{name: "invalid", value: "later", want: 0, ok: false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, ok := parseRetryAfter(tc.value, now)
+			if got != tc.want || ok != tc.ok {
+				t.Fatalf("parseRetryAfter(%q) = (%s, %v), want (%s, %v)", tc.value, got, ok, tc.want, tc.ok)
+			}
+		})
+	}
+	for _, tc := range []struct {
+		code int
+		want bool
+	}{
+		{http.StatusTooManyRequests, true},
+		{http.StatusBadGateway, true},
+		{http.StatusServiceUnavailable, true},
+		{http.StatusGatewayTimeout, true},
+		{http.StatusInternalServerError, false},
+		{http.StatusNotImplemented, false},
+	} {
+		if got := retryableStatus(tc.code); got != tc.want {
+			t.Errorf("retryableStatus(%d) = %v, want %v", tc.code, got, tc.want)
+		}
+	}
+}
+
 // TestSendDefaultsToGET 零值 Method 按 GET 发送。
 func TestSendDefaultsToGET(t *testing.T) {
 	var gotMethod string

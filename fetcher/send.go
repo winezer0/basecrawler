@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -76,25 +77,82 @@ func (f *Fetcher) Send(ctx context.Context, req Request) (*Response, error) {
 		lastResponse = res
 		lastErr = err
 		var se *StatusError
-		if errors.As(err, &se) && se.Code < 500 {
+		if errors.As(err, &se) && !retryableStatus(se.Code) {
 			return res, err
 		}
 		if ctx.Err() != nil {
 			return res, ctx.Err()
 		}
-		backoff := time.Duration(100*(1<<i)) * time.Millisecond
-		if backoff > time.Second {
-			backoff = time.Second
-		}
+		backoff := retryDelay(res, i, time.Now())
+		timer := time.NewTimer(backoff)
 		select {
-		case <-time.After(backoff):
+		case <-timer.C:
 		case <-ctx.Done():
+			timer.Stop()
 			return res, ctx.Err()
 		}
 	}
 	// A final 5xx still carries useful status, headers, and body evidence. Keep
 	// that response alongside the error so callers can report the failed URL.
 	return lastResponse, lastErr
+}
+
+func retryableStatus(code int) bool {
+	switch code {
+	case http.StatusTooManyRequests, http.StatusBadGateway, http.StatusServiceUnavailable, http.StatusGatewayTimeout:
+		return true
+	default:
+		return false
+	}
+}
+
+const maxRetryAfter = 30 * time.Second
+
+func retryDelay(res *Response, retryIndex int, now time.Time) time.Duration {
+	if res != nil && res.Header != nil {
+		if delay, ok := parseRetryAfter(res.Header.Get("Retry-After"), now); ok {
+			if delay > maxRetryAfter {
+				return maxRetryAfter
+			}
+			return delay
+		}
+	}
+	delay := 100 * time.Millisecond
+	for i := 0; i < retryIndex && delay < time.Second; i++ {
+		delay *= 2
+	}
+	if delay > time.Second {
+		return time.Second
+	}
+	return delay
+}
+
+func parseRetryAfter(value string, now time.Time) (time.Duration, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" {
+		return 0, false
+	}
+	if seconds, err := strconv.ParseInt(value, 10, 64); err == nil {
+		if seconds < 0 {
+			return 0, false
+		}
+		if seconds > int64(maxRetryAfter/time.Second) {
+			return maxRetryAfter, true
+		}
+		return time.Duration(seconds) * time.Second, true
+	}
+	when, err := http.ParseTime(value)
+	if err != nil {
+		return 0, false
+	}
+	delay := when.Sub(now)
+	if delay < 0 {
+		delay = 0
+	}
+	if delay > maxRetryAfter {
+		delay = maxRetryAfter
+	}
+	return delay, true
 }
 
 // Get 保留的 GET 便捷入口，行为委托 Send。
@@ -188,7 +246,7 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 		if err != nil {
 			return out, err
 		}
-		if resp.StatusCode >= 500 {
+		if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 			return out, &StatusError{Code: resp.StatusCode}
 		}
 		return out, nil

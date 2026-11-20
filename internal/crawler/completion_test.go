@@ -194,7 +194,7 @@ func TestHTTP5xxResponseIsRecordedAfterRetries(t *testing.T) {
 		}
 		attempts.Add(1)
 		w.Header().Set("Content-Type", "text/plain")
-		w.WriteHeader(http.StatusInternalServerError)
+		w.WriteHeader(http.StatusServiceUnavailable)
 		_, _ = fmt.Fprint(w, "upstream failed")
 	}))
 	defer srv.Close()
@@ -222,8 +222,8 @@ func TestHTTP5xxResponseIsRecordedAfterRetries(t *testing.T) {
 	for _, result := range results {
 		if result.URL == srv.URL+"/broken" {
 			found = true
-			if result.StatusCode != http.StatusInternalServerError {
-				t.Fatalf("recorded status = %d, want 500", result.StatusCode)
+			if result.StatusCode != http.StatusServiceUnavailable {
+				t.Fatalf("recorded status = %d, want 503", result.StatusCode)
 			}
 			if result.Error == "" {
 				t.Fatal("recorded 500 response should retain its retry failure")
@@ -243,6 +243,103 @@ func TestHTTP5xxResponseIsRecordedAfterRetries(t *testing.T) {
 	if completion.RequestsAttempted != 1 || completion.WireRequests != 3 || completion.RetryAttempts != 2 {
 		t.Fatalf("logical/wire/retry metrics = %+v", completion)
 	}
+}
+
+func TestCompletionTracksRequestedAndFinalURLsAndPerURLStopReason(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/start" {
+			http.Redirect(w, r, "/final", http.StatusFound)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = fmt.Fprint(w, `<a href="/child">child</a>`)
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.Concurrency = 1
+	opts.MaxURLs = 1
+	opts.FollowRobots = false
+	opts.FollowSitemap = false
+	opts.FollowLLMS = false
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	results, err := c.Crawl(context.Background(), srv.URL+"/start")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var foundAlias bool
+	for _, result := range results {
+		if result.RequestedURL == srv.URL+"/start" {
+			foundAlias = true
+			if result.URL != srv.URL+"/final" || result.StatusCode != http.StatusOK {
+				t.Fatalf("redirect result = %+v", result)
+			}
+		}
+	}
+	if !foundAlias {
+		t.Fatalf("requested/final URL mapping missing from results: %+v", results)
+	}
+
+	completion := c.Completion()
+	if len(completion.Requests) != 1 {
+		t.Fatalf("request attempts = %+v, want the seed request only", completion.Requests)
+	}
+	attempt := completion.Requests[0]
+	if attempt.Sequence != 1 || attempt.RequestedURL != srv.URL+"/start" || attempt.FinalURL != srv.URL+"/final" || attempt.State != "complete" {
+		t.Fatalf("request trace = %+v", attempt)
+	}
+	if attempt.StatusCode != http.StatusOK {
+		t.Fatalf("request trace status = %d, want 200", attempt.StatusCode)
+	}
+	for _, pending := range completion.Unvisited {
+		if pending.URL == srv.URL+"/child" {
+			if pending.Reason != "url_limit" {
+				t.Fatalf("child pending reason = %q, want url_limit", pending.Reason)
+			}
+			return
+		}
+	}
+	t.Fatalf("limited child URL missing from completion: %+v", completion.Unvisited)
+}
+
+func TestCompletionMarksHostPageLimitOnAffectedURL(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		if r.URL.Path == "/" {
+			_, _ = fmt.Fprint(w, `<a href="/child">child</a>`)
+		}
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.Concurrency = 1
+	opts.MaxURLs = 10
+	opts.MaxPagesPerHost = 1
+	opts.FollowRobots = false
+	opts.FollowSitemap = false
+	opts.FollowLLMS = false
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Crawl(context.Background(), srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	for _, pending := range c.Completion().Unvisited {
+		if pending.URL == srv.URL+"/child" {
+			if pending.Reason != "host_page_limit" {
+				t.Fatalf("child pending reason = %q, want host_page_limit", pending.Reason)
+			}
+			return
+		}
+	}
+	t.Fatalf("host-limited child URL missing from completion: %+v", c.Completion().Unvisited)
 }
 
 func TestTransportFailureEmitsPerURLErrorResult(t *testing.T) {

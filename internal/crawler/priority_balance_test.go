@@ -61,6 +61,37 @@ func TestRelativeEndpointPriorityAfterAnchors(t *testing.T) {
 	}
 }
 
+func TestRelativeEndpointReceivesBoundedSlotsInLargeAnchorFrontier(t *testing.T) {
+	pending := make([]task, 0, 34)
+	for i := 0; i < 32; i++ {
+		anchor := priorityTask(fmt.Sprintf("/docs/observed-%02d", i), "a", false)
+		anchor.depth = 1
+		pending = append(pending, anchor)
+	}
+	for i := 0; i < 2; i++ {
+		relative := priorityTask(fmt.Sprintf("/docs/generated-%02d/", i), "inline-script:relative", true)
+		relative.depth = 1
+		relative.deferPage = false
+		relative.relativeEndpoint = true
+		pending = append(pending, relative)
+	}
+
+	c := &Crawler{opts: DefaultOptions()}
+	ordered := c.fairFrontier(pending)
+	var relativePositions []int
+	for i, item := range ordered {
+		if item.relativeEndpoint {
+			relativePositions = append(relativePositions, i)
+		}
+	}
+	if len(relativePositions) != 2 || relativePositions[0] >= relativeEndpointPageInterval || relativePositions[1] >= 2*relativeEndpointPageInterval {
+		t.Fatalf("contextual routes did not receive bounded slots: positions=%v order=%v", relativePositions, taskOrder(ordered))
+	}
+	if ordered[0].source != "a" {
+		t.Fatalf("observed anchor should retain the first slot: %+v", ordered[0])
+	}
+}
+
 func TestRelativeEndpointPromotionRequiresPathContext(t *testing.T) {
 	reference := mustURL(t, "https://docs.example/en/vue/components")
 	for _, source := range []string{"inline-script:relative", "inline-json:nuxt-data:relative"} {

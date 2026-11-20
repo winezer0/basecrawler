@@ -131,6 +131,7 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 			phase++
 		}
 	}
+	pages = reserveRelativeEndpointSlots(pages, c.schedulePages)
 	out := append(make([]task, 0, len(in)), contexts...)
 	r, p, q, h := 0, 0, 0, 0
 	slotsPending := hydrationSlots
@@ -197,6 +198,48 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 	}
 	out = append(out, hydration[h:]...)
 	return append(out, deferred...)
+}
+
+const relativeEndpointPageInterval = 4
+
+// reserveRelativeEndpointSlots lets contextual relative routes make progress
+// through a large anchor frontier without outranking the first observed links.
+// It applies only when anchors are numerous enough to starve the route lane.
+func reserveRelativeEndpointSlots(in []task, phase int) []task {
+	var anchors, relative, ordinary []task
+	for _, t := range in {
+		switch {
+		case t.relativeEndpoint:
+			relative = append(relative, t)
+		case t.source == "a":
+			anchors = append(anchors, t)
+		default:
+			ordinary = append(ordinary, t)
+		}
+	}
+	if len(relative) == 0 || len(anchors) < relativeEndpointPageInterval/2 || len(in) < relativeEndpointPageInterval {
+		return in
+	}
+
+	out := make([]task, 0, len(in))
+	for len(anchors)+len(relative)+len(ordinary) > 0 {
+		switch {
+		case len(relative) > 0 && phase%relativeEndpointPageInterval == relativeEndpointPageInterval-1:
+			out = append(out, relative[0])
+			relative = relative[1:]
+		case len(anchors) > 0:
+			out = append(out, anchors[0])
+			anchors = anchors[1:]
+		case len(ordinary) > 0:
+			out = append(out, ordinary[0])
+			ordinary = ordinary[1:]
+		default:
+			out = append(out, relative[0])
+			relative = relative[1:]
+		}
+		phase++
+	}
+	return out
 }
 
 func deferredRouteTask(t task) bool {

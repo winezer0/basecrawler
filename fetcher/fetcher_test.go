@@ -110,13 +110,13 @@ func TestRedirectLimit(t *testing.T) {
 	}
 }
 
-// TestRetryOn5xx 验证 5xx 会重试、4xx 不会。
-func TestRetryOn5xx(t *testing.T) {
+// TestRetryOnTransient5xx 验证 503 会重试，4xx 和确定性 500 不会。
+func TestRetryOnTransient5xx(t *testing.T) {
 	var hits int32
 	var mux http.ServeMux
 	mux.HandleFunc("/flaky", func(w http.ResponseWriter, r *http.Request) {
 		if atomic.AddInt32(&hits, 1) < 3 {
-			w.WriteHeader(http.StatusInternalServerError)
+			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
 		fmt.Fprint(w, "ok")
