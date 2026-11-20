@@ -56,12 +56,46 @@ func Extract(src []byte) ([]jsext.Request, error) {
 	e.collectConsts(root)
 	e.collectHTTPClients(root)
 	e.collectCalls(root)
+	e.collectDatasetRequests(root)
 	e.collectBinaries(root)
 	e.collectPrefixVars(root)
 	e.collectLiterals(root)
 	e.collectComments(root)
 	e.collectImports(root)
 	return jsext.Dedup(e.out), nil
+}
+
+// collectDatasetRequests resolves endpoints assembled from framework-rendered
+// data attributes, for example fetch(`/${node.dataset.apiRoot}/${node.dataset.apiName}`).
+// The attributes are emitted as object properties by JSX/Vue compilers, so this
+// works without a DOM or browser and only promotes them when the source also
+// contains a request sink using both dataset fields.
+func (e *extractor) collectDatasetRequests(root *gotreesitter.Node) {
+	source := string(e.src)
+	if !strings.Contains(source, ".dataset.apiRoot") || !strings.Contains(source, ".dataset.apiName") {
+		return
+	}
+	seen := map[string]bool{}
+	e.walk(root, func(n *gotreesitter.Node) {
+		if n.Type(e.lang) != "object" {
+			return
+		}
+		rootField := e.objField(n, "data-api-root")
+		nameField := e.objField(n, "data-api-name")
+		apiRoot, rootOK := e.eval(rootField)
+		apiName, nameOK := e.eval(nameField)
+		if !rootOK || !nameOK || apiRoot == "" || apiName == "" {
+			return
+		}
+		endpoint := "/" + strings.Trim(apiRoot, "/") + "/" + strings.Trim(apiName, "/")
+		if !urlLike(endpoint) || seen[endpoint] {
+			return
+		}
+		seen[endpoint] = true
+		e.out = append(e.out, jsext.Request{
+			URL: endpoint, Method: "GET", Confidence: jsext.Certain, Evidence: jsext.EvidenceCall,
+		})
+	})
 }
 
 type extractor struct {

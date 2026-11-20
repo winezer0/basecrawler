@@ -61,6 +61,40 @@ func TestExtractBoundaries(t *testing.T) {
 	}
 }
 
+func TestDatasetBuiltFetchResolvesFrameworkEndpoint(t *testing.T) {
+	src := []byte(`
+const endpoint = ` + "`/${node.dataset.apiRoot}/${node.dataset.apiName}`" + `;
+fetch(endpoint);
+jsx("button", {id: "load-data", "data-api-root": "api", "data-api-name": "catalog"});
+jsx("button", {id: "unrelated", "data-api-root": "assets", "data-api-name": "panel"});
+`)
+	reqs, err := Extract(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]bool{}
+	for _, req := range reqs {
+		got[req.URL] = true
+	}
+	for _, want := range []string{"/api/catalog", "/assets/panel"} {
+		if !got[want] {
+			t.Errorf("missing dataset-driven request %s; got %+v", want, reqs)
+		}
+	}
+}
+
+func TestDatasetValuesAloneDoNotBecomeRequests(t *testing.T) {
+	reqs, err := Extract([]byte(`jsx("button", {"data-api-root":"api", "data-api-name":"catalog"});`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range reqs {
+		if req.URL == "/api/catalog" {
+			t.Fatalf("DOM metadata without a dataset-backed request sink became a request: %+v", req)
+		}
+	}
+}
+
 // TestExtractInfersParams 锁定参数推断与 goja 对齐。
 func TestExtractInfersParams(t *testing.T) {
 	cases := []struct {
