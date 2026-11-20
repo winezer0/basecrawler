@@ -25,15 +25,19 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 			contexts = append(contexts, t)
 		case t.kind == "rsc":
 			protocols = append(protocols, t)
+		case t.source == "llms.txt" && !t.boost:
+			// llms.txt is an explicit content index. Run its URLs after observed
+			// anchors, but before framework payloads and inferred manifest routes.
+			pages = append(pages, t)
 		case t.deferPage:
 			if deferredRouteTask(t) && !strings.HasSuffix(t.source, ":relative") {
 				hydration = append(hydration, t)
 			} else {
 				deferred = append(deferred, t)
 			}
-		case (t.source == "llms.txt" || t.source == "route:next-build-manifest") && !t.boost:
-			// Index/manifest hints are retained, but observed HTML navigation
-			// supplies the stronger evidence for choosing scarce fetch slots.
+		case t.source == "route:next-build-manifest" && !t.boost:
+			// Manifest hints are retained, but observed navigation and content
+			// indexes provide stronger evidence for scarce fetch slots.
 			deferred = append(deferred, t)
 		case !resourceTask(t) && (t.source == "comment" || strings.HasPrefix(t.source, "js-ast:") && t.method == ""):
 			// A statically known string is not evidence of a network operation.
@@ -94,6 +98,10 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		iAnchor, jAnchor := pages[i].source == "a", pages[j].source == "a"
 		if iAnchor != jAnchor {
 			return iAnchor
+		}
+		iIndex, jIndex := pages[i].source == "llms.txt", pages[j].source == "llms.txt"
+		if iIndex != jIndex {
+			return iIndex
 		}
 		if pages[i].relativeEndpoint != pages[j].relativeEndpoint {
 			return pages[i].relativeEndpoint

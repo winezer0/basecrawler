@@ -158,6 +158,36 @@ func TestFairFrontierReducesHydrationQuotaForBroadPageQueues(t *testing.T) {
 	}
 }
 
+func TestFairFrontierSchedulesLLMSBeforeHydrationTail(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var candidates []task
+	for i := 0; i < 40; i++ {
+		candidates = append(candidates, priorityTask(fmt.Sprintf("/docs/anchor-%02d", i), "a", false))
+		candidates = append(candidates, priorityTask(fmt.Sprintf("/docs/index-%02d", i), "llms.txt", true))
+		candidates = append(candidates, priorityTask(fmt.Sprintf("/_next/data/build/page-%02d.json", i), "next-data:route", true))
+	}
+
+	ordered := c.fairFrontierWithHydrationSlots(candidates, 2)
+	if len(ordered) < 40 {
+		t.Fatalf("scheduler returned only %d tasks", len(ordered))
+	}
+	firstIndex := -1
+	for i, current := range ordered {
+		if current.source == "llms.txt" {
+			firstIndex = i
+			break
+		}
+	}
+	if firstIndex < 40 || firstIndex >= len(ordered)-40 {
+		t.Fatalf("content index should follow anchors and precede the deferred hydration tail; first index=%d, order=%v", firstIndex, taskOrder(ordered))
+	}
+}
+
 func TestToTasksPreservesConfidenceForGETCallScheduling(t *testing.T) {
 	c, err := New(testNoProbeOptions())
 	if err != nil {
