@@ -76,6 +76,19 @@ func (e *extractor) collectDatasetRequests(root *gotreesitter.Node) {
 		return
 	}
 	seen := map[string]bool{}
+	appendEndpoint := func(apiRoot, apiName string) {
+		if apiRoot == "" || apiName == "" {
+			return
+		}
+		endpoint := "/" + strings.Trim(apiRoot, "/") + "/" + strings.Trim(apiName, "/")
+		if !urlLike(endpoint) || seen[endpoint] {
+			return
+		}
+		seen[endpoint] = true
+		e.out = append(e.out, jsext.Request{
+			URL: endpoint, Method: "GET", Confidence: jsext.Certain, Evidence: jsext.EvidenceCall,
+		})
+	}
 	e.walk(root, func(n *gotreesitter.Node) {
 		if n.Type(e.lang) != "object" {
 			return
@@ -87,15 +100,26 @@ func (e *extractor) collectDatasetRequests(root *gotreesitter.Node) {
 		if !rootOK || !nameOK || apiRoot == "" || apiName == "" {
 			return
 		}
-		endpoint := "/" + strings.Trim(apiRoot, "/") + "/" + strings.Trim(apiName, "/")
-		if !urlLike(endpoint) || seen[endpoint] {
-			return
-		}
-		seen[endpoint] = true
-		e.out = append(e.out, jsext.Request{
-			URL: endpoint, Method: "GET", Confidence: jsext.Certain, Evidence: jsext.EvidenceCall,
-		})
+		appendEndpoint(apiRoot, apiName)
 	})
+	// Some compilers serialize the same DOM contract as flattened attribute
+	// arrays (Angular) or HTML strings (Svelte). Read only adjacent key/value
+	// pairs and keep the same source-level dataset-use gate above.
+	quote := `[\x27\x22\x60]`
+	arrayPair := regexp.MustCompile(quote + `data-api-root` + quote + `\s*,\s*` + quote + `([^\x27\x22\x60]*)` + quote + `\s*,\s*` + quote + `data-api-name` + quote + `\s*,\s*` + quote + `([^\x27\x22\x60]*)` + quote)
+	for _, match := range arrayPair.FindAllStringSubmatch(source, -1) {
+		appendEndpoint(match[1], match[2])
+	}
+	for _, attrOrder := range [][2]string{{"data-api-root", "data-api-name"}, {"data-api-name", "data-api-root"}} {
+		pair := regexp.MustCompile(regexp.QuoteMeta(attrOrder[0]) + `=` + quote + `([^\x27\x22\x60<>]+)` + quote + `[^>]{0,512}` + regexp.QuoteMeta(attrOrder[1]) + `=` + quote + `([^\x27\x22\x60<>]+)` + quote)
+		for _, match := range pair.FindAllStringSubmatch(source, -1) {
+			if attrOrder[0] == "data-api-root" {
+				appendEndpoint(match[1], match[2])
+			} else {
+				appendEndpoint(match[2], match[1])
+			}
+		}
+	}
 }
 
 type extractor struct {

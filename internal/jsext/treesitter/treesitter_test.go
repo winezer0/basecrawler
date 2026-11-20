@@ -95,6 +95,32 @@ func TestDatasetValuesAloneDoNotBecomeRequests(t *testing.T) {
 	}
 }
 
+func TestDatasetRequestsAcrossFrameworkCompilerShapes(t *testing.T) {
+	cases := []struct {
+		name string
+		src  string
+		want string
+	}{
+		{"vue vnode", "const u=`/${n.dataset.apiRoot}/${n.dataset.apiName}`;fetch(u);createVNode('button',{\"data-api-root\":`api`,\"data-api-name\":`vue-item`})", "/api/vue-item"},
+		{"angular attrs", `const u=` + "`/${n.dataset.apiRoot}/${n.dataset.apiName}`" + `;fetch(u);const attrs=["data-api-root","api","data-api-name","angular-item"]`, "/api/angular-item"},
+		{"svelte html", `const u=` + "`/${n.dataset.apiRoot}/${n.dataset.apiName}`" + `;fetch(u);const html='<button data-api-root="api" data-api-name="svelte-item">'`, "/api/svelte-item"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			reqs, err := Extract([]byte(tc.src))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, req := range reqs {
+				if req.URL == tc.want {
+					return
+				}
+			}
+			t.Fatalf("missing %s in %+v", tc.want, reqs)
+		})
+	}
+}
+
 // TestExtractInfersParams 锁定参数推断与 goja 对齐。
 func TestExtractInfersParams(t *testing.T) {
 	cases := []struct {

@@ -19,9 +19,35 @@ var autoChain = []Engine{
 	{Name: "treesitter", Parse: treesitter.Extract},
 }
 
-// Auto parses JavaScript with Goja first and tree-sitter as a fallback.
+// Auto combines Goja and tree-sitter findings. Each engine sees different
+// syntax and compiler output, so a successful parse by one must not hide
+// additional request evidence found by the other.
 func Auto(src string) ([]base.Request, bool) {
-	return extract([]byte(src), autoChain, "")
+	var out []base.Request
+	parsed := false
+	for _, engine := range autoChain {
+		requests, ok := extract([]byte(src), []Engine{engine}, "js-ast")
+		if !ok {
+			continue
+		}
+		parsed = true
+		out = append(out, requests...)
+	}
+	return dedupRequests(out), parsed
+}
+
+func dedupRequests(requests []base.Request) []base.Request {
+	seen := make(map[string]bool, len(requests))
+	out := make([]base.Request, 0, len(requests))
+	for _, request := range requests {
+		key := request.Method + "\x00" + request.Raw + "\x00" + request.Kind
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, request)
+	}
+	return out
 }
 
 // Adapt turns named engines into a parse.Options.JSExtract callback and keeps

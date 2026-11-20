@@ -40,3 +40,17 @@ func TestJSONBodyEncodingSurvivesAdapter(t *testing.T) {
 		})
 	}
 }
+
+func TestAutoUnionsSuccessfulEngines(t *testing.T) {
+	src := `const endpoint=` + "`/${node.dataset.apiRoot}/${node.dataset.apiName}`" + `;fetch(endpoint);jsx("button",{"data-api-root":"api","data-api-name":"catalog"})`
+	requests, ok := Auto(src)
+	if !ok {
+		t.Fatal("expected at least one parser to accept the source")
+	}
+	for _, request := range requests {
+		if request.Raw == "/api/catalog" {
+			return
+		}
+	}
+	t.Fatalf("tree-sitter finding was hidden by an earlier successful parse: %+v", requests)
+}
