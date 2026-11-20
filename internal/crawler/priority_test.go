@@ -1,6 +1,7 @@
 package crawler
 
 import (
+	"fmt"
 	"net/url"
 	"testing"
 
@@ -121,6 +122,39 @@ func TestFairFrontierDoesNotPrioritizeTemplateGETCalls(t *testing.T) {
 	ordered := c.fairFrontier([]task{templateCall, link})
 	if ordered[0].url.Path != link.url.Path {
 		t.Fatalf("template URL candidate outranked observed navigation: %v", taskOrder(ordered))
+	}
+}
+
+func TestFairFrontierReducesHydrationQuotaForBroadPageQueues(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var candidates []task
+	for i := 0; i < 40; i++ {
+		page := priorityTask(fmt.Sprintf("/docs/page-%02d", i), "a", false)
+		candidates = append(candidates, page)
+		resource := priorityTask(fmt.Sprintf("/assets/chunk-%02d.js", i), "script", false)
+		resource.kind = "resource"
+		candidates = append(candidates, resource)
+		hydration := priorityTask(fmt.Sprintf("/_next/data/build/page-%02d.json", i), "next-data:route", true)
+		candidates = append(candidates, hydration)
+	}
+
+	ordered := c.fairFrontierWithHydrationSlots(candidates, 2)
+	if len(ordered) < 10 {
+		t.Fatalf("scheduler returned only %d tasks", len(ordered))
+	}
+	hydrationInFirstTen := 0
+	for _, current := range ordered[:10] {
+		if current.source == "next-data:route" {
+			hydrationInFirstTen++
+		}
+	}
+	if hydrationInFirstTen != 1 {
+		t.Fatalf("broad frontier should reserve one early hydration task; got %d in %v", hydrationInFirstTen, taskOrder(ordered[:10]))
 	}
 }
 
