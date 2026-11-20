@@ -31,6 +31,65 @@ func TestOrderTasksKeepsAssetsFirst(t *testing.T) {
 	}
 }
 
+func TestFairFrontierPrioritizesObservedFirstPartyScripts(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	documentURL := &url.URL{Scheme: "https", Host: "example.test", Path: "/"}
+	entryScript := priorityTask("/_next/static/chunks/entry.js", "script", false)
+	entryScript.url.Scheme, entryScript.url.Host = "https", "example.test"
+	entryScript.attribute = "src"
+	entryScript.documentURL = documentURL
+	entryScript.resourceDepth = 1
+
+	importedHTML := priorityTask("/components/element.html", "link", false)
+	importedHTML.kind = "resource"
+	derivedScript := priorityTask("/assets/dependency.js", "js-ast:goja", false)
+	derivedScript.resourceDepth = 3
+	externalScript := priorityTask("/tracker.js", "script", false)
+	externalScript.url.Scheme, externalScript.url.Host = "https", "cdn.example.test"
+	externalScript.attribute = "src"
+	externalScript.documentURL = documentURL
+	externalScript.resourceDepth = 1
+	stylesheet := priorityTask("/styles/app.css", "link", false)
+	stylesheet.kind = "resource"
+
+	ordered := c.fairFrontier([]task{derivedScript, importedHTML, externalScript, stylesheet, entryScript})
+	want := []string{"/_next/static/chunks/entry.js", "/components/element.html", "/assets/dependency.js", "/tracker.js", "/styles/app.css"}
+	if len(ordered) != len(want) {
+		t.Fatalf("scheduler returned %d tasks, want %d", len(ordered), len(want))
+	}
+	for i, path := range want {
+		if ordered[i].url.Path != path {
+			t.Fatalf("task %d = %s, want %s; order=%v", i, ordered[i].url.Path, path, taskOrder(ordered))
+		}
+	}
+}
+
+func TestFairFrontierPrioritizesObservedGETCallsOverUnrelatedLinks(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	apiCall := priorityTask("/api/runtime-config", "js-ast:goja", false)
+	apiCall.method = "GET"
+	apiCall.evidence = "request-call"
+	links := []task{
+		priorityTask("/docs/one", "a", false),
+		priorityTask("/docs/two", "a", false),
+		priorityTask("/docs/three", "a", false),
+	}
+	ordered := c.fairFrontier(append(links, apiCall))
+	if ordered[0].url.Path != apiCall.url.Path {
+		t.Fatalf("observed GET call was delayed behind unrelated links: %v", taskOrder(ordered))
+	}
+}
+
 func TestOrderTasksWithoutDeferredKeepsOrder(t *testing.T) {
 	in := []task{
 		priorityTask("/a.js", "script", false),

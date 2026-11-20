@@ -78,6 +78,13 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		if pages[i].boost != pages[j].boost {
 			return pages[i].boost
 		}
+		// A parsed GET invocation is direct network evidence. Under a tight URL
+		// budget, send it before spending slots on unrelated page navigation.
+		iRequestCall := strings.EqualFold(pages[i].method, "GET") && pages[i].evidence == "request-call"
+		jRequestCall := strings.EqualFold(pages[j].method, "GET") && pages[j].evidence == "request-call"
+		if iRequestCall != jRequestCall {
+			return iRequestCall
+		}
 		// Explicit HTML navigation is stronger evidence than a route guessed
 		// from a bundle. Under a tight URL budget inspect observed links first.
 		iAnchor, jAnchor := pages[i].source == "a", pages[j].source == "a"
@@ -270,13 +277,20 @@ func resourceLaneRank(t task) int {
 		path = strings.ToLower(t.url.Path)
 	}
 	switch {
+	case firstPartyScriptEntry(t):
+		return 0 // observed first-party scripts are the entry points for static analysis
 	case t.kind == "resource" && strings.HasSuffix(path, ".html"):
-		return 0 // imported HTML can expose routes, scripts, and nested components
+		return 1 // imported HTML can expose routes, scripts, and nested components
 	case strings.HasSuffix(path, ".css"):
-		return 2 // stylesheets usually reveal static assets rather than pages
+		return 3 // stylesheets usually reveal static assets rather than pages
 	default:
-		return 1 // scripts and other route-bearing dependencies
+		return 2 // recursively discovered scripts and other route-bearing dependencies
 	}
+}
+
+func firstPartyScriptEntry(t task) bool {
+	return t.source == "script" && t.attribute == "src" && t.url != nil && t.documentURL != nil &&
+		strings.EqualFold(t.url.Host, t.documentURL.Host)
 }
 
 func (c *Crawler) lessServedBranch(a, b task) bool {
