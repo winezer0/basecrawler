@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/url"
 	"sort"
+	"strings"
 
 	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/fetcher"
@@ -29,6 +30,7 @@ type RequestAttempt struct {
 	Sequence         int    `json:"sequence"`
 	RequestedURL     string `json:"requested_url"`
 	FinalURL         string `json:"final_url,omitempty"`
+	Method           string `json:"method"`
 	Referer          string `json:"referer,omitempty"`
 	Source           string `json:"source,omitempty"`
 	Evidence         string `json:"evidence,omitempty"`
@@ -90,9 +92,14 @@ func (c *Crawler) beginRequest(t task) {
 	if c.requestAttempts == nil {
 		c.requestAttempts = map[string]RequestAttempt{}
 	}
+	method := strings.ToUpper(strings.TrimSpace(t.method))
+	if method == "" {
+		method = "GET"
+	}
 	c.requestAttempts[key] = RequestAttempt{
 		Sequence:         c.requestsAttempted,
 		RequestedURL:     key,
+		Method:           method,
 		Referer:          t.referer,
 		Source:           t.source,
 		Evidence:         t.evidence,

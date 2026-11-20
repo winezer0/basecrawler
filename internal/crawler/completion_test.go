@@ -290,7 +290,7 @@ func TestCompletionTracksRequestedAndFinalURLsAndPerURLStopReason(t *testing.T) 
 		t.Fatalf("request attempts = %+v, want the seed request only", completion.Requests)
 	}
 	attempt := completion.Requests[0]
-	if attempt.Sequence != 1 || attempt.RequestedURL != srv.URL+"/start" || attempt.FinalURL != srv.URL+"/final" || attempt.State != "complete" {
+	if attempt.Sequence != 1 || attempt.RequestedURL != srv.URL+"/start" || attempt.FinalURL != srv.URL+"/final" || attempt.Method != "GET" || attempt.State != "complete" {
 		t.Fatalf("request trace = %+v", attempt)
 	}
 	if attempt.StatusCode != http.StatusOK {
@@ -305,6 +305,24 @@ func TestCompletionTracksRequestedAndFinalURLsAndPerURLStopReason(t *testing.T) 
 		}
 	}
 	t.Fatalf("limited child URL missing from completion: %+v", completion.Unvisited)
+}
+
+func TestCompletionRecordsExplicitRequestMethod(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	u, err := url.Parse("https://example.test/api")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.beginRequest(task{url: u, method: "post"})
+	got := c.requestAttempts[u.String()]
+	if got.Method != "POST" {
+		t.Fatalf("request method = %q, want POST", got.Method)
+	}
 }
 
 func TestCompletionMarksHostPageLimitOnAffectedURL(t *testing.T) {
