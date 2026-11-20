@@ -388,11 +388,15 @@ func (c *Crawler) reservePageSlot(host string) bool {
 }
 
 // processOne 抓取并解析单个 URL，输出一条结果并返回新发现的下层任务。
+func observedJSGETRequest(t task) bool {
+	return t.method == "GET" && t.evidence == "request-call" && strings.HasPrefix(t.source, "js-ast:")
+}
+
 func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	// -mdp：单 host 导航类 GET 候选数封顶。抓取前原子预留配额（check-then-act
 	// 在并发下会超卖）；已识别的静态资产与资源线索不计入。
 	// 预留即计数，失败或非 HTML 响应也会占用，因为响应类型需抓取后才能确定。
-	if c.opts.MaxPagesPerHost > 0 && (t.method == "" || t.method == "GET") &&
+	if c.opts.MaxPagesPerHost > 0 && !observedJSGETRequest(t) && (t.method == "" || t.method == "GET") &&
 		!resourceTask(t) && !base.IsStaticAsset(t.url.String()) &&
 		!c.reservePageSlot(t.url.Host) {
 		c.noteCompletion("host_page_limit", 1)

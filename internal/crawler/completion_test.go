@@ -439,3 +439,43 @@ func TestCompletionTimeout(t *testing.T) {
 		t.Fatalf("timeout hidden: %+v", got)
 	}
 }
+
+func TestObservedJSGETRequestBypassesHostPageLimit(t *testing.T) {
+	var apiHits, pageHits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		if r.URL.Path == "/api/runtime-config" {
+			apiHits.Add(1)
+			_, _ = w.Write([]byte(`{"ok":true}`))
+			return
+		}
+		pageHits.Add(1)
+		_, _ = w.Write([]byte(`<html><body>page</body></html>`))
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.MaxPagesPerHost = 1
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	apiURL, err := url.Parse(srv.URL + "/api/runtime-config")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.pagesPerHost[apiURL.Host] = 1
+	apiCall := task{url: apiURL, method: "GET", source: "js-ast:goja", evidence: "request-call"}
+	c.processOne(context.Background(), apiCall)
+
+	pageURL, err := url.Parse(srv.URL + "/next-page")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.processOne(context.Background(), task{url: pageURL, source: "a"})
+	if apiHits.Load() != 1 || pageHits.Load() != 0 {
+		t.Fatalf("observed API calls should bypass the page cap while navigation stays capped: api=%d page=%d", apiHits.Load(), pageHits.Load())
+	}
+}
