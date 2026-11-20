@@ -200,7 +200,7 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 	return append(out, deferred...)
 }
 
-const relativeEndpointPageInterval = 4
+const relativeEndpointPageInterval = 2
 
 // reserveRelativeEndpointSlots lets contextual relative routes make progress
 // through a large anchor frontier without outranking the first observed links.
@@ -217,7 +217,7 @@ func reserveRelativeEndpointSlots(in []task, phase int) []task {
 			ordinary = append(ordinary, t)
 		}
 	}
-	if len(relative) == 0 || len(anchors) < relativeEndpointPageInterval/2 || len(in) < relativeEndpointPageInterval {
+	if len(relative) == 0 || len(anchors) < (relativeEndpointPageInterval+1)/2 || len(in) < relativeEndpointPageInterval {
 		return in
 	}
 
