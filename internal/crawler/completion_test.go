@@ -369,6 +369,7 @@ func TestApplicationDataRequestsDoNotConsumeHostPageCap(t *testing.T) {
 		{name: "next-data", source: "next-data:route"},
 		{name: "svelte-data", source: "svelte-data:page"},
 		{name: "rsc", source: "next-rsc:segment", kind: "rsc"},
+		{name: "finite-enum-js-get", source: "js-context:enum-request"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

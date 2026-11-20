@@ -390,7 +390,16 @@ func (c *Crawler) reservePageSlot(host string) bool {
 
 // processOne 抓取并解析单个 URL，输出一条结果并返回新发现的下层任务。
 func observedJSGETRequest(t task) bool {
-	return t.method == "GET" && t.evidence == "request-call" && strings.HasPrefix(t.source, "js-ast:")
+	if t.method != "GET" {
+		return false
+	}
+	if t.source == "js-context:enum-request" {
+		// Finite-domain evaluation proves that the client calls this concrete
+		// GET endpoint for an explicitly configured key. Treat it as application
+		// data rather than an HTML navigation for host page budgeting.
+		return true
+	}
+	return t.evidence == "request-call" && strings.HasPrefix(t.source, "js-ast:")
 }
 
 // isApplicationDataRequest identifies requests that carry framework data or

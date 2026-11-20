@@ -268,7 +268,7 @@ func deferredRouteTask(t task) bool {
 }
 
 func prioritizedJSGETRequest(t task) bool {
-	return observedJSGETRequest(t) && t.confidence == "certain"
+	return observedJSGETRequest(t) && (t.confidence == "certain" || t.source == "js-context:enum-request")
 }
 
 func branchKeys(t task) []string {

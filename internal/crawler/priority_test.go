@@ -85,6 +85,8 @@ func TestFairFrontierPrioritizesObservedGETCallsOverUnrelatedLinks(t *testing.T)
 	secondCall.method = "GET"
 	secondCall.evidence = "request-call"
 	secondCall.confidence = "certain"
+	enumeratedCall := priorityTask("/api/locale-messages.json", "js-context:enum-request", false)
+	enumeratedCall.method = "GET"
 	links := []task{
 		priorityTask("/docs/one", "a", false),
 		priorityTask("/docs/two", "a", false),
@@ -97,9 +99,9 @@ func TestFairFrontierPrioritizesObservedGETCallsOverUnrelatedLinks(t *testing.T)
 	hydration := priorityTask("/page.json", "next-data:route", true)
 	context := priorityTask("/generated/route", "sourcemap:generated", false)
 	candidates := append(links, resource, protocol, hydration, context)
-	candidates = append(candidates, apiCall, secondCall)
+	candidates = append(candidates, apiCall, secondCall, enumeratedCall)
 	ordered := c.fairFrontier(candidates)
-	wantPrefix := []string{apiCall.url.Path, secondCall.url.Path}
+	wantPrefix := []string{apiCall.url.Path, secondCall.url.Path, enumeratedCall.url.Path}
 	for i, path := range wantPrefix {
 		if ordered[i].url.Path != path {
 			t.Fatalf("observed GET calls must precede unrelated scheduler lanes: got %v, want prefix %v", taskOrder(ordered), wantPrefix)
