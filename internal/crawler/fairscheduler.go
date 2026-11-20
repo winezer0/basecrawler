@@ -99,7 +99,7 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		if iAnchor != jAnchor {
 			return iAnchor
 		}
-		iIndex, jIndex := pages[i].source == "llms.txt", pages[j].source == "llms.txt"
+		iIndex, jIndex := curatedPageIndex(pages[i]), curatedPageIndex(pages[j])
 		if iIndex != jIndex {
 			return iIndex
 		}
@@ -108,6 +108,7 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		}
 		return c.lessServedBranch(pages[i], pages[j])
 	})
+	pages = interleaveCuratedPageIndexes(pages)
 	// Finish observed dependency chains inside their reserved lane. HTML imports
 	// can expose additional documents and routes; stylesheets mostly expose
 	// static assets, so keep them behind HTML/JS dependencies when a crawl is
@@ -218,6 +219,58 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 	}
 	out = append(out, hydration[h:]...)
 	return append(out, deferred...)
+}
+
+func curatedPageIndex(t task) bool {
+	return !t.boost && (t.source == "llms.txt" || t.source == "sitemap")
+}
+
+// interleaveCuratedPageIndexes prevents a large llms.txt or sitemap frontier
+// from consuming every curated-index slot before the other source can run.
+// Both sources are explicit site-maintained indexes, so alternate them while
+// retaining the scheduler's ordering for anchors and ordinary pages.
+func interleaveCuratedPageIndexes(in []task) []task {
+	var llms, sitemap []task
+	first := ""
+	for _, t := range in {
+		if !curatedPageIndex(t) {
+			continue
+		}
+		if first == "" {
+			first = t.source
+		}
+		if t.source == "llms.txt" {
+			llms = append(llms, t)
+		} else {
+			sitemap = append(sitemap, t)
+		}
+	}
+	if len(llms) == 0 || len(sitemap) == 0 {
+		return in
+	}
+
+	ordered := make([]task, 0, len(llms)+len(sitemap))
+	for len(llms) > 0 || len(sitemap) > 0 {
+		if (first == "llms.txt" && len(llms) > 0) || len(sitemap) == 0 {
+			ordered = append(ordered, llms[0])
+			llms = llms[1:]
+			first = "sitemap"
+			continue
+		}
+		ordered = append(ordered, sitemap[0])
+		sitemap = sitemap[1:]
+		first = "llms.txt"
+	}
+
+	next := 0
+	out := append([]task(nil), in...)
+	for i, t := range out {
+		if curatedPageIndex(t) {
+			out[i] = ordered[next]
+			next++
+		}
+	}
+	return out
 }
 
 const relativeEndpointPageInterval = 2

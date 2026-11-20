@@ -190,6 +190,43 @@ func TestFairFrontierSchedulesLLMSBeforeHydrationTail(t *testing.T) {
 	}
 }
 
+func TestFairFrontierInterleavesLLMSAndSitemapIndexes(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var candidates []task
+	for i := 0; i < 40; i++ {
+		candidates = append(candidates,
+			priorityTask(fmt.Sprintf("/docs/anchor-%02d", i), "a", false),
+			priorityTask(fmt.Sprintf("/docs/index-%02d", i), "llms.txt", true),
+			priorityTask(fmt.Sprintf("/reference/page-%02d", i), "sitemap", false),
+			priorityTask(fmt.Sprintf("/_next/data/build/page-%02d.json", i), "next-data:route", true),
+		)
+	}
+
+	ordered := c.fairFrontier(candidates)
+	firstSitemap := -1
+	firstIndex := -1
+	for i, current := range ordered {
+		if firstIndex < 0 && (current.source == "llms.txt" || current.source == "sitemap") {
+			firstIndex = i
+		}
+		if current.source == "sitemap" {
+			firstSitemap = i
+			break
+		}
+	}
+	if firstIndex < 0 || firstSitemap < 0 {
+		t.Fatalf("curated indexes missing from scheduler output: %v", taskOrder(ordered))
+	}
+	if firstSitemap-firstIndex > 3 {
+		t.Fatalf("sitemap must receive a slot soon after the other curated index; first index=%d sitemap=%d order=%v", firstIndex, firstSitemap, taskOrder(ordered[:min(len(ordered), 16)]))
+	}
+}
+
 func TestToTasksPreservesConfidenceForGETCallScheduling(t *testing.T) {
 	c, err := New(testNoProbeOptions())
 	if err != nil {
