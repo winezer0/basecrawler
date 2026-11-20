@@ -85,6 +85,7 @@ type task struct {
 	method         string
 	kind           string
 	evidence       string
+	confidence     string
 	params         []string
 	jsonBodyParams []string
 	paramValues    []base.ParamValue
@@ -392,11 +393,19 @@ func observedJSGETRequest(t task) bool {
 	return t.method == "GET" && t.evidence == "request-call" && strings.HasPrefix(t.source, "js-ast:")
 }
 
+// isApplicationDataRequest identifies requests that carry framework data or
+// protocol continuations instead of a navigable HTML page. They remain bounded
+// by MaxURLs and the crawl deadline, but must not spend the per-host HTML page
+// budget used by --mdp.
+func isApplicationDataRequest(t task) bool {
+	return t.kind == "rsc" || t.source == "next-data:route" || strings.HasPrefix(t.source, "svelte-data:")
+}
+
 func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	// -mdp：单 host 导航类 GET 候选数封顶。抓取前原子预留配额（check-then-act
 	// 在并发下会超卖）；已识别的静态资产与资源线索不计入。
 	// 预留即计数，失败或非 HTML 响应也会占用，因为响应类型需抓取后才能确定。
-	if c.opts.MaxPagesPerHost > 0 && !observedJSGETRequest(t) && (t.method == "" || t.method == "GET") &&
+	if c.opts.MaxPagesPerHost > 0 && !observedJSGETRequest(t) && !isApplicationDataRequest(t) && (t.method == "" || t.method == "GET") &&
 		!resourceTask(t) && !base.IsStaticAsset(t.url.String()) &&
 		!c.reservePageSlot(t.url.Host) {
 		c.noteCompletion("host_page_limit", 1)
@@ -886,6 +895,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			method:           r.Method,
 			kind:             r.Kind,
 			evidence:         r.Evidence,
+			confidence:       r.Confidence,
 			params:           r.Params,
 			jsonBodyParams:   r.JSONBodyParams,
 			paramValues:      r.ParamValues,

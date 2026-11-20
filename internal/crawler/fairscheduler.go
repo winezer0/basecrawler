@@ -14,9 +14,13 @@ func (c *Crawler) fairFrontier(in []task) []task {
 }
 
 func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) []task {
-	var resources, pages, protocols, hydration, deferred, contexts []task
+	var calls, resources, pages, protocols, hydration, deferred, contexts []task
 	for _, t := range in {
 		switch {
+		case prioritizedJSGETRequest(t):
+			// An explicit GET call is direct network evidence. Keep it in its own
+			// lane so resource, protocol, and navigation balancing cannot starve it.
+			calls = append(calls, t)
 		case t.source == "sourcemap:generated":
 			contexts = append(contexts, t)
 		case t.kind == "rsc":
@@ -50,7 +54,7 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		sort.SliceStable(lane, func(i, j int) bool { return lane[i].depth < lane[j].depth })
 		return lane
 	}
-	pages, resources, protocols, hydration, deferred = order(pages), order(resources), order(protocols), order(hydration), order(deferred)
+	calls, pages, resources, protocols, hydration, deferred = order(calls), order(pages), order(resources), order(protocols), order(hydration), order(deferred)
 	sort.SliceStable(protocols, func(i, j int) bool {
 		if protocols[i].depth != protocols[j].depth {
 			return protocols[i].depth < protocols[j].depth
@@ -77,13 +81,6 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 	sort.SliceStable(pages, func(i, j int) bool {
 		if pages[i].boost != pages[j].boost {
 			return pages[i].boost
-		}
-		// A parsed GET invocation is direct network evidence. Under a tight URL
-		// budget, send it before spending slots on unrelated page navigation.
-		iRequestCall := strings.EqualFold(pages[i].method, "GET") && pages[i].evidence == "request-call"
-		jRequestCall := strings.EqualFold(pages[j].method, "GET") && pages[j].evidence == "request-call"
-		if iRequestCall != jRequestCall {
-			return iRequestCall
 		}
 		// Explicit HTML navigation is stronger evidence than a route guessed
 		// from a bundle. Under a tight URL budget inspect observed links first.
@@ -139,7 +136,8 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		}
 	}
 	pages = reserveRelativeEndpointSlots(pages, c.schedulePages)
-	out := append(make([]task, 0, len(in)), contexts...)
+	out := append(make([]task, 0, len(in)), calls...)
+	out = append(out, contexts...)
 	r, p, q, h := 0, 0, 0, 0
 	slotsPending := hydrationSlots
 	if slotsPending > len(hydration) {
@@ -254,6 +252,10 @@ func deferredRouteTask(t task) bool {
 		t.source == "next-data:route" || strings.HasPrefix(t.source, "svelte-data:")
 }
 
+func prioritizedJSGETRequest(t task) bool {
+	return observedJSGETRequest(t) && t.confidence == "certain"
+}
+
 func branchKeys(t task) []string {
 	if t.url == nil {
 		return nil
@@ -328,7 +330,7 @@ func (c *Crawler) rememberSchedule(tasks []task) {
 			}
 			continue
 		}
-		if resourceTask(t) || t.kind == "rsc" || t.deferPage || t.source == "sourcemap:generated" {
+		if resourceTask(t) || t.kind == "rsc" || t.deferPage || t.source == "sourcemap:generated" || observedJSGETRequest(t) {
 			continue
 		}
 		c.schedulePages++

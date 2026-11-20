@@ -342,6 +342,56 @@ func TestCompletionMarksHostPageLimitOnAffectedURL(t *testing.T) {
 	t.Fatalf("host-limited child URL missing from completion: %+v", c.Completion().Unvisited)
 }
 
+func TestApplicationDataRequestsDoNotConsumeHostPageCap(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+		kind   string
+	}{
+		{name: "next-data", source: "next-data:route"},
+		{name: "svelte-data", source: "svelte-data:page"},
+		{name: "rsc", source: "next-rsc:segment", kind: "rsc"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var hits atomic.Int32
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				hits.Add(1)
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{}`)
+			}))
+			defer srv.Close()
+
+			opts := testNoProbeOptions()
+			opts.MaxPagesPerHost = 1
+			c, err := New(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+
+			u, err := url.Parse(srv.URL + "/data")
+			if err != nil {
+				t.Fatal(err)
+			}
+			c.mu.Lock()
+			c.pagesPerHost[u.Host] = opts.MaxPagesPerHost
+			c.mu.Unlock()
+
+			c.processOne(context.Background(), task{url: u, method: "GET", source: tc.source, kind: tc.kind, depth: 1})
+			if hits.Load() != 1 {
+				t.Fatalf("application data request was blocked by the HTML page cap: hits=%d completion=%+v", hits.Load(), c.Completion())
+			}
+			c.mu.Lock()
+			used := c.pagesPerHost[u.Host]
+			c.mu.Unlock()
+			if used != opts.MaxPagesPerHost {
+				t.Fatalf("application data request changed HTML page usage: got %d, want %d", used, opts.MaxPagesPerHost)
+			}
+		})
+	}
+}
+
 func TestTransportFailureEmitsPerURLErrorResult(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h, ok := w.(http.Hijacker)

@@ -79,14 +79,72 @@ func TestFairFrontierPrioritizesObservedGETCallsOverUnrelatedLinks(t *testing.T)
 	apiCall := priorityTask("/api/runtime-config", "js-ast:goja", false)
 	apiCall.method = "GET"
 	apiCall.evidence = "request-call"
+	apiCall.confidence = "certain"
+	secondCall := priorityTask("/api/session", "js-ast:goja", false)
+	secondCall.method = "GET"
+	secondCall.evidence = "request-call"
+	secondCall.confidence = "certain"
 	links := []task{
 		priorityTask("/docs/one", "a", false),
 		priorityTask("/docs/two", "a", false),
 		priorityTask("/docs/three", "a", false),
 	}
-	ordered := c.fairFrontier(append(links, apiCall))
-	if ordered[0].url.Path != apiCall.url.Path {
-		t.Fatalf("observed GET call was delayed behind unrelated links: %v", taskOrder(ordered))
+	resource := priorityTask("/assets/app.js", "script", false)
+	resource.kind = "resource"
+	protocol := priorityTask("/page.rsc", "next-rsc", false)
+	protocol.kind = "rsc"
+	hydration := priorityTask("/page.json", "next-data:route", true)
+	context := priorityTask("/generated/route", "sourcemap:generated", false)
+	candidates := append(links, resource, protocol, hydration, context)
+	candidates = append(candidates, apiCall, secondCall)
+	ordered := c.fairFrontier(candidates)
+	wantPrefix := []string{apiCall.url.Path, secondCall.url.Path}
+	for i, path := range wantPrefix {
+		if ordered[i].url.Path != path {
+			t.Fatalf("observed GET calls must precede unrelated scheduler lanes: got %v, want prefix %v", taskOrder(ordered), wantPrefix)
+		}
+	}
+}
+
+func TestFairFrontierDoesNotPrioritizeTemplateGETCalls(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	templateCall := priorityTask("/static/EXPR.md", "js-ast:goja", false)
+	templateCall.method = "GET"
+	templateCall.evidence = "request-call"
+	templateCall.confidence = "template"
+	link := priorityTask("/docs/observed", "a", false)
+	ordered := c.fairFrontier([]task{templateCall, link})
+	if ordered[0].url.Path != link.url.Path {
+		t.Fatalf("template URL candidate outranked observed navigation: %v", taskOrder(ordered))
+	}
+}
+
+func TestToTasksPreservesConfidenceForGETCallScheduling(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	baseURL, err := url.Parse("https://example.test/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.frontier.AddSeed(baseURL)
+	tasks := c.toTasks([]base.Request{{
+		Raw:        "/api/session",
+		Method:     "GET",
+		Source:     "js-ast:goja",
+		Evidence:   "request-call",
+		Confidence: "certain",
+	}}, baseURL, 1, baseURL.String())
+	if len(tasks) != 1 || !prioritizedJSGETRequest(tasks[0]) {
+		t.Fatalf("request confidence was not preserved for scheduling: %+v", tasks)
 	}
 }
 
