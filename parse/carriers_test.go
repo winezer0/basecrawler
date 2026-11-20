@@ -58,3 +58,19 @@ func TestDataAttrCarriers(t *testing.T) {
 		}
 	}
 }
+
+func TestDataAPIAttributePairsBecomeEndpointCandidates(t *testing.T) {
+	const body = `<runtime-action data-api-root="api" data-api-name="shadow"></runtime-action>
+<button data-api-root="api" data-api-name="frame"></button>
+<div data-api-root="/api/" data-api-name="nested"></div>
+<div data-api-root="api" data-api-name=""></div>`
+	got := raws(FromHTML(parseHTML(t, body), DefaultOptions()))
+	for _, want := range []string{"/api/shadow", "/api/frame", "/api/nested"} {
+		if !contains(got, want) {
+			t.Errorf("missing API endpoint %s; got %v", want, got)
+		}
+	}
+	if contains(got, "/api/") {
+		t.Errorf("empty data-api-name became a request: %v", got)
+	}
+}

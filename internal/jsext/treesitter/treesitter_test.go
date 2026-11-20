@@ -121,6 +121,20 @@ func TestDatasetRequestsAcrossFrameworkCompilerShapes(t *testing.T) {
 	}
 }
 
+func TestStaticRequestWithEncodedPrefixAndJoinedRoute(t *testing.T) {
+	src := []byte(`const prefix=String.fromCharCode(47,97,112,105,47);const route=["interaction","nested-scroll"].join("-");fetch(prefix+route);`)
+	reqs, err := Extract(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range reqs {
+		if req.URL == "/api/interaction-nested-scroll" {
+			return
+		}
+	}
+	t.Fatalf("failed to resolve constant request fragments: %+v", reqs)
+}
+
 // TestExtractInfersParams 锁定参数推断与 goja 对齐。
 func TestExtractInfersParams(t *testing.T) {
 	cases := []struct {

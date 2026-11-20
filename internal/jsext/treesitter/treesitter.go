@@ -11,6 +11,7 @@ package treesitter
 
 import (
 	"regexp"
+	"strconv"
 	"strings"
 
 	"github.com/odvcencio/gotreesitter"
@@ -637,6 +638,44 @@ func (e *extractor) eval(n *gotreesitter.Node) (string, bool) {
 	case "parenthesized_expression":
 		if c := namedChildren(n); len(c) == 1 {
 			return e.eval(c[0])
+		}
+	case "call_expression":
+		fn := n.ChildByFieldName("function", e.lang)
+		args := namedChildren(n.ChildByFieldName("arguments", e.lang))
+		if fn != nil && fn.Type(e.lang) == "member_expression" {
+			object := fn.ChildByFieldName("object", e.lang)
+			property := fn.ChildByFieldName("property", e.lang)
+			if property != nil && property.Text(e.src) == "fromCharCode" && object != nil && object.Text(e.src) == "String" {
+				var decoded strings.Builder
+				for _, arg := range args {
+					value, err := strconv.ParseInt(arg.Text(e.src), 0, 32)
+					if err != nil {
+						return "EXPR", false
+					}
+					decoded.WriteRune(rune(value))
+				}
+				return decoded.String(), len(args) > 0
+			}
+			if property != nil && property.Text(e.src) == "join" && object != nil && object.Type(e.lang) == "array" {
+				parts := namedChildren(object)
+				values := make([]string, 0, len(parts))
+				for _, part := range parts {
+					value, ok := e.eval(part)
+					if !ok {
+						return "EXPR", false
+					}
+					values = append(values, value)
+				}
+				separator := ","
+				if len(args) > 0 {
+					if value, ok := e.eval(args[0]); ok {
+						separator = value
+					} else {
+						return "EXPR", false
+					}
+				}
+				return strings.Join(values, separator), true
+			}
 		}
 	}
 	return "EXPR", false

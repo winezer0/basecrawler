@@ -71,6 +71,8 @@ var dataAttrSkipped = map[string]bool{
 	"data-cy":        true,
 	"data-reactid":   true,
 	"data-reactroot": true,
+	"data-api-root":  true,
+	"data-api-name":  true,
 	"data-v-app":     true,
 }
 
@@ -81,6 +83,18 @@ var dataAttrSkipped = map[string]bool{
 // 靠形状判定兜住，重复命中由下游去重。
 func dataAttrRequests(n *html.Node, tag string) []Request {
 	var out []Request
+	apiRoot, hasRoot := base.AttrVal(n, "data-api-root")
+	apiName, hasName := base.AttrVal(n, "data-api-name")
+	if hasRoot && hasName {
+		apiRoot = strings.TrimSpace(apiRoot)
+		apiName = strings.TrimSpace(apiName)
+		if apiRoot != "" && apiName != "" && !strings.ContainsAny(apiRoot+apiName, "?#") {
+			raw := "/" + strings.Trim(apiRoot, "/") + "/" + strings.Trim(apiName, "/")
+			if base.PathShaped(raw) {
+				out = append(out, Request{Raw: raw, Method: http.MethodGet, Source: tag, Attribute: "data-api-root+data-api-name", Tag: tag})
+			}
+		}
+	}
 	for _, a := range n.Attr {
 		key := strings.ToLower(a.Key)
 		if !strings.HasPrefix(key, "data-") || dataAttrSkipped[key] {
