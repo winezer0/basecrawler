@@ -127,7 +127,7 @@ func TestFairFrontierDoesNotPrioritizeTemplateGETCalls(t *testing.T) {
 	}
 }
 
-func TestFairFrontierReducesHydrationQuotaForBroadPageQueues(t *testing.T) {
+func TestFairFrontierCapsHydrationQuotaForBroadPageQueues(t *testing.T) {
 	c, err := New(testNoProbeOptions())
 	if err != nil {
 		t.Fatal(err)
@@ -145,7 +145,7 @@ func TestFairFrontierReducesHydrationQuotaForBroadPageQueues(t *testing.T) {
 		candidates = append(candidates, hydration)
 	}
 
-	ordered := c.fairFrontierWithHydrationSlots(candidates, 2)
+	ordered := c.fairFrontierWithHydrationSlots(candidates, 8)
 	if len(ordered) < 10 {
 		t.Fatalf("scheduler returned only %d tasks", len(ordered))
 	}
@@ -155,8 +155,8 @@ func TestFairFrontierReducesHydrationQuotaForBroadPageQueues(t *testing.T) {
 			hydrationInFirstTen++
 		}
 	}
-	if hydrationInFirstTen != 1 {
-		t.Fatalf("broad frontier should reserve one early hydration task; got %d in %v", hydrationInFirstTen, taskOrder(ordered[:10]))
+	if hydrationInFirstTen != 2 {
+		t.Fatalf("broad frontier should cap early hydration work at two tasks; got %d in %v", hydrationInFirstTen, taskOrder(ordered[:10]))
 	}
 }
 

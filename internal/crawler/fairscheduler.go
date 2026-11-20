@@ -51,11 +51,10 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		}
 	}
 	// When both the observed-page and framework-data frontiers are broad,
-	// reduce the hydration reservation from two slots to one. This keeps
-	// Next/Nuxt/Svelte data routes progressing while preventing them from
-	// consuming too much of a bounded crawl before explicit page URLs run.
-	if hydrationSlots > 1 && len(pages) >= 32 && len(hydration) >= 32 {
-		hydrationSlots = 1
+	// cap early hydration work at two tasks. A proportional reservation can
+	// consume too much of a bounded crawl before explicit page URLs run.
+	if hydrationSlots > 2 && len(pages) >= 32 && len(hydration) >= 32 {
+		hydrationSlots = 2
 	}
 	order := func(lane []task) []task {
 		if c.opts.StableHostQuota {
