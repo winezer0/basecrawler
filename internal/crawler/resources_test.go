@@ -78,3 +78,65 @@ func TestCanonicalLinkIsNotAResourceDependency(t *testing.T) {
 		t.Fatal("explicit resource ignored")
 	}
 }
+
+func TestMediaElementRequestsUseResourceLane(t *testing.T) {
+	cases := []struct {
+		source    string
+		attribute string
+		resource  bool
+	}{
+		{source: "img", attribute: "src", resource: true},
+		{source: "img", attribute: "srcset", resource: true},
+		{source: "source", attribute: "src", resource: true},
+		{source: "video", attribute: "poster", resource: true},
+		{source: "audio", attribute: "src", resource: true},
+		{source: "track", attribute: "src", resource: true},
+		{source: "body", attribute: "background", resource: true},
+		{source: "a", attribute: "href", resource: false},
+		{source: "iframe", attribute: "src", resource: false},
+		{source: "link", attribute: "href", resource: false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.source+"/"+tc.attribute, func(t *testing.T) {
+			task := priorityTask("/asset", tc.source, false)
+			task.attribute = tc.attribute
+			if got := resourceTask(task); got != tc.resource {
+				t.Fatalf("resourceTask()=%v, want %v", got, tc.resource)
+			}
+		})
+	}
+}
+
+func TestBroadNavigationFrontierReservesOnlyOneResourceSlot(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var candidates []task
+	for i := 0; i < 20; i++ {
+		candidates = append(candidates, priorityTask(fmt.Sprintf("/docs/page-%02d", i), "a", false))
+	}
+	for i := 0; i < 20; i++ {
+		image := priorityTask(fmt.Sprintf("/_next/image?asset=%02d", i), "img", false)
+		image.attribute = "src"
+		candidates = append(candidates, image)
+	}
+
+	ordered := c.fairFrontierWithHydrationSlots(candidates, 0)
+	if len(ordered) < 5 {
+		t.Fatalf("scheduler returned only %d tasks", len(ordered))
+	}
+	resources, pages := 0, 0
+	for _, current := range ordered[:5] {
+		if resourceTask(current) {
+			resources++
+		} else {
+			pages++
+		}
+	}
+	if resources != 1 || pages != 4 {
+		t.Fatalf("broad navigation should receive four of five slots; got resources=%d pages=%d order=%v", resources, pages, taskOrder(ordered[:5]))
+	}
+}

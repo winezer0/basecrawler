@@ -153,6 +153,11 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 	pages = reserveRelativeEndpointSlots(pages, c.schedulePages)
 	out := append(make([]task, 0, len(in)), calls...)
 	out = append(out, contexts...)
+	hasMediaResources, hasHTMLDependency := false, false
+	for _, dependency := range resources {
+		hasMediaResources = hasMediaResources || mediaResourceTask(dependency)
+		hasHTMLDependency = hasHTMLDependency || dependency.kind == "resource"
+	}
 	r, p, q, h := 0, 0, 0, 0
 	slotsPending := hydrationSlots
 	if slotsPending > len(hydration) {
@@ -161,21 +166,20 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 	for r < len(resources) || p < len(pages) || q < len(protocols) || slotsPending > 0 {
 		resourceSlots := 2
 		pageSlots := 3
-		// HTML imports initialize a document recursively (web components).
-		// Prefer finishing a small observed dependency graph, while retaining a
-		// page slot. Once a broad page frontier exists, keep dependencies moving
-		// but spend most slots on observed pages so a large component graph cannot
-		// starve navigation until the crawl deadline.
-		for _, dependency := range resources[r:] {
-			if dependency.kind == "resource" {
-				if len(pages)+len(hydration) >= 8 {
-					resourceSlots = 1
-					pageSlots = 4
-				} else {
-					resourceSlots = 4
-					pageSlots = 1
-				}
-				break
+		// HTML imports can expose routes, scripts, and nested components, so
+		// finish small dependency graphs early. Media assets have little route
+		// yield; when they coexist with a broad page frontier, keep one resource
+		// slot and spend the rest on observed pages.
+		if hasMediaResources && len(pages)+len(hydration) >= 8 {
+			resourceSlots = 1
+			pageSlots = 4
+		} else if hasHTMLDependency {
+			if len(pages)+len(hydration) >= 8 {
+				resourceSlots = 1
+				pageSlots = 4
+			} else {
+				resourceSlots = 4
+				pageSlots = 1
 			}
 		}
 		if q < len(protocols) {
@@ -352,6 +356,8 @@ func resourceLaneRank(t task) int {
 		return 1 // imported HTML can expose routes, scripts, and nested components
 	case strings.HasSuffix(path, ".css"):
 		return 3 // stylesheets usually reveal static assets rather than pages
+	case mediaResourceTask(t):
+		return 4 // media assets do not reveal navigation routes
 	default:
 		return 2 // recursively discovered scripts and other route-bearing dependencies
 	}

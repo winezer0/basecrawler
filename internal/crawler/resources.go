@@ -9,6 +9,9 @@ func resourceRequest(r base.Request) bool {
 	if r.Method != "" && r.Method != "GET" || r.Confidence != "" && r.Confidence != "certain" {
 		return false
 	}
+	if mediaResourceRequest(r) {
+		return true
+	}
 	// Bundler dependency tables can expose concrete module files without a
 	// syntactic import call. Keep them in the resource lane, unlike bare event
 	// names or symbol strings. Templates remain excluded by the guard above.
@@ -20,4 +23,22 @@ func resourceRequest(r base.Request) bool {
 }
 func resourceTask(t task) bool {
 	return resourceRequest(base.Request{Raw: t.url.String(), Method: t.method, Kind: t.kind, Source: t.source, Attribute: t.attribute})
+}
+
+func mediaResourceTask(t task) bool {
+	return mediaResourceRequest(base.Request{Method: t.method, Source: t.source, Attribute: t.attribute})
+}
+
+func mediaResourceRequest(r base.Request) bool {
+	switch strings.ToLower(r.Source) {
+	case "img", "source", "video", "audio", "track":
+		// Image proxy URLs may not have a file extension, so classify by their
+		// discovery provenance instead of the URL path.
+		return true
+	}
+	switch strings.ToLower(r.Attribute) {
+	case "background", "poster":
+		return true
+	}
+	return false
 }
