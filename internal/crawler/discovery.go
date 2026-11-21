@@ -69,8 +69,8 @@ func (c *Crawler) deferSelfGeneratedPathRequest(r base.Request, baseURL *url.URL
 		reason = "relative_path_self_expansion"
 		relativeEndpoint = true
 	} else if reference, err := url.Parse(referer); err == nil &&
-		isCanonicalSelfAlias(r.Source, r.Tag, r.Attribute, u, reference) {
-		reason = "canonical_self_alias"
+		isSelfURLSlashAlias(r.Source, r.Tag, r.Attribute, u, reference) {
+		reason = "self_url_slash_alias"
 	}
 	if reason == "" {
 		return false

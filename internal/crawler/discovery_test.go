@@ -185,7 +185,7 @@ func TestCanonicalSelfAliasIsRecordedButNotFetched(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		switch r.URL.Path {
 		case seedPath:
-			fmt.Fprintf(w, `<link rel="canonical" href="%s"><a href="details/">details</a>`, canonicalAliasPath)
+			fmt.Fprintf(w, `<link rel="canonical" href="%s"><meta property="og:url" content="%s"><a href="details/">details</a>`, canonicalAliasPath, canonicalAliasPath)
 		case canonicalAliasPath:
 			canonicalHits.Add(1)
 			fmt.Fprint(w, `<main>slash alias</main>`)
@@ -218,18 +218,19 @@ func TestCanonicalSelfAliasIsRecordedButNotFetched(t *testing.T) {
 	if canonicalHits.Load() != 0 || childHits.Load() != 1 {
 		t.Fatalf("canonical/child requests = %d/%d, want 0/1", canonicalHits.Load(), childHits.Load())
 	}
-	foundDiscovery, foundPending := false, false
+	foundLinkDiscovery, foundMetaDiscovery, foundPending := false, false, false
 	for _, row := range discoveries {
-		if strings.HasSuffix(row.URL, canonicalAliasPath) {
-			foundDiscovery = row.StatusCode == 0 && row.Tag == "link" && row.Attribute == "href"
+		if strings.HasSuffix(row.URL, canonicalAliasPath) && row.StatusCode == 0 {
+			foundLinkDiscovery = foundLinkDiscovery || row.Source == "link" && row.Tag == "link" && row.Attribute == "href"
+			foundMetaDiscovery = foundMetaDiscovery || row.Source == "meta-og:url" && row.Tag == "meta" && row.Attribute == "content"
 		}
 	}
 	for _, pending := range c.Completion().Unvisited {
 		if strings.HasSuffix(pending.URL, canonicalAliasPath) {
-			foundPending = pending.QueueState == "not_queued" && pending.Reason == "canonical_self_alias"
+			foundPending = pending.QueueState == "not_queued" && pending.Reason == "self_url_slash_alias"
 		}
 	}
-	if !foundDiscovery || !foundPending {
+	if !foundLinkDiscovery || !foundMetaDiscovery || !foundPending {
 		t.Fatalf("canonical alias was not accurately audited: discoveries=%+v pending=%+v", discoveries, c.Completion().Unvisited)
 	}
 }

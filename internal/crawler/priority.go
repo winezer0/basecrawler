@@ -50,10 +50,12 @@ func isSelfExpandingRelativeEndpoint(source, evidence string, candidate, referen
 	return hasRepeatedPathContext(candidate.EscapedPath()) || hasRepeatedPathContext(reference.EscapedPath())
 }
 
-// isCanonicalSelfAlias identifies a link-element href that points back to the
-// same document path using only a trailing-slash variant.
-func isCanonicalSelfAlias(source, tag, attribute string, candidate, reference *url.URL) bool {
-	if source != "link" || !strings.EqualFold(tag, "link") || !strings.EqualFold(attribute, "href") ||
+// isSelfURLSlashAlias identifies a canonical link or OpenGraph URL that points
+// back to the same document path using only a trailing-slash variant.
+func isSelfURLSlashAlias(source, tag, attribute string, candidate, reference *url.URL) bool {
+	linkElement := source == "link" && strings.EqualFold(tag, "link") && strings.EqualFold(attribute, "href")
+	openGraphURL := source == "meta-og:url" && strings.EqualFold(tag, "meta") && strings.EqualFold(attribute, "content")
+	if (!linkElement && !openGraphURL) ||
 		candidate == nil || reference == nil ||
 		!strings.EqualFold(candidate.Scheme, reference.Scheme) || !strings.EqualFold(candidate.Host, reference.Host) ||
 		candidate.RawQuery != reference.RawQuery || candidate.ForceQuery != reference.ForceQuery {
@@ -66,9 +68,9 @@ func isCanonicalSelfAlias(source, tag, attribute string, candidate, reference *u
 	return strings.TrimSuffix(candidatePath, "/") == strings.TrimSuffix(referencePath, "/")
 }
 
-// hasRepeatedPathContext catches a directory segment repeated three or more
-// times, or the same three-segment context recurring without overlap. Both
-// patterns can grow as relative paths are resolved against nested directories.
+// hasRepeatedPathContext catches repeated directory segments and recurring
+// two- or three-segment contexts. These cycles can grow as relative paths are
+// resolved against nested directories.
 func hasRepeatedPathContext(path string) bool {
 	segments := strings.Split(strings.Trim(path, "/"), "/")
 	for start := 0; start < len(segments); {
@@ -80,6 +82,19 @@ func hasRepeatedPathContext(path string) bool {
 			return true
 		}
 		start = end
+	}
+	if len(segments) >= 4 {
+		firstPairAt := make(map[string]int, len(segments)-1)
+		for i := 0; i+1 < len(segments); i++ {
+			key := strings.Join(segments[i:i+2], "\x00")
+			if previous, ok := firstPairAt[key]; ok {
+				if i-previous >= 2 {
+					return true
+				}
+				continue
+			}
+			firstPairAt[key] = i
+		}
 	}
 	if len(segments) < 6 {
 		return false

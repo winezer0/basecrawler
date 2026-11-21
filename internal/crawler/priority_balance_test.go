@@ -151,11 +151,19 @@ func TestSelfExpandingRelativeEndpointRequiresRepeatedContext(t *testing.T) {
 			want:      true,
 		},
 		{
-			name:      "short repetition is not enough",
+			name:      "two same-name segments are not enough",
 			source:    "inline-script:relative",
 			evidence:  "relative-endpoint",
-			candidate: "https://docs.example/docs/api/docs/api/",
+			candidate: "https://docs.example/docs/api/api/",
 			reference: "https://docs.example/docs/api/",
+		},
+		{
+			name:      "candidate repeats a two-segment context without overlap",
+			source:    "inline-script:relative",
+			evidence:  "relative-endpoint",
+			candidate: "https://docs.example/en/concepts/components/pages/utils/pages/utils/",
+			reference: "https://docs.example/en/concepts/components/pages/utils/",
+			want:      true,
 		},
 		{
 			name:      "observed link is outside heuristic",
@@ -183,10 +191,13 @@ func TestSelfExpandingRelativeEndpointRequiresRepeatedContext(t *testing.T) {
 	}
 }
 
-func TestCanonicalSelfAliasRequiresLinkElementAndSlashOnlyDifference(t *testing.T) {
+func TestSelfURLSlashAliasRequiresMetadataAndSlashOnlyDifference(t *testing.T) {
 	reference := mustURL(t, "https://docs.example/en/concepts/components/pages/pages/utils/")
-	if !isCanonicalSelfAlias("link", "link", "href", mustURL(t, "https://docs.example/en/concepts/components/pages/pages/utils"), reference) {
-		t.Fatal("same document path without a trailing slash should be a canonical self alias")
+	if !isSelfURLSlashAlias("link", "link", "href", mustURL(t, "https://docs.example/en/concepts/components/pages/pages/utils"), reference) {
+		t.Fatal("same document path without a trailing slash should be a self URL alias")
+	}
+	if !isSelfURLSlashAlias("meta-og:url", "meta", "content", mustURL(t, "https://docs.example/en/concepts/components/pages/pages/utils"), reference) {
+		t.Fatal("same OpenGraph URL with a trailing-slash difference should be a self URL alias")
 	}
 	for _, test := range []struct {
 		name      string
@@ -196,12 +207,13 @@ func TestCanonicalSelfAliasRequiresLinkElementAndSlashOnlyDifference(t *testing.
 		candidate string
 	}{
 		{name: "anchor", source: "link", tag: "a", attribute: "href", candidate: "https://docs.example/en/concepts/components/pages/pages/utils"},
+		{name: "wrong metadata source", source: "meta-description", tag: "meta", attribute: "content", candidate: "https://docs.example/en/concepts/components/pages/pages/utils"},
 		{name: "different path", source: "link", tag: "link", attribute: "href", candidate: "https://docs.example/en/concepts/components/pages/pages/other"},
-		{name: "different query", source: "link", tag: "link", attribute: "href", candidate: "https://docs.example/en/concepts/components/pages/pages/utils?view=all"},
+		{name: "different query", source: "meta-og:url", tag: "meta", attribute: "content", candidate: "https://docs.example/en/concepts/components/pages/pages/utils?view=all"},
 		{name: "different origin", source: "link", tag: "link", attribute: "href", candidate: "https://cdn.example/en/concepts/components/pages/pages/utils"},
 	} {
 		t.Run(test.name, func(t *testing.T) {
-			if isCanonicalSelfAlias(test.source, test.tag, test.attribute, mustURL(t, test.candidate), reference) {
+			if isSelfURLSlashAlias(test.source, test.tag, test.attribute, mustURL(t, test.candidate), reference) {
 				t.Fatalf("unexpected canonical alias: %s", test.candidate)
 			}
 		})
