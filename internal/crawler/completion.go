@@ -12,6 +12,8 @@ import (
 )
 
 // Completion describes bounded traversal, not proof that every site URL exists in output.
+// Complete tracks whether actionable traversal work was exhausted; response-status
+// warnings remain visible in Status and Reasons without implying queued work remains.
 type Completion struct {
 	Status            string             `json:"status"`
 	Complete          bool               `json:"complete"`
@@ -348,5 +350,22 @@ func (c *Crawler) Completion() Completion {
 		r.Unvisited = append(r.Unvisited, pending)
 	}
 	sort.Slice(r.Unvisited, func(i, j int) bool { return r.Unvisited[i].URL < r.Unvisited[j].URL })
+	queuedUnvisited := false
+	for _, pending := range r.Unvisited {
+		if pending.QueueState != "not_queued" {
+			queuedUnvisited = true
+			break
+		}
+	}
+	if queuedUnvisited {
+		r.Complete = false
+		if r.Status == "complete" {
+			r.Status = "limited"
+		}
+	} else if c.completionFinished && len(counts) == 1 && counts["http_status_error"] > 0 {
+		// Non-2xx responses are completed request attempts. Keep their warning,
+		// but do not report traversal as incomplete when the actionable queue drained.
+		r.Complete = true
+	}
 	return r
 }

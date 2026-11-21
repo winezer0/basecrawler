@@ -738,3 +738,7 @@ python -m unittest discover -s tools -p 'test_*.py' -v   # 基线工具纯函数
 `base.LimitReport`，解析器仍是纯函数，状态只存在于编排层。
 
 测试按层分布：`frontier` 测归一化与范围、`parse` 测各类载体的提取、internal/crawler 测完整链路与配额。
+
+## Crawl completion report
+
+The JSON report field completion.complete indicates whether actionable queue work was exhausted, while completion.status and completion.reasons preserve warnings. Non-2xx responses are completed request attempts; http_status_error alone does not mark traversal incomplete once no queued work remains. Queued or not-dispatched requests, timeouts, cancellations, and traversal or extraction limits keep completion.complete false.

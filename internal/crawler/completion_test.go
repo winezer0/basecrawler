@@ -236,7 +236,7 @@ func TestHTTP5xxResponseIsRecordedAfterRetries(t *testing.T) {
 		t.Fatalf("failed HTTP response missing from crawler results: %+v", results)
 	}
 	completion := c.Completion()
-	if completion.Status != "limited" || completion.Complete {
+	if completion.Status != "limited" || !completion.Complete {
 		t.Fatalf("HTTP status response should be a completed attempt with a warning: %+v", completion)
 	}
 	if len(completion.Reasons) != 1 || completion.Reasons[0].Code != "http_status_error" || completion.Reasons[0].Count != 1 {
@@ -244,6 +244,14 @@ func TestHTTP5xxResponseIsRecordedAfterRetries(t *testing.T) {
 	}
 	if completion.RequestsAttempted != 1 || completion.WireRequests != 3 || completion.RetryAttempts != 2 {
 		t.Fatalf("logical/wire/retry metrics = %+v", completion)
+	}
+	queuedURL, err := url.Parse(srv.URL + "/queued")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.trackPending([]task{{url: queuedURL}})
+	if completion := c.Completion(); completion.Complete {
+		t.Fatalf("HTTP warning must not hide queued work: %+v", completion)
 	}
 }
 
