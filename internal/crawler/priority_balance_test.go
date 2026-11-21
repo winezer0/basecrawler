@@ -135,6 +135,14 @@ func TestSelfExpandingRelativeEndpointRequiresRepeatedContext(t *testing.T) {
 			want:      true,
 		},
 		{
+			name:      "candidate repeats one directory segment three times",
+			source:    "inline-script:relative",
+			evidence:  "relative-endpoint",
+			candidate: "https://docs.example/en/concepts/components/pages/pages/pages/",
+			reference: "https://docs.example/en/concepts/components/pages/pages/",
+			want:      true,
+		},
+		{
 			name:      "short repetition is not enough",
 			source:    "inline-script:relative",
 			evidence:  "relative-endpoint",

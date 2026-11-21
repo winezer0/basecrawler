@@ -118,6 +118,64 @@ func TestSelfExpandingRelativeEndpointIsRecordedButNotFetched(t *testing.T) {
 	}
 }
 
+func TestRepeatedSingleSegmentRelativeEndpointIsRecordedButNotFetched(t *testing.T) {
+	const seedPath = "/en/concepts/components/pages/pages/"
+	const repeatedPath = "/en/concepts/components/pages/pages/pages/"
+	const normalPath = "/en/concepts/components/pages/pages/details/"
+	var normalHits, repeatedHits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case seedPath:
+			fmt.Fprint(w, `<script>const good = "details/"; const recursive = "pages/";</script>`)
+		case normalPath:
+			normalHits.Add(1)
+			fmt.Fprint(w, `<main>normal child</main>`)
+		case repeatedPath:
+			repeatedHits.Add(1)
+			fmt.Fprint(w, `<main>recursive child</main>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	opts := testNoProbeOptions()
+	opts.MaxDepth = 1
+	opts.Concurrency = 1
+	opts.MaxURLs = 20
+	opts.FollowRobots = false
+	opts.FollowSitemap = false
+	opts.FollowLLMS = false
+	var discoveries []Result
+	opts.OnDiscovery = func(r Result) { discoveries = append(discoveries, r) }
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Crawl(context.Background(), server.URL+seedPath); err != nil {
+		t.Fatal(err)
+	}
+	if normalHits.Load() != 1 || repeatedHits.Load() != 0 {
+		t.Fatalf("normal/repeated child requests = %d/%d, want 1/0", normalHits.Load(), repeatedHits.Load())
+	}
+	foundDiscovery, foundPending := false, false
+	for _, row := range discoveries {
+		if strings.HasSuffix(row.URL, repeatedPath) {
+			foundDiscovery = row.StatusCode == 0 && row.Source == "inline-script:relative"
+		}
+	}
+	for _, pending := range c.Completion().Unvisited {
+		if strings.HasSuffix(pending.URL, repeatedPath) {
+			foundPending = pending.QueueState == "not_queued" && pending.Reason == "relative_path_self_expansion"
+		}
+	}
+	if !foundDiscovery || !foundPending {
+		t.Fatalf("repeated segment was not accurately audited: discoveries=%+v pending=%+v", discoveries, c.Completion().Unvisited)
+	}
+}
+
 func TestSitemapDiscoveryIncludesURLsSkippedByFetchBudget(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) {

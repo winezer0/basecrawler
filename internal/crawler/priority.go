@@ -50,11 +50,21 @@ func isSelfExpandingRelativeEndpoint(source, evidence string, candidate, referen
 	return hasRepeatedPathContext(candidate.EscapedPath()) || hasRepeatedPathContext(reference.EscapedPath())
 }
 
-// hasRepeatedPathContext requires the same three-segment context to recur with
-// at least one segment between occurrences. This catches recursive relative
-// resolution while avoiding short, common repetitions such as /api/api/.
+// hasRepeatedPathContext catches a directory segment repeated three or more
+// times, or the same three-segment context recurring with a gap. Both patterns
+// can grow as relative paths are resolved against their own nested directory.
 func hasRepeatedPathContext(path string) bool {
 	segments := strings.Split(strings.Trim(path, "/"), "/")
+	for start := 0; start < len(segments); {
+		end := start + 1
+		for end < len(segments) && segments[end] == segments[start] {
+			end++
+		}
+		if end-start >= 3 {
+			return true
+		}
+		start = end
+	}
 	if len(segments) < 7 {
 		return false
 	}
