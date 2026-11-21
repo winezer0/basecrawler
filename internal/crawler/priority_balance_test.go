@@ -109,6 +109,64 @@ func TestRelativeEndpointPromotionRequiresPathContext(t *testing.T) {
 	}
 }
 
+func TestSelfExpandingRelativeEndpointRequiresRepeatedContext(t *testing.T) {
+	tests := []struct {
+		name      string
+		source    string
+		evidence  string
+		candidate string
+		reference string
+		want      bool
+	}{
+		{
+			name:      "candidate repeats a long context",
+			source:    "inline-script:relative",
+			evidence:  "relative-endpoint",
+			candidate: "https://docs.example/en/concepts/components/en-/en/concepts/components/pages/",
+			reference: "https://docs.example/en/concepts/components/",
+			want:      true,
+		},
+		{
+			name:      "child of already repeated context",
+			source:    "inline-json:nuxt-data:relative",
+			evidence:  "relative-endpoint",
+			candidate: "https://docs.example/en/concepts/components/en-/en/concepts/components/pages/",
+			reference: "https://docs.example/en/concepts/components/en-/en/concepts/components/",
+			want:      true,
+		},
+		{
+			name:      "short repetition is not enough",
+			source:    "inline-script:relative",
+			evidence:  "relative-endpoint",
+			candidate: "https://docs.example/docs/api/docs/api/",
+			reference: "https://docs.example/docs/api/",
+		},
+		{
+			name:      "observed link is outside heuristic",
+			source:    "link",
+			evidence:  "relative-endpoint",
+			candidate: "https://docs.example/en/concepts/components/en-/en/concepts/components/pages/",
+			reference: "https://docs.example/en/concepts/components/",
+		},
+		{
+			name:      "unrelated path is outside heuristic",
+			source:    "inline-script:relative",
+			evidence:  "relative-endpoint",
+			candidate: "https://docs.example/en/concepts/components/pages/",
+			reference: "https://docs.example/en/concepts/components/",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := isSelfExpandingRelativeEndpoint(tt.source, tt.evidence, mustURL(t, tt.candidate), mustURL(t, tt.reference))
+			if got != tt.want {
+				t.Fatalf("isSelfExpandingRelativeEndpoint() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
 func TestLargeNavigationFrontierGetsMorePageSlots(t *testing.T) {
 	var in []task
 	for i := 0; i < 40; i++ {

@@ -461,6 +461,9 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	navigationAllowed := c.opts.MaxDepth <= 0 || nextDepth <= c.opts.MaxDepth
 	var eligible []base.Request
 	for _, r := range reqs {
+		if c.deferSelfExpandingRelativeEndpoint(r, baseURL, nextDepth, res.URL.String()) {
+			continue
+		}
 		resource := c.opts.MaxResourceDepth > 0 && resourceRequest(r)
 		protocolContinuation := t.kind == "rsc" && r.Source == "next-rsc:segment"
 		if protocolContinuation || resource && t.resourceDepth < c.opts.MaxResourceDepth || !resource && navigationAllowed {
@@ -728,6 +731,9 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			r.Confidence = "clue"
 		}
 		if base.IsStaticAsset(r.Raw) && !sourceModuleLiteral {
+			continue
+		}
+		if c.deferSelfExpandingRelativeEndpoint(r, baseURL, depth, referer) {
 			continue
 		}
 		c.recordDiscovery(r, baseURL, depth, referer)

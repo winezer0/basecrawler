@@ -57,3 +57,16 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 	c.discoveries[string(key)] = struct{}{}
 	c.opts.OnDiscovery(result)
 }
+
+func (c *Crawler) deferSelfExpandingRelativeEndpoint(r base.Request, baseURL *url.URL, depth int, referer string) bool {
+	u, ok := c.frontier.Resolve(r.Raw, baseURL)
+	if !ok || !isSelfExpandingRelativeEndpoint(r.Source, r.Evidence, u, baseURL) {
+		return false
+	}
+	c.recordDiscovery(r, baseURL, depth, referer)
+	c.recordDeferredRequest(task{
+		url: u, method: r.Method, source: r.Source, evidence: r.Evidence,
+		depth: depth, referer: referer, relativeEndpoint: true,
+	}, "relative_path_self_expansion")
+	return true
+}

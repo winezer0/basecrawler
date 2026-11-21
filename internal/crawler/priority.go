@@ -40,6 +40,38 @@ func shouldPromoteRelativeEndpoint(source, evidence string, candidate, reference
 	return candidatePath == basePath || strings.HasPrefix(candidatePath, basePath+"/")
 }
 
+// isSelfExpandingRelativeEndpoint identifies relative-directory clues whose
+// candidate or referring page repeats a path context. The evidence/source
+// gate keeps this heuristic away from observed links and request calls.
+func isSelfExpandingRelativeEndpoint(source, evidence string, candidate, reference *url.URL) bool {
+	if !shouldPromoteRelativeEndpoint(source, evidence, candidate, reference) {
+		return false
+	}
+	return hasRepeatedPathContext(candidate.EscapedPath()) || hasRepeatedPathContext(reference.EscapedPath())
+}
+
+// hasRepeatedPathContext requires the same three-segment context to recur with
+// at least one segment between occurrences. This catches recursive relative
+// resolution while avoiding short, common repetitions such as /api/api/.
+func hasRepeatedPathContext(path string) bool {
+	segments := strings.Split(strings.Trim(path, "/"), "/")
+	if len(segments) < 7 {
+		return false
+	}
+	firstAt := make(map[string]int, len(segments)-2)
+	for i := 0; i+2 < len(segments); i++ {
+		key := strings.Join(segments[i:i+3], "\x00")
+		if previous, ok := firstAt[key]; ok {
+			if i-previous >= 4 {
+				return true
+			}
+			continue
+		}
+		firstAt[key] = i
+	}
+	return false
+}
+
 // orderTasks 在每一层内做稳定分区：静态资源与常规链接在前，
 // 「可以晚一点抓」的页面类任务在后。
 //
