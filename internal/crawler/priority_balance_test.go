@@ -143,6 +143,14 @@ func TestSelfExpandingRelativeEndpointRequiresRepeatedContext(t *testing.T) {
 			want:      true,
 		},
 		{
+			name:      "candidate repeats a three-segment context without a gap",
+			source:    "inline-script:relative",
+			evidence:  "relative-endpoint",
+			candidate: "https://docs.example/en/concepts/components/pages/pages/utils/pages/pages/utils/",
+			reference: "https://docs.example/en/concepts/components/pages/pages/utils/",
+			want:      true,
+		},
+		{
 			name:      "short repetition is not enough",
 			source:    "inline-script:relative",
 			evidence:  "relative-endpoint",
@@ -170,6 +178,31 @@ func TestSelfExpandingRelativeEndpointRequiresRepeatedContext(t *testing.T) {
 			got := isSelfExpandingRelativeEndpoint(tt.source, tt.evidence, mustURL(t, tt.candidate), mustURL(t, tt.reference))
 			if got != tt.want {
 				t.Fatalf("isSelfExpandingRelativeEndpoint() = %v, want %v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCanonicalSelfAliasRequiresLinkElementAndSlashOnlyDifference(t *testing.T) {
+	reference := mustURL(t, "https://docs.example/en/concepts/components/pages/pages/utils/")
+	if !isCanonicalSelfAlias("link", "link", "href", mustURL(t, "https://docs.example/en/concepts/components/pages/pages/utils"), reference) {
+		t.Fatal("same document path without a trailing slash should be a canonical self alias")
+	}
+	for _, test := range []struct {
+		name      string
+		source    string
+		tag       string
+		attribute string
+		candidate string
+	}{
+		{name: "anchor", source: "link", tag: "a", attribute: "href", candidate: "https://docs.example/en/concepts/components/pages/pages/utils"},
+		{name: "different path", source: "link", tag: "link", attribute: "href", candidate: "https://docs.example/en/concepts/components/pages/pages/other"},
+		{name: "different query", source: "link", tag: "link", attribute: "href", candidate: "https://docs.example/en/concepts/components/pages/pages/utils?view=all"},
+		{name: "different origin", source: "link", tag: "link", attribute: "href", candidate: "https://cdn.example/en/concepts/components/pages/pages/utils"},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			if isCanonicalSelfAlias(test.source, test.tag, test.attribute, mustURL(t, test.candidate), reference) {
+				t.Fatalf("unexpected canonical alias: %s", test.candidate)
 			}
 		})
 	}

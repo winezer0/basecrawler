@@ -176,6 +176,64 @@ func TestRepeatedSingleSegmentRelativeEndpointIsRecordedButNotFetched(t *testing
 	}
 }
 
+func TestCanonicalSelfAliasIsRecordedButNotFetched(t *testing.T) {
+	const seedPath = "/en/concepts/components/pages/pages/utils/"
+	const canonicalAliasPath = "/en/concepts/components/pages/pages/utils"
+	const childPath = "/en/concepts/components/pages/pages/utils/details/"
+	var canonicalHits, childHits atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case seedPath:
+			fmt.Fprintf(w, `<link rel="canonical" href="%s"><a href="details/">details</a>`, canonicalAliasPath)
+		case canonicalAliasPath:
+			canonicalHits.Add(1)
+			fmt.Fprint(w, `<main>slash alias</main>`)
+		case childPath:
+			childHits.Add(1)
+			fmt.Fprint(w, `<main>real child</main>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+
+	opts := testNoProbeOptions()
+	opts.MaxDepth = 1
+	opts.Concurrency = 1
+	opts.MaxURLs = 20
+	opts.FollowRobots = false
+	opts.FollowSitemap = false
+	opts.FollowLLMS = false
+	var discoveries []Result
+	opts.OnDiscovery = func(r Result) { discoveries = append(discoveries, r) }
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Crawl(context.Background(), server.URL+seedPath); err != nil {
+		t.Fatal(err)
+	}
+	if canonicalHits.Load() != 0 || childHits.Load() != 1 {
+		t.Fatalf("canonical/child requests = %d/%d, want 0/1", canonicalHits.Load(), childHits.Load())
+	}
+	foundDiscovery, foundPending := false, false
+	for _, row := range discoveries {
+		if strings.HasSuffix(row.URL, canonicalAliasPath) {
+			foundDiscovery = row.StatusCode == 0 && row.Tag == "link" && row.Attribute == "href"
+		}
+	}
+	for _, pending := range c.Completion().Unvisited {
+		if strings.HasSuffix(pending.URL, canonicalAliasPath) {
+			foundPending = pending.QueueState == "not_queued" && pending.Reason == "canonical_self_alias"
+		}
+	}
+	if !foundDiscovery || !foundPending {
+		t.Fatalf("canonical alias was not accurately audited: discoveries=%+v pending=%+v", discoveries, c.Completion().Unvisited)
+	}
+}
+
 func TestSitemapDiscoveryIncludesURLsSkippedByFetchBudget(t *testing.T) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/robots.txt", func(w http.ResponseWriter, r *http.Request) {

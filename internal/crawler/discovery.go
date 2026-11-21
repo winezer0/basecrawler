@@ -58,15 +58,27 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 	c.opts.OnDiscovery(result)
 }
 
-func (c *Crawler) deferSelfExpandingRelativeEndpoint(r base.Request, baseURL *url.URL, depth int, referer string) bool {
+func (c *Crawler) deferSelfGeneratedPathRequest(r base.Request, baseURL *url.URL, depth int, referer string) bool {
 	u, ok := c.frontier.Resolve(r.Raw, baseURL)
-	if !ok || !isSelfExpandingRelativeEndpoint(r.Source, r.Evidence, u, baseURL) {
+	if !ok {
+		return false
+	}
+	reason := ""
+	relativeEndpoint := false
+	if isSelfExpandingRelativeEndpoint(r.Source, r.Evidence, u, baseURL) {
+		reason = "relative_path_self_expansion"
+		relativeEndpoint = true
+	} else if reference, err := url.Parse(referer); err == nil &&
+		isCanonicalSelfAlias(r.Source, r.Tag, r.Attribute, u, reference) {
+		reason = "canonical_self_alias"
+	}
+	if reason == "" {
 		return false
 	}
 	c.recordDiscovery(r, baseURL, depth, referer)
 	c.recordDeferredRequest(task{
 		url: u, method: r.Method, source: r.Source, evidence: r.Evidence,
-		depth: depth, referer: referer, relativeEndpoint: true,
-	}, "relative_path_self_expansion")
+		depth: depth, referer: referer, relativeEndpoint: relativeEndpoint,
+	}, reason)
 	return true
 }

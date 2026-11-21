@@ -50,9 +50,25 @@ func isSelfExpandingRelativeEndpoint(source, evidence string, candidate, referen
 	return hasRepeatedPathContext(candidate.EscapedPath()) || hasRepeatedPathContext(reference.EscapedPath())
 }
 
+// isCanonicalSelfAlias identifies a link-element href that points back to the
+// same document path using only a trailing-slash variant.
+func isCanonicalSelfAlias(source, tag, attribute string, candidate, reference *url.URL) bool {
+	if source != "link" || !strings.EqualFold(tag, "link") || !strings.EqualFold(attribute, "href") ||
+		candidate == nil || reference == nil ||
+		!strings.EqualFold(candidate.Scheme, reference.Scheme) || !strings.EqualFold(candidate.Host, reference.Host) ||
+		candidate.RawQuery != reference.RawQuery || candidate.ForceQuery != reference.ForceQuery {
+		return false
+	}
+	candidatePath, referencePath := candidate.EscapedPath(), reference.EscapedPath()
+	if candidatePath == referencePath || strings.HasSuffix(candidatePath, "/") == strings.HasSuffix(referencePath, "/") {
+		return false
+	}
+	return strings.TrimSuffix(candidatePath, "/") == strings.TrimSuffix(referencePath, "/")
+}
+
 // hasRepeatedPathContext catches a directory segment repeated three or more
-// times, or the same three-segment context recurring with a gap. Both patterns
-// can grow as relative paths are resolved against their own nested directory.
+// times, or the same three-segment context recurring without overlap. Both
+// patterns can grow as relative paths are resolved against nested directories.
 func hasRepeatedPathContext(path string) bool {
 	segments := strings.Split(strings.Trim(path, "/"), "/")
 	for start := 0; start < len(segments); {
@@ -65,14 +81,14 @@ func hasRepeatedPathContext(path string) bool {
 		}
 		start = end
 	}
-	if len(segments) < 7 {
+	if len(segments) < 6 {
 		return false
 	}
 	firstAt := make(map[string]int, len(segments)-2)
 	for i := 0; i+2 < len(segments); i++ {
 		key := strings.Join(segments[i:i+3], "\x00")
 		if previous, ok := firstAt[key]; ok {
-			if i-previous >= 4 {
+			if i-previous >= 3 {
 				return true
 			}
 			continue
