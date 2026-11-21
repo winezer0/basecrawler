@@ -5,9 +5,32 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
+
+	"github.com/winezer0/basecrawler/fetcher"
 )
+
+func TestRememberModuleCachesBeyondSmallBundleCount(t *testing.T) {
+	c := &Crawler{opts: &Options{RouteExec: true}}
+	for i := 0; i < 40; i++ {
+		u, err := url.Parse(fmt.Sprintf("https://example.test/module-%02d.js", i))
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.rememberModule(&fetcher.Response{
+			URL: u, StatusCode: http.StatusOK, ContentType: "application/javascript",
+			Body: []byte("export const moduleValue = true;"),
+		}, task{url: u})
+	}
+	if got := len(c.moduleBodies); got != 40 {
+		t.Fatalf("cached modules = %d, want all 40", got)
+	}
+	if got := c.completionReasons["module_cache_limit"]; got != 0 {
+		t.Fatalf("module cache unexpectedly limited: %d", got)
+	}
+}
 
 func TestCrawlReplaysRouteEntryWithDownloadedDependency(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

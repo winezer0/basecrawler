@@ -9,6 +9,11 @@ import (
 	"github.com/winezer0/basecrawler/parse"
 )
 
+const (
+	maxCachedModuleCount = 128
+	maxCachedModuleBytes = 32 << 20
+)
+
 // Only successfully downloaded scripts are eligible. This cache neither
 // bypasses the fetch budget/scope nor recursively downloads dependencies.
 func (c *Crawler) rememberModule(res *fetcher.Response, t task) {
@@ -25,7 +30,7 @@ func (c *Crawler) rememberModule(res *fetcher.Response, t task) {
 	if _, ok := c.moduleBodies[key]; ok {
 		return
 	}
-	if len(c.moduleBodies) >= 32 || c.moduleBytes+len(res.Body) > 8<<20 {
+	if len(c.moduleBodies) >= maxCachedModuleCount || c.moduleBytes+len(res.Body) > maxCachedModuleBytes {
 		c.noteCompletion("module_cache_limit", 1)
 		return
 	}
