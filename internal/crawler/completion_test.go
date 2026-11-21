@@ -10,6 +10,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/winezer0/basecrawler/fetcher"
 )
 
 func TestExecutionSourceLimitPreservesStaticRoutes(t *testing.T) {
@@ -319,9 +321,77 @@ func TestCompletionRecordsExplicitRequestMethod(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.beginRequest(task{url: u, method: "post"})
-	got := c.requestAttempts[u.String()]
+	got := c.requestAttempts[requestIdentity("POST", u.String())]
 	if got.Method != "POST" {
 		t.Fatalf("request method = %q, want POST", got.Method)
+	}
+}
+
+func TestCompletionRetainsMethodForPendingTargetsAndDoesNotGuessReasons(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	u, err := url.Parse("https://example.test/api/action")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.trackPending([]task{{url: u, method: "POST", source: "form"}})
+	c.noteCompletion("host_page_limit", 1)
+	c.finishCompletion(context.Background(), nil)
+
+	completion := c.Completion()
+	if len(completion.Unvisited) != 1 {
+		t.Fatalf("pending targets = %+v, want one", completion.Unvisited)
+	}
+	pending := completion.Unvisited[0]
+	if pending.Method != "POST" || pending.Reason != "not_dispatched" {
+		t.Fatalf("pending method/reason = %q/%q, want POST/not_dispatched", pending.Method, pending.Reason)
+	}
+}
+
+func TestCompletionSeparatesPendingMethodsAndCapturesResponseEvidence(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	u, err := url.Parse("https://example.test/flight?_rsc=abc")
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.trackPending([]task{
+		{url: u, method: "GET", source: "next-rsc:segment"},
+		{url: u, method: "POST", source: "form"},
+	})
+	task := task{url: u, method: "POST", source: "form", headers: map[string]string{
+		"RSC": "1", "Next-Router-State-Tree": "root", "Authorization": "private",
+	}}
+	c.beginRequest(task)
+	c.finishRequest(task, &fetcher.Response{
+		URL: u, StatusCode: http.StatusOK, ContentType: "text/x-component", Truncated: true,
+	}, nil)
+	c.finishCompletion(context.Background(), nil)
+
+	completion := c.Completion()
+	if len(completion.Requests) != 1 || completion.Requests[0].Method != "POST" {
+		t.Fatalf("request evidence = %+v, want one POST attempt", completion.Requests)
+	}
+	attempt := completion.Requests[0]
+	if attempt.ContentType != "text/x-component" || !attempt.Truncated {
+		t.Fatalf("response evidence = %+v, want content type and truncation", attempt)
+	}
+	if attempt.ProtocolHeaders["rsc"] != "1" || attempt.ProtocolHeaders["next-router-state-tree"] != "root" {
+		t.Fatalf("protocol headers = %+v", attempt.ProtocolHeaders)
+	}
+	if _, leaked := attempt.ProtocolHeaders["authorization"]; leaked {
+		t.Fatalf("non-protocol header leaked into completion evidence: %+v", attempt.ProtocolHeaders)
+	}
+	if len(completion.Unvisited) != 1 || completion.Unvisited[0].Method != "GET" {
+		t.Fatalf("other method should remain pending: %+v", completion.Unvisited)
 	}
 }
 

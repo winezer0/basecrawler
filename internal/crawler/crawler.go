@@ -418,7 +418,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 		!resourceTask(t) && !base.IsStaticAsset(t.url.String()) &&
 		!c.reservePageSlot(t.url.Host) {
 		c.noteCompletion("host_page_limit", 1)
-		c.markPendingReason(t.url, "host_page_limit")
+		c.markPendingReason(t.method, t.url, "host_page_limit")
 		return nil
 	}
 	c.beginRequest(t)
@@ -469,11 +469,13 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 		}
 		if !base.IsStaticAsset(r.Raw) {
 			c.recordDiscovery(r, baseURL, nextDepth, res.URL.String())
-		}
-		if resource {
-			c.noteCompletion("resource_depth_limit", 1)
-		} else {
-			c.noteCompletion("depth_boundary", 1)
+			if resource {
+				c.noteCompletion("resource_depth_limit", 1)
+				c.recordDeferred(r, baseURL, nextDepth, res.URL.String(), "resource_depth_limit")
+			} else {
+				c.noteCompletion("depth_boundary", 1)
+				c.recordDeferred(r, baseURL, nextDepth, res.URL.String(), "depth_limit")
+			}
 		}
 	}
 	reqs = eligible
@@ -752,6 +754,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		if r.Confidence == "clue" {
 			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
 				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source, Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer, Confidence: "clue", Evidence: r.Evidence, Params: r.Params, JSONBodyParams: r.JSONBodyParams})
+				c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, "confidence_clue")
 			}
 			continue
 		}
@@ -762,6 +765,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
 				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source,
 					Depth: depth, Referer: referer, Confidence: "clue", Evidence: r.Evidence})
+				c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, "source_module_literal")
 			}
 			continue
 		}
@@ -776,6 +780,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			u, ok = c.frontier.Push(r.Raw, baseURL)
 		}
 		if !ok {
+			c.recordDeferred(r, baseURL, depth, referer, "frontier_rejected_or_duplicate")
 			continue
 		}
 		// js-ast 来源的高噪音候选分两类处理（I-1 实测数据 + M 批次修正）：
@@ -806,6 +811,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// 解析出来是 `/static/js/chunk-EXPR.EXPR.js`，纯属噪音。
 		if r.Confidence == "template" &&
 			!strings.HasPrefix(r.Raw, "/") && !strings.HasPrefix(r.Raw, "http") {
+			c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, "relative_template")
 			continue
 		}
 		// 带参数占位的前端路由（/user/:id、/files/*）只报告形状，不发请求：
@@ -821,6 +827,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 				Kind:       "route",
 				Confidence: "clue",
 			})
+			c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, "route_template")
 			// 开关打开时用占位值展开一次。静态爬取拿不到参数取值，
 			// 但 `/user/1` 这类地址往往与真实记录走同一套模板，
 			// 从而把内页背后的接口调用暴露出来。配额由 MaxRouteExpand 限制。
@@ -859,6 +866,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 				JSONBodyParams: r.JSONBodyParams,
 				ParamValues:    r.ParamValues,
 			})
+			c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, "template_candidate")
 			continue
 		}
 		// 非 GET 候选（表单 action 等）同样只作为「接口形状」输出，
@@ -881,6 +889,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 				JSONBodyParams: r.JSONBodyParams,
 				ParamValues:    r.ParamValues,
 			})
+			c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, "non_get_interface")
 			// 授权场景下库调用方可额外按 GET 语义抓一次 action 地址，
 			// 用于发现页面背后的链接；404 由 isProbeSource 丢弃。
 			if c.opts.FollowFormActions {

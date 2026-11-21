@@ -23,6 +23,7 @@ func (c *Crawler) crawlDepthFirst(ctx context.Context, seeds, bootstrap []task) 
 		c.mu.Unlock()
 		if limited {
 			c.noteCompletion("url_limit", 1)
+			c.markAllPending("url_limit")
 			return
 		}
 		next := c.runLevel(ctx, []task{t})

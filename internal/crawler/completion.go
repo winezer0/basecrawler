@@ -27,28 +27,66 @@ type Completion struct {
 // RequestAttempt records the requested URL separately from the final URL
 // reached after redirects, including requests interrupted by the crawl limit.
 type RequestAttempt struct {
-	Sequence         int    `json:"sequence"`
-	RequestedURL     string `json:"requested_url"`
-	FinalURL         string `json:"final_url,omitempty"`
-	Method           string `json:"method"`
-	Referer          string `json:"referer,omitempty"`
-	Source           string `json:"source,omitempty"`
-	Evidence         string `json:"evidence,omitempty"`
-	Depth            int    `json:"depth"`
-	RelativeEndpoint bool   `json:"relative_endpoint,omitempty"`
-	StatusCode       int    `json:"http_status,omitempty"`
-	State            string `json:"state"`
-	Error            string `json:"error,omitempty"`
+	Sequence         int               `json:"sequence"`
+	RequestedURL     string            `json:"requested_url"`
+	FinalURL         string            `json:"final_url,omitempty"`
+	Method           string            `json:"method"`
+	Referer          string            `json:"referer,omitempty"`
+	Source           string            `json:"source,omitempty"`
+	Evidence         string            `json:"evidence,omitempty"`
+	Depth            int               `json:"depth"`
+	RelativeEndpoint bool              `json:"relative_endpoint,omitempty"`
+	StatusCode       int               `json:"http_status,omitempty"`
+	ContentType      string            `json:"content_type,omitempty"`
+	Truncated        bool              `json:"truncated,omitempty"`
+	ProtocolHeaders  map[string]string `json:"protocol_headers,omitempty"`
+	State            string            `json:"state"`
+	Error            string            `json:"error,omitempty"`
 }
 
 type PendingRequest struct {
 	URL              string `json:"url"`
+	Method           string `json:"method"`
+	QueueState       string `json:"queue_state"`
 	Referer          string `json:"referer,omitempty"`
 	Source           string `json:"source,omitempty"`
 	Evidence         string `json:"evidence,omitempty"`
 	Depth            int    `json:"depth"`
 	RelativeEndpoint bool   `json:"relative_endpoint,omitempty"`
 	Reason           string `json:"reason"`
+}
+
+func requestMethod(method string) string {
+	method = strings.ToUpper(strings.TrimSpace(method))
+	if method == "" {
+		return "GET"
+	}
+	return method
+}
+
+func requestIdentity(method, rawURL string) string {
+	return requestMethod(method) + "\x00" + rawURL
+}
+
+func protocolRequestHeaders(headers map[string]string) map[string]string {
+	if len(headers) == 0 {
+		return nil
+	}
+	allowed := map[string]struct{}{
+		"rsc": {}, "next-router-prefetch": {}, "next-router-segment-prefetch": {},
+		"next-router-state-tree": {}, "next-url": {}, "x-deployment-id": {},
+	}
+	result := make(map[string]string)
+	for name, value := range headers {
+		name = strings.ToLower(strings.TrimSpace(name))
+		if _, ok := allowed[name]; ok {
+			result[name] = value
+		}
+	}
+	if len(result) == 0 {
+		return nil
+	}
+	return result
 }
 
 func (c *Crawler) trackPending(tasks []task) {
@@ -61,26 +99,63 @@ func (c *Crawler) trackPending(tasks []task) {
 		if t.url == nil {
 			continue
 		}
-		if c.attemptedURLs[t.url.String()] {
+		method := requestMethod(t.method)
+		key := requestIdentity(method, t.url.String())
+		if c.attemptedURLs[key] {
 			continue
 		}
-		key := t.url.String()
 		pending := PendingRequest{
-			URL: key, Referer: t.referer, Source: t.source,
+			URL: t.url.String(), Method: method, QueueState: "queued", Referer: t.referer, Source: t.source,
 			Evidence: t.evidence, Depth: t.depth, RelativeEndpoint: t.relativeEndpoint,
 		}
-		if previous, ok := c.pendingRequests[key]; ok {
+		if previous, ok := c.pendingRequests[key]; ok && previous.QueueState != "not_queued" {
 			pending.Reason = previous.Reason
 		}
 		c.pendingRequests[key] = pending
 	}
 }
 
+func (c *Crawler) recordDeferredRequest(t task, reason string) {
+	if t.url == nil || reason == "" {
+		return
+	}
+	method := requestMethod(t.method)
+	key := requestIdentity(method, t.url.String())
+	c.completionMu.Lock()
+	defer c.completionMu.Unlock()
+	if c.pendingRequests == nil {
+		c.pendingRequests = map[string]PendingRequest{}
+	}
+	if c.attemptedURLs[key] {
+		return
+	}
+	if existing, ok := c.pendingRequests[key]; ok && existing.QueueState != "not_queued" {
+		return
+	}
+	c.pendingRequests[key] = PendingRequest{
+		URL: t.url.String(), Method: method, QueueState: "not_queued",
+		Referer: t.referer, Source: t.source, Evidence: t.evidence,
+		Depth: t.depth, RelativeEndpoint: t.relativeEndpoint, Reason: reason,
+	}
+}
+
+func (c *Crawler) recordDeferred(r base.Request, baseURL *url.URL, depth int, referer, reason string) {
+	u, ok := c.frontier.Resolve(r.Raw, baseURL)
+	if !ok {
+		return
+	}
+	c.recordDeferredRequest(task{
+		url: u, method: r.Method, source: r.Source, evidence: r.Evidence,
+		depth: depth, referer: referer,
+		relativeEndpoint: shouldPromoteRelativeEndpoint(r.Source, r.Evidence, u, baseURL),
+	}, reason)
+}
+
 func (c *Crawler) beginRequest(t task) {
 	if t.url == nil {
 		return
 	}
-	key := t.url.String()
+	key := requestIdentity(t.method, t.url.String())
 	c.completionMu.Lock()
 	defer c.completionMu.Unlock()
 	c.requestsAttempted++
@@ -92,19 +167,17 @@ func (c *Crawler) beginRequest(t task) {
 	if c.requestAttempts == nil {
 		c.requestAttempts = map[string]RequestAttempt{}
 	}
-	method := strings.ToUpper(strings.TrimSpace(t.method))
-	if method == "" {
-		method = "GET"
-	}
+	method := requestMethod(t.method)
 	c.requestAttempts[key] = RequestAttempt{
 		Sequence:         c.requestsAttempted,
-		RequestedURL:     key,
+		RequestedURL:     t.url.String(),
 		Method:           method,
 		Referer:          t.referer,
 		Source:           t.source,
 		Evidence:         t.evidence,
 		Depth:            t.depth,
 		RelativeEndpoint: t.relativeEndpoint,
+		ProtocolHeaders:  protocolRequestHeaders(t.headers),
 		State:            "in_flight",
 	}
 }
@@ -113,7 +186,7 @@ func (c *Crawler) finishRequest(t task, res *fetcher.Response, err error) {
 	if t.url == nil {
 		return
 	}
-	key := t.url.String()
+	key := requestIdentity(t.method, t.url.String())
 	c.completionMu.Lock()
 	defer c.completionMu.Unlock()
 	attempt, ok := c.requestAttempts[key]
@@ -137,19 +210,22 @@ func (c *Crawler) finishRequest(t task, res *fetcher.Response, err error) {
 			attempt.FinalURL = res.URL.String()
 		}
 		attempt.StatusCode = res.StatusCode
+		attempt.ContentType = res.ContentType
+		attempt.Truncated = res.Truncated
 	}
 	c.requestAttempts[key] = attempt
 }
 
-func (c *Crawler) markPendingReason(u *url.URL, reason string) {
+func (c *Crawler) markPendingReason(method string, u *url.URL, reason string) {
 	if u == nil || reason == "" {
 		return
 	}
 	c.completionMu.Lock()
 	defer c.completionMu.Unlock()
-	if pending, ok := c.pendingRequests[u.String()]; ok {
+	key := requestIdentity(method, u.String())
+	if pending, ok := c.pendingRequests[key]; ok && pending.QueueState != "not_queued" {
 		pending.Reason = reason
-		c.pendingRequests[u.String()] = pending
+		c.pendingRequests[key] = pending
 	}
 }
 
@@ -160,7 +236,7 @@ func (c *Crawler) markAllPending(reason string) {
 	c.completionMu.Lock()
 	defer c.completionMu.Unlock()
 	for key, pending := range c.pendingRequests {
-		if pending.Reason == "" || pending.Reason == "not_dispatched" {
+		if pending.QueueState != "not_queued" && (pending.Reason == "" || pending.Reason == "not_dispatched") {
 			pending.Reason = reason
 			c.pendingRequests[key] = pending
 		}
@@ -230,7 +306,12 @@ func (c *Crawler) Completion() Completion {
 	for _, attempt := range c.requestAttempts {
 		r.Requests = append(r.Requests, attempt)
 	}
-	sort.Slice(r.Requests, func(i, j int) bool { return r.Requests[i].RequestedURL < r.Requests[j].RequestedURL })
+	sort.Slice(r.Requests, func(i, j int) bool {
+		if r.Requests[i].RequestedURL == r.Requests[j].RequestedURL {
+			return r.Requests[i].Method < r.Requests[j].Method
+		}
+		return r.Requests[i].RequestedURL < r.Requests[j].RequestedURL
+	})
 	counts := map[string]int{}
 	for code, count := range c.completionReasons {
 		counts[code] = count
@@ -260,15 +341,9 @@ func (c *Crawler) Completion() Completion {
 		r.Status = "not_finished"
 		r.Complete = false
 	}
-	reason := "not_dispatched"
-	for _, code := range []string{"url_limit", "host_page_limit", "timeout", "canceled"} {
-		if counts[code] > 0 {
-			reason = code
-		}
-	}
 	for _, pending := range c.pendingRequests {
-		if pending.Reason == "" {
-			pending.Reason = reason
+		if pending.Reason == "" && pending.QueueState != "not_queued" {
+			pending.Reason = "not_dispatched"
 		}
 		r.Unvisited = append(r.Unvisited, pending)
 	}

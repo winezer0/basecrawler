@@ -23,6 +23,7 @@ func (c *Crawler) runResourceLevel(ctx context.Context, pending []task) []task {
 		c.mu.Unlock()
 		if exhausted {
 			c.noteCompletion("url_limit", 1)
+			c.markAllPending("url_limit")
 			break
 		}
 		n := wave
