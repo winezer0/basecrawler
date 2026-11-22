@@ -10,7 +10,7 @@ import (
 )
 
 const (
-	maxCachedModuleCount = 128
+	maxCachedModuleCount = 512
 	maxCachedModuleBytes = 32 << 20
 )
 

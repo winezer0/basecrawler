@@ -12,9 +12,9 @@ import (
 	"github.com/winezer0/basecrawler/fetcher"
 )
 
-func TestRememberModuleCachesBeyondSmallBundleCount(t *testing.T) {
+func TestRememberModuleCachesHundredsOfSmallBundles(t *testing.T) {
 	c := &Crawler{opts: &Options{RouteExec: true}}
-	for i := 0; i < 40; i++ {
+	for i := 0; i < 300; i++ {
 		u, err := url.Parse(fmt.Sprintf("https://example.test/module-%02d.js", i))
 		if err != nil {
 			t.Fatal(err)
@@ -24,8 +24,8 @@ func TestRememberModuleCachesBeyondSmallBundleCount(t *testing.T) {
 			Body: []byte("export const moduleValue = true;"),
 		}, task{url: u})
 	}
-	if got := len(c.moduleBodies); got != 40 {
-		t.Fatalf("cached modules = %d, want all 40", got)
+	if got := len(c.moduleBodies); got != 300 {
+		t.Fatalf("cached modules = %d, want all 300", got)
 	}
 	if got := c.completionReasons["module_cache_limit"]; got != 0 {
 		t.Fatalf("module cache unexpectedly limited: %d", got)
