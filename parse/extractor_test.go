@@ -49,6 +49,27 @@ func TestParseSrcset(t *testing.T) {
 	}
 }
 
+func TestResponsiveSrcsetAlternativesRemainClues(t *testing.T) {
+	const body = `<picture><source srcset="/media/only.avif 1x"><img src="/media/fallback.jpg" srcset="/media/small.jpg 320w, /media/large.jpg 1280w"></picture>`
+	got := FromHTML(parseHTML(t, body), DefaultOptions())
+	byURL := make(map[string]Request, len(got))
+	for _, request := range got {
+		byURL[request.Raw] = request
+	}
+	for _, raw := range []string{"/media/small.jpg", "/media/large.jpg"} {
+		request, ok := byURL[raw]
+		if !ok || request.Confidence != "clue" || request.Evidence != "srcset-alternative" {
+			t.Errorf("responsive alternative should be retained as a clue: %q got %+v", raw, request)
+		}
+	}
+	for _, raw := range []string{"/media/fallback.jpg", "/media/only.avif"} {
+		request, ok := byURL[raw]
+		if !ok || request.Confidence != "" || request.Evidence != "" {
+			t.Errorf("single source or single srcset URL should remain fetchable: %q got %+v", raw, request)
+		}
+	}
+}
+
 func TestFromHTML(t *testing.T) {
 	// 覆盖各类容易漏掉的载体：老式 applet/object、表单、htmx、meta refresh、内联样式
 	const body = `<!DOCTYPE html>

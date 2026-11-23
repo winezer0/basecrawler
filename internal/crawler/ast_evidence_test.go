@@ -153,3 +153,30 @@ func TestRouteTemplateFromAnySourceIsNotQueued(t *testing.T) {
 		t.Fatalf("query wildcards and explicit links should remain schedulable: %+v", ordinary)
 	}
 }
+
+func TestResponsiveSrcsetCandidateIsDeferred(t *testing.T) {
+	opts := testNoProbeOptions()
+	var results []Result
+	opts.OnResult = func(r Result) { results = append(results, r) }
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	baseURL, _ := url.Parse("https://example.test/")
+	c.frontier.AddSeed(baseURL)
+	tasks := c.toTasks([]base.Request{{
+		Raw: "/_next/image?url=%2Fphoto.jpg&w=320", Method: "GET", Source: "img", Attribute: "srcset",
+		Confidence: "clue", Evidence: "srcset-alternative",
+	}}, baseURL, 1, baseURL.String())
+	if len(tasks) != 0 {
+		t.Fatalf("responsive srcset alternative should not be fetched: %+v", tasks)
+	}
+	if len(results) != 1 || results[0].Confidence != "clue" || results[0].Evidence != "srcset-alternative" {
+		t.Fatalf("candidate should remain visible in results: %+v", results)
+	}
+	if _, ok := c.frontier.Push("/_next/image?url=%2Fphoto.jpg&w=320", baseURL); !ok {
+		t.Fatal("deferred image alternative should not reserve its frontier URL")
+	}
+}

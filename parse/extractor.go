@@ -241,6 +241,21 @@ func ParseSrcset(v string) []string {
 	return out
 }
 
+// srcsetConfidenceEvidence marks responsive alternatives as clues because the
+// browser selects one distinct candidate based on its viewport and density.
+func srcsetConfidenceEvidence(candidates []string) (string, string) {
+	unique := make(map[string]struct{}, len(candidates))
+	for _, candidate := range candidates {
+		if candidate != "" {
+			unique[candidate] = struct{}{}
+		}
+	}
+	if len(unique) > 1 {
+		return "clue", "srcset-alternative"
+	}
+	return "", ""
+}
+
 // BaseHref 找出 <base href>，调用方可用它作为相对路径的解析基准。
 func BaseHref(doc *html.Node) string {
 	var href string
@@ -283,8 +298,11 @@ func FromHTML(doc *html.Node, o Options) []Request {
 				}
 				switch strings.ToLower(a) {
 				case "srcset":
-					for _, s := range ParseSrcset(v) {
-						out = append(out, Request{Raw: s, Method: http.MethodGet, Source: tag, Attribute: a, Tag: tag})
+					candidates := ParseSrcset(v)
+					confidence, evidence := srcsetConfidenceEvidence(candidates)
+					for _, candidate := range candidates {
+						out = append(out, Request{Raw: candidate, Method: http.MethodGet, Source: tag, Attribute: a, Tag: tag,
+							Confidence: confidence, Evidence: evidence})
 					}
 				case "content":
 					// meta 的 content 有两类承载：refresh 跳转，以及 og:*/twitter:* 分享元数据
