@@ -99,7 +99,8 @@ func mergeInlineScriptRequests(primary, supplemental []Request) []Request {
 		if method == "" {
 			method = "GET"
 		}
-		key := method + "\x00" + req.Raw
+		// Keep independent evidence: a textual clue must not hide a real link.
+		key := method + "\x00" + req.Raw + "\x00" + req.Confidence
 		if _, ok := seen[key]; ok {
 			return
 		}

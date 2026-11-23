@@ -149,7 +149,13 @@ func walkFlightModelJSON(value any, out *[]base.Request, depth int, field string
 		}
 		request := base.Request{Raw: item, Method: "GET"}
 		// A URL-shaped field does not supply missing dynamic route parameters.
-		if isFlightRouteTemplate(item) {
+		if flightTextField(field) {
+			request.Confidence = "clue"
+			request.Evidence = "rendered-text"
+		} else if flightFilenameField(field) {
+			request.Confidence = "clue"
+			request.Evidence = "source-file-metadata"
+		} else if isFlightRouteTemplate(item) {
 			request.Confidence = "clue"
 			request.Evidence = "route-template-metadata"
 		} else if flightURLField(field) {
@@ -160,6 +166,22 @@ func walkFlightModelJSON(value any, out *[]base.Request, depth int, field string
 		}
 		*out = append(*out, request)
 	}
+}
+
+func flightTextField(field string) bool {
+	switch strings.ToLower(field) {
+	case "children", "text", "texttocopy", "code":
+		return true
+	}
+	return false
+}
+
+func flightFilenameField(field string) bool {
+	switch strings.ToLower(field) {
+	case "filename", "sourcefile", "sourcefilename":
+		return true
+	}
+	return false
 }
 
 func isFlightRouteTemplate(raw string) bool {

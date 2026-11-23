@@ -129,10 +129,13 @@ func FromNextFlightWithLimits(script string, r *base.LimitReport) []base.Request
 		if !ok {
 			continue
 		}
-		if _, dup := seen[p]; dup {
+		// Preserve different evidence for the same URL: rendered text must not
+		// hide a later href, and an href must not erase a metadata observation.
+		key := p + "\x00" + input.Confidence + "\x00" + input.Evidence
+		if _, dup := seen[key]; dup {
 			continue
 		}
-		seen[p] = struct{}{}
+		seen[key] = struct{}{}
 		candidates++
 		request := input
 		request.Raw, request.Method, request.Source, request.Kind = p, "GET", "next-flight", kind

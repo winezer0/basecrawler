@@ -2,6 +2,7 @@ package crawler
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -176,5 +177,46 @@ func TestNextNavigationExecutionEntersCrawlerPipeline(t *testing.T) {
 	}
 	if !reached.Load() {
 		t.Fatal("executed Next router target was not fetched")
+	}
+}
+
+func TestFlightTextAndFilenameDoNotSendRequests(t *testing.T) {
+	var falseRequests, realRequests atomic.Int32
+	model := `0:["$","div",null,{"children":[["$","code",null,{"children":"/code-example.js"}],["$","span",null,{"filename":"/filename-example.js"}],["$","a",null,{"href":"/real.js","children":"/real.js"}]]}]` + "\n"
+	encoded, err := json.Marshal(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprintf(w, "<script>self.__next_f.push([1,%s])</script>", encoded)
+		case "/real.js":
+			realRequests.Add(1)
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, "const version=1;")
+		case "/code-example.js", "/filename-example.js":
+			falseRequests.Add(1)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.MaxDepth = 2
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := c.Crawl(ctx, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if falseRequests.Load() != 0 || realRequests.Load() != 1 {
+		t.Fatalf("false requests=%d real requests=%d", falseRequests.Load(), realRequests.Load())
 	}
 }
