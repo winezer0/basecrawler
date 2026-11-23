@@ -220,3 +220,53 @@ func TestFlightTextAndFilenameDoNotSendRequests(t *testing.T) {
 		t.Fatalf("false requests=%d real requests=%d", falseRequests.Load(), realRequests.Load())
 	}
 }
+
+func TestExecutedRequestObjectFlightRoundTrip(t *testing.T) {
+	var flights, children atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<script src="/runtime.mjs"></script>`)
+		case "/runtime.mjs":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, `export const routes=[];
+const state=JSON.stringify(["",{children:["guide",{}]}]);
+const headers=new Headers([["RSC","1"],["Next-Router-State-Tree",state],["Next-Url",location.pathname]]);
+fetch(new Request("/"+["guide","data"].join("-")+"?_rsc="+["runtime","value"].join("-"),{headers}));
+function notInvoked(){fetch(new Request("/unreached?_rsc=example",{headers}));}`)
+		case "/guide-data":
+			if r.URL.RawQuery != "_rsc=runtime-value" || r.Header.Get("Rsc") != "1" || r.Header.Get("Next-Url") != "/" || r.Header.Get("Next-Router-State-Tree") != `["",{"children":["guide",{}]}]` {
+				t.Errorf("wrong runtime request: %s headers=%v", r.URL, r.Header)
+			}
+			flights.Add(1)
+			w.Header().Set("Content-Type", "text/x-component")
+			fmt.Fprint(w, "0:{\"href\":\"/confirmed-child\"}\n")
+		case "/confirmed-child":
+			children.Add(1)
+		case "/unreached":
+			t.Error("unexecuted request was dispatched")
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.Concurrency, opts.MaxDepth = 1, 3
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	start := time.Now()
+	if _, err := c.Crawl(ctx, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if flights.Load() != 1 || children.Load() != 1 {
+		t.Fatalf("flight=%d child=%d", flights.Load(), children.Load())
+	}
+	t.Logf("flight=%d child=%d elapsed=%s", flights.Load(), children.Load(), time.Since(start))
+}

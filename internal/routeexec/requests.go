@@ -49,20 +49,27 @@ func installRequestContext(vm *goja.Runtime, opts ExecOptions) error {
 
 // Capture calls actually reached by bounded execution. No network is performed
 // in the VM and no response payload is fabricated to explore additional paths.
-const requestCaptureSrc = `
+const requestCaptureSrc = requestObjectsSrc + `
 var __capturedRequests = [];
 var __captureRequestLimited=false;
 function __captureRequest(method, target, headers) {
   if(typeof target!=="string")return;
   if(target.length>8192 || __capturedRequests.length>=256){__captureRequestLimited=true;return;}
   var h={};
-  if(headers && typeof headers==="object") {
+  if(headers instanceof Headers) {
+    headers.forEach(function(v,k){h[k]=v;});
+  } else if(Array.isArray(headers)) {
+    new Headers(headers).forEach(function(v,k){h[k]=v;});
+  } else if(headers && typeof headers==="object") {
     Object.keys(headers).slice(0,64).forEach(function(k){if(typeof headers[k]==="string")h[k]=headers[k];});
   }
   __capturedRequests.push({Raw:target,Method:String(method||"GET").toUpperCase(),Headers:h});
 }
 globalThis.fetch = function(target, options) {
-  if(typeof target==="string")__captureRequest(options&&options.method,target,options&&options.headers);
+  if(target instanceof Request) {
+    __captureRequest(options&&options.method!==undefined?options.method:target.method,target.url,
+      options&&options.headers!==undefined?options.headers:target.headers);
+  } else if(typeof target==="string")__captureRequest(options&&options.method,target,options&&options.headers);
   return __stub;
 };
 globalThis.window.fetch=globalThis.self.fetch=globalThis.fetch;

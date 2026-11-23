@@ -2,6 +2,49 @@ package routeexec
 
 import "testing"
 
+func TestExecutionRequestObjectsPreserveRSCContext(t *testing.T) {
+	src := []byte(`export const routes=[];
+const headers=new Headers([["RSC","1"],["Next-Url","/origin"]]);
+headers.set("Next-Router-State-Tree",JSON.stringify(["",{children:["docs",{}]}]));
+const request=new Request("/docs?_rsc="+["observed","token"].join("-"),{headers});
+const copy=request.clone();headers.set("Next-Url","/mutated");
+fetch(copy);
+fetch(copy,{method:"POST",headers:new Headers([["X-Mode","override"]])});
+fetch("/pair-headers",{headers:[["RSC","1"]]});
+function unreachable(){fetch(new Request("/not-reached"));}
+`)
+	got, err := ExtractByExec(src, ExecOptions{DocumentURL: "https://example.test/origin"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Requests) != 3 {
+		t.Fatalf("requests=%+v", got.Requests)
+	}
+	r := got.Requests[0]
+	if r.Raw != "https://example.test/docs?_rsc=observed-token" || r.Kind != "rsc" || r.Headers["next-url"] != "/origin" || r.Headers["next-router-state-tree"] == "" {
+		t.Fatalf("lost request context: %+v", r)
+	}
+	r = got.Requests[1]
+	if r.Method != "POST" || r.Kind == "rsc" || len(r.Headers) != 1 || r.Headers["x-mode"] != "override" {
+		t.Fatalf("bad override: %+v", r)
+	}
+	if got.Requests[2].Kind != "rsc" {
+		t.Fatalf("header pairs lost: %+v", got.Requests[2])
+	}
+}
+
+func TestExecutionHeadersRejectInjection(t *testing.T) {
+	got, err := ExtractByExec([]byte(`export const routes=[];
+try {fetch(new Request("/invalid",{headers:[["Rsc","1\r\nInjected: yes"]]}));} catch(e) {}
+fetch("/valid");`), ExecOptions{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got.Requests) != 1 || got.Requests[0].Raw != "/valid" {
+		t.Fatalf("requests=%+v", got.Requests)
+	}
+}
+
 func TestExecutionCapturesReachedRequests(t *testing.T) {
 	src := []byte(`export const routes=[];
 const suffix=["real","route"].join("-");
