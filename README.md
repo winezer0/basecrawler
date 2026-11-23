@@ -739,6 +739,14 @@ python -m unittest discover -s tools -p 'test_*.py' -v   # 基线工具纯函数
 
 测试按层分布：`frontier` 测归一化与范围、`parse` 测各类载体的提取、internal/crawler 测完整链路与配额。
 
+## Next.js discovery and execution
+
+Ordinary links are not expanded into speculative `_rsc` prefetch tasks. Inline Flight transport chunks are joined in source order and model records are parsed structurally. Unresolved dynamic routes remain clues. A URL object's `pathname` is bound only to its own `query`; no cross-record parameter combinations are generated.
+
+Bounded execution captures reached fetch calls, XHR sends, history navigation, location assign/replace and navigation through explicit `next/navigation` or `next/router` imports. Captured RSC requests retain their headers and use the normal crawler queue. Execution evidence is not browser observation or HTTP confirmation. `BundleResult.Requests` is additive; `Empty()` now includes captured requests. CLI arguments are unchanged.
+
+Full React rendering, DOM interaction, response-driven execution, request-body replay and full Headers/Request object compatibility remain outside this execution subset.
+
 ## Crawl completion report
 
 The JSON report field completion.complete indicates whether actionable queue work was exhausted, while completion.status and completion.reasons preserve warnings. Non-2xx responses are completed request attempts; http_status_error alone does not mark traversal incomplete once no queued work remains. Queued or not-dispatched requests, timeouts, cancellations, and traversal or extraction limits keep completion.complete false.

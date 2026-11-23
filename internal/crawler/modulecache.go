@@ -46,7 +46,16 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 	for k, body := range c.moduleBodies {
 		modules[k] = body
 	}
-	return routeexec.ExecOptions{SourceURL: source, Modules: modules}
+	options := routeexec.ExecOptions{SourceURL: source, Modules: modules}
+	if t, ok := c.moduleTasks[source]; ok {
+		if t.documentURL != nil {
+			options.DocumentURL = t.documentURL.String()
+		}
+		if t.documentBase != nil {
+			options.DocumentBase = t.documentBase.String()
+		}
+	}
+	return options
 }
 
 // One bounded second pass lets an entry use dependencies discovered after it.

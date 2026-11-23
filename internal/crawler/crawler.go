@@ -679,6 +679,7 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 //   - 执行只给出 webpack 数字 chunk ID 时，用静态 u 函数表的 ID→文件名
 //     映射补上 Path，否则 crawler 无法入队。
 func mergeExecResult(dst *routeexec2.Result, src routeexec2.Result) {
+	dst.Requests = append(dst.Requests, src.Requests...)
 	byID := make(map[string]string, len(dst.Chunks))
 	seenChunk := make(map[string]struct{}, len(dst.Chunks))
 	for _, ch := range dst.Chunks {
@@ -758,7 +759,7 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 		mergeExecResult(&res, execRes)
 	}
 
-	out := make([]base.Request, 0, len(res.Chunks)+len(res.Routes))
+	out := append([]base.Request(nil), res.Requests...)
 	for _, ch := range res.Chunks {
 		if ch.Path == "" {
 			continue // 执行兜底只给 id 不给文件名时无法入队

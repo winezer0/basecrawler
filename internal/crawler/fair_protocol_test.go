@@ -66,7 +66,10 @@ func TestCrawlerSendsFlightHeadersAndParsesResponse(t *testing.T) {
 		w.Header().Set("Content-Type", "text/html")
 		switch r.URL.Path {
 		case "/":
-			fmt.Fprint(w, `<script>self.__next_f.push([0]);</script><a href="/learn">learn</a>`)
+			fmt.Fprint(w, `<script src="/navigation.mjs"></script><a href="/learn">learn</a>`)
+		case "/navigation.mjs":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, `export const routes=[];fetch("/learn?_rsc=executed",{headers:{Rsc:"1","Next-Router-Prefetch":"1","Next-Url":"/"}});`)
 		case "/learn":
 			if r.Header.Get("Rsc") == "1" {
 				flight = true
@@ -100,77 +103,46 @@ func TestCrawlerSendsFlightHeadersAndParsesResponse(t *testing.T) {
 	}
 }
 
-func TestCrawlerDerivesPageSegmentFromServerTree(t *testing.T) {
-	segmentSeen := false
-	segmentRequests := 0
-	siblingRequests := map[string]bool{}
-	siblingRequestsAtSegment := -1
-	siblingRequestsAtLastSegment := -1
-	treeRequestsAtFirst := -1
-	const siblingCount = 20
-	var discoveries []Result
+func TestCrawlerSendsOnlyExecutedFlightSegment(t *testing.T) {
+	segmentRequests, treeRequests := 0, 0
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Header.Get("Rsc") != "1" && strings.HasPrefix(r.URL.Path, "/guide/sibling-") {
-			siblingRequests[r.URL.Path] = true
-		}
 		w.Header().Set("Content-Type", "text/html")
-		w.Header().Set("Vary", "RSC, Next-Router-Segment-Prefetch")
-		if r.URL.Path == "/" {
-			fmt.Fprint(w, `<script>self.__next_f.push([0]);</script><a href="/guide/child">child</a>`)
-			for i := 0; i < siblingCount; i++ {
-				fmt.Fprintf(w, `<a href="/guide/sibling-%02d">sibling</a>`, i)
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<script src="/navigation.mjs"></script><a href="/guide/child">child</a>`)
+		case "/navigation.mjs":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, `export const routes=[];fetch("/guide/child?_rsc=executed",{headers:{Rsc:"1","Next-Url":"/","Next-Router-Segment-Prefetch":"/guide/$oc$slug/__PAGE__"}});`)
+		case "/guide/child":
+			if r.Header.Get("Rsc") == "1" {
+				if r.Header.Get("Next-Router-Segment-Prefetch") == "/_tree" {
+					treeRequests++
+				} else {
+					segmentRequests++
+				}
+				w.Header().Set("Content-Type", "text/x-component")
+				fmt.Fprint(w, "0:{\"href\":\"/segment-content\"}\n")
 			}
-			return
-		}
-		if r.Header.Get("Rsc") != "1" {
-			return
-		}
-		w.Header().Set("Content-Type", "text/x-component")
-		switch r.Header.Get("Next-Router-Segment-Prefetch") {
-		case "/_tree":
-			if treeRequestsAtFirst < 0 {
-				treeRequestsAtFirst = len(siblingRequests)
-			}
-			fmt.Fprint(w, ":HL[\"/style.css\",\"style\"]\n0:{\"t\":{\"s\":\"guide\",\"c\":\"$Q1\"}}\n1:[[\"children\",{\"s\":{\"n\":\"slug\",\"t\":\"oc\"},\"c\":\"$Q2\"}]]\n2:[[\"children\",{\"s\":\"__PAGE__\"}]]\n")
-		case "/guide/$oc$slug/__PAGE__":
-			segmentSeen = true
-			segmentRequests++
-			if siblingRequestsAtSegment < 0 {
-				siblingRequestsAtSegment = len(siblingRequests)
-			}
-			if segmentRequests == siblingCount+1 {
-				siblingRequestsAtLastSegment = len(siblingRequests)
-			}
-			if r.Header.Get("Next-Url") != "/" {
-				t.Error("protocol context lost")
-			}
-			fmt.Fprint(w, "0:{\"href\":\"/segment-content\"}\n")
-		default:
-			t.Errorf("unobserved segment %q", r.Header.Get("Next-Router-Segment-Prefetch"))
 		}
 	}))
 	defer srv.Close()
 	opts := testNoProbeOptions()
 	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
-	opts.Concurrency, opts.MaxDepth, opts.MaxURLs = 1, 1, 64
-	opts.MaxResourceDepth = 0
-	opts.StableHostQuota = true
-	opts.OnDiscovery = func(r Result) { discoveries = append(discoveries, r) }
+	opts.Concurrency, opts.MaxDepth = 1, 3
 	c, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer c.Close()
 	rows, err := c.Crawl(context.Background(), srv.URL)
-	rows = append(rows, discoveries...)
 	found := false
 	for _, row := range rows {
-		if strings.HasSuffix(row.URL, "/segment-content") {
+		if strings.HasSuffix(row.URL, "/segment-content") && row.StatusCode == 200 {
 			found = true
 		}
 	}
-	if err != nil || !segmentSeen || !found || siblingRequestsAtSegment >= siblingCount || segmentRequests < siblingCount+1 || siblingRequestsAtLastSegment >= siblingCount {
-		t.Fatalf("route-tree continuations did not run before the sibling layer: %v sent=%v parsed=%v segments=%d treeRequestsAtFirst=%d siblingRequestsAtFirstSegment=%d siblingRequestsAtLastSegment=%d", err, segmentSeen, found, segmentRequests, treeRequestsAtFirst, siblingRequestsAtSegment, siblingRequestsAtLastSegment)
+	if err != nil || !found || segmentRequests != 1 || treeRequests != 0 {
+		t.Fatalf("err=%v found=%v segments=%d guessedTrees=%d", err, found, segmentRequests, treeRequests)
 	}
 }
 

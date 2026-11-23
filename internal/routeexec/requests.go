@@ -1,0 +1,134 @@
+package routeexec
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/url"
+	"strings"
+
+	"github.com/dop251/goja"
+	"github.com/winezer0/basecrawler/base"
+	"github.com/winezer0/basecrawler/parse"
+)
+
+func installRequestContext(vm *goja.Runtime, opts ExecOptions) error {
+	_ = vm.Set("__resolveNavigation", func(call goja.FunctionCall) goja.Value {
+		if text, ok := call.Argument(0).Export().(string); ok {
+			return vm.ToValue(text)
+		}
+		if object, ok := call.Argument(0).Export().(map[string]any); ok {
+			if text, valid := parse.ResolveNextURLObject(object); valid {
+				return vm.ToValue(text)
+			}
+		}
+		return goja.Undefined()
+	})
+	u, err := url.Parse(opts.DocumentURL)
+	if err != nil || u.Host == "" {
+		return nil
+	}
+	location := vm.NewObject()
+	for key, value := range map[string]string{"href": u.String(), "pathname": u.EscapedPath(), "search": "", "hash": "", "origin": u.Scheme + "://" + u.Host} {
+		if key == "search" && u.RawQuery != "" {
+			value = "?" + u.RawQuery
+		}
+		if key == "hash" && u.Fragment != "" {
+			value = "#" + u.Fragment
+		}
+		_ = location.Set(key, value)
+	}
+	old := vm.Get("location").ToObject(vm)
+	_ = location.Set("assign", old.Get("assign"))
+	_ = location.Set("replace", old.Get("replace"))
+	if err := vm.Set("location", location); err != nil {
+		return err
+	}
+	_ = vm.Get("window").ToObject(vm).Set("location", location)
+	return nil
+}
+
+// Capture calls actually reached by bounded execution. No network is performed
+// in the VM and no response payload is fabricated to explore additional paths.
+const requestCaptureSrc = `
+var __capturedRequests = [];
+var __captureRequestLimited=false;
+function __captureRequest(method, target, headers) {
+  if(typeof target!=="string")return;
+  if(target.length>8192 || __capturedRequests.length>=256){__captureRequestLimited=true;return;}
+  var h={};
+  if(headers && typeof headers==="object") {
+    Object.keys(headers).slice(0,64).forEach(function(k){if(typeof headers[k]==="string")h[k]=headers[k];});
+  }
+  __capturedRequests.push({Raw:target,Method:String(method||"GET").toUpperCase(),Headers:h});
+}
+globalThis.fetch = function(target, options) {
+  if(typeof target==="string")__captureRequest(options&&options.method,target,options&&options.headers);
+  return __stub;
+};
+globalThis.window.fetch=globalThis.self.fetch=globalThis.fetch;
+globalThis.XMLHttpRequest = function(){this.__headers={};};
+globalThis.XMLHttpRequest.prototype.open=function(method,target){this.__method=method;this.__target=target;};
+globalThis.XMLHttpRequest.prototype.setRequestHeader=function(name,value){this.__headers[String(name)]=String(value);};
+globalThis.XMLHttpRequest.prototype.send=function(){__captureRequest(this.__method,this.__target,this.__headers);};
+globalThis.window.XMLHttpRequest=globalThis.XMLHttpRequest;
+globalThis.location.assign=function(target){__captureRequest("GET",target);};
+globalThis.location.replace=function(target){__captureRequest("GET",target);};
+globalThis.history={pushState:function(state,title,target){__captureRequest("GET",target);},replaceState:function(state,title,target){__captureRequest("GET",target);}};
+globalThis.window.history=globalThis.history;
+var __nextRouter={};
+["push","replace","prefetch"].forEach(function(name){__nextRouter[name]=function(target){__captureRequest("GET",__resolveNavigation(target));};});
+var __nextRouterModule={default:__nextRouter,useRouter:function(){return __nextRouter;},redirect:function(target){__captureRequest("GET",__resolveNavigation(target));},permanentRedirect:function(target){__captureRequest("GET",__resolveNavigation(target));}};
+`
+
+func capturedRequests(vm *goja.Runtime, opts ExecOptions) []base.Request {
+	if vm.Get("__captureRequestLimited").ToBoolean() && opts.OnLimit != nil {
+		opts.OnLimit("request_capture_limit")
+	}
+	v, err := vm.RunString("JSON.stringify(__capturedRequests)")
+	if err != nil {
+		return nil
+	}
+	var requests []base.Request
+	if json.Unmarshal([]byte(v.String()), &requests) != nil {
+		return nil
+	}
+	var out []base.Request
+	seen := map[string]bool{}
+	for _, request := range requests {
+		u, err := url.Parse(request.Raw)
+		if err != nil || request.Raw == "" || strings.ContainsAny(request.Raw, "\r\n") || u.User != nil || (u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https") {
+			continue
+		}
+		if opts.DocumentURL != "" {
+			context := opts.DocumentBase
+			if context == "" {
+				context = opts.DocumentURL
+			}
+			if parent, err := url.Parse(context); err == nil && parent.Host != "" {
+				u = parent.ResolveReference(u)
+				request.Raw = u.String()
+			}
+		}
+		switch request.Method {
+		case "GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS":
+		default:
+			continue
+		}
+		request.Source, request.Evidence = "js-exec:request", "executed-request-call"
+		headers := http.Header{}
+		for key, value := range request.Headers {
+			headers.Set(key, value)
+		}
+		if headers.Get("Rsc") == "1" {
+			request.Kind = "rsc"
+		}
+		encoded, _ := json.Marshal(request.Headers)
+		key := request.Method + " " + request.Raw + " " + string(encoded)
+		if seen[key] {
+			continue
+		}
+		seen[key] = true
+		out = append(out, request)
+	}
+	return out
+}

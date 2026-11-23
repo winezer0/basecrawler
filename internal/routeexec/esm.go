@@ -152,6 +152,7 @@ globalThis.__import = function (id) {
   return Promise.resolve(__fwStub());
 };
 globalThis.__require = function (id) {
+	if(id === "next/router" || id === "next/navigation")return __nextRouterModule;
   try { __imports.push(String(id)); } catch (e) {}
   return __fwStub();
 };
@@ -192,7 +193,9 @@ globalThis.__require = function (id) {
 	if err := json.Unmarshal([]byte(v.String()), &out); err != nil {
 		return Result{}, fmt.Errorf("解析执行结果: %w", err)
 	}
-	return buildExecResult(out.Routes, out.ChunkIDs), moduleErr
+	result := buildExecResult(out.Routes, out.ChunkIDs)
+	result.Requests = capturedRequests(vm, opts)
+	return result, moduleErr
 }
 
 // fwStubSrc 是路由感知 stub 的顶层定义，从 execLoader 的 JS 里提出来，

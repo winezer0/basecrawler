@@ -49,7 +49,10 @@ type ExecOptions struct {
 	// Modules contains already downloaded same-origin ESM dependencies. Execution
 	// never performs HTTP itself; a missing dependency keeps the existing stub.
 	SourceURL string
-	Modules   map[string][]byte
+	// DocumentURL and DocumentBase are observed page context, never the script URL.
+	DocumentURL  string
+	DocumentBase string
+	Modules      map[string][]byte
 	// NuxtContext installs the minimal SSR bootstrap object read by Nuxt asset helpers.
 	NuxtContext bool
 	// OnLimit reports bounded dependency traversal without turning an otherwise
@@ -107,7 +110,7 @@ globalThis.fetch = function () { return __stub; };
 globalThis.Image = __stub;
 globalThis.__routers = [];
 globalThis.__exportedRoutes = [];
-` + webAPIsSrc + timerPrelude + fwStubSrc
+` + webAPIsSrc + timerPrelude + fwStubSrc + requestCaptureSrc
 
 const nuxtContextPrelude = `
 var __nuxtConfig = { app: { baseURL: "/", buildAssetsDir: "/_nuxt/", cdnURL: "" } };
@@ -116,6 +119,9 @@ globalThis.window.__NUXT__ = globalThis.__NUXT__;
 `
 
 func installNuxtContext(vm *goja.Runtime, opts ExecOptions) error {
+	if err := installRequestContext(vm, opts); err != nil {
+		return err
+	}
 	if !opts.NuxtContext {
 		return nil
 	}
@@ -361,7 +367,9 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 	if err := json.Unmarshal([]byte(v.String()), &out); err != nil {
 		return Result{}, fmt.Errorf("解析执行结果: %w", err)
 	}
-	return buildExecResult(out.Routes, out.ChunkIDs), nil
+	result := buildExecResult(out.Routes, out.ChunkIDs)
+	result.Requests = capturedRequests(vm, opts)
+	return result, nil
 }
 
 // buildExecResult 把 loader 返回的 JSON 摊平成 Result，webpack 与 ESM 两条

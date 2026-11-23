@@ -1,11 +1,16 @@
 package parse
 
-import "bytes"
+import (
+	"bytes"
+	"github.com/winezer0/basecrawler/base"
+)
 
 // Result 是一次静态恢复的产出。
 type BundleResult struct {
 	Chunks []Chunk
 	Routes []Route
+	// Requests are captured network/navigation calls from bounded execution.
+	Requests []base.Request
 	// Truncated 表示源码超过词法上限，后半部分没有参与扫描，
 	// 因此 Chunks/Routes 可能不完整。调用方应当据此提示用户，
 	// 而不是把「没找到」当成「不存在」。
@@ -13,7 +18,9 @@ type BundleResult struct {
 }
 
 // Empty 表示没有任何产出。
-func (r BundleResult) Empty() bool { return len(r.Chunks) == 0 && len(r.Routes) == 0 }
+func (r BundleResult) Empty() bool {
+	return len(r.Chunks) == 0 && len(r.Routes) == 0 && len(r.Requests) == 0
+}
 
 // Extract 从一份前端产物里静态恢复 chunk 与路由。
 //
@@ -62,6 +69,7 @@ func dedupeChunks(in []Chunk) []Chunk {
 // bundleMarkers 是「值得跑一遍词法恢复」的粗筛标记，按产物来源分组。
 // 命中任一即可；这里只判必要性，精确性交给后面的规则。
 var bundleMarkers = [][]byte{
+	[]byte("next/navigation"), []byte("next/router"),
 	// webpack 4/5
 	[]byte("__webpack_require__"), []byte("webpackJsonp"), []byte("webpackChunk"), []byte("miniCssF"),
 	// Vite / Rollup（`__vite__mapDeps` 已被 `__vite__` 覆盖）

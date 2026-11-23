@@ -436,7 +436,7 @@ func FromHTML(doc *html.Node, o Options) []Request {
 	// 7) 注释里的路径
 	if len(nextFlightScripts) > 0 {
 		flightRequests := FromNextFlightWithLimits(strings.Join(nextFlightScripts, "\n"), o.Limits)
-		if len(flightRequests) == 0 {
+		if len(flightRequests) == 0 && !hasNextFlightTransport(strings.Join(nextFlightScripts, "\n")) {
 			for _, script := range nextFlightScripts {
 				flightRequests = append(flightRequests, FromJS(script, o)...)
 			}

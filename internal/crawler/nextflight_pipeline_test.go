@@ -143,3 +143,38 @@ func TestNextFlightSharedNavigationDoesNotMultiplyRequests(t *testing.T) {
 	}
 	t.Logf("pages=%d requests=%d synthetic_rsc=%d elapsed=%s", pages+1, requests.Load(), variants.Load(), time.Since(start))
 }
+
+func TestNextNavigationExecutionEntersCrawlerPipeline(t *testing.T) {
+	var reached atomic.Bool
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		switch r.URL.Path {
+		case "/":
+			fmt.Fprint(w, `<script src="/assets/navigation.mjs"></script>`)
+		case "/assets/navigation.mjs":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, `import {useRouter} from "next/navigation";const value=["actual","slug"].join("-");useRouter().push({pathname:"/blog/[slug]",query:{slug:value}});`)
+		case "/blog/actual-slug":
+			reached.Store(true)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.MaxDepth = 3
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := c.Crawl(ctx, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if !reached.Load() {
+		t.Fatal("executed Next router target was not fetched")
+	}
+}

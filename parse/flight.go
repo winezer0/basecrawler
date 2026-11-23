@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/url"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -115,8 +116,19 @@ func walkFlightModelJSON(value any, out *[]base.Request, depth int, field string
 	}
 	switch item := value.(type) {
 	case map[string]any:
-		for key, child := range item {
-			walkFlightModelJSON(child, out, depth+1, key)
+		if flightURLField(field) {
+			if raw, ok := ResolveNextURLObject(item); ok {
+				*out = append(*out, base.Request{Raw: raw, Method: "GET", Evidence: "bound-route-parameters"})
+				return
+			}
+		}
+		keys := make([]string, 0, len(item))
+		for key := range item {
+			keys = append(keys, key)
+		}
+		sort.Strings(keys)
+		for _, key := range keys {
+			walkFlightModelJSON(item[key], out, depth+1, key)
 			if len(*out) >= maxJSONURLs {
 				return
 			}
@@ -129,6 +141,9 @@ func walkFlightModelJSON(value any, out *[]base.Request, depth int, field string
 			}
 		}
 	case string:
+		if strings.HasPrefix(item, "static/") && chunkKindOf(item) != "" {
+			item = "/_next/" + item
+		}
 		if !base.JSONURL(item) {
 			return
 		}

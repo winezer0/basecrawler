@@ -1,7 +1,9 @@
 package parse
 
 import (
+	"net/url"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/winezer0/basecrawler/base"
@@ -43,12 +45,23 @@ var flightStringRe = regexp.MustCompile(`"((?:[^"\\]|\\.){2,200})"`)
 // that look like paths but are not request URLs.
 var flightURLFieldRe = regexp.MustCompile(`(?i)"(?:url|href)"\s*:\s*"((?:[^"\\]|\\.)*)"`)
 
+var flightRecordStartRe = regexp.MustCompile(`^(?:[0-9a-fA-F]{1,16}:|:)`)
+
 // maxFlightPaths 限制单页产出，避免超大 payload 把队列灌满。
 const maxFlightPaths = 800
 
 // LooksLikeNextFlight 判断一段内联脚本是否是 Next.js 的 RSC 流。
 func LooksLikeNextFlight(script string) bool {
 	return strings.Contains(script, "__next_f")
+}
+
+func hasNextFlightTransport(script string) bool {
+	for _, pattern := range nextFlightPatterns {
+		if pattern.MatchString(script) {
+			return true
+		}
+	}
+	return false
 }
 
 // FromNextFlight 从 Next.js 的 RSC 流式脚本里提取路径。
@@ -62,27 +75,57 @@ func FromNextFlight(script string) []base.Request {
 
 // fromNextFlight 是带截断统计的内部实现；公共入口保持原有签名不变。
 func FromNextFlightWithLimits(script string, r *base.LimitReport) []base.Request {
-	var matches [][]string
-	for _, re := range nextFlightPatterns {
-		matches = append(matches, re.FindAllStringSubmatch(script, -1)...)
+	type transportMatch struct {
+		offset  int
+		payload string
 	}
+	var matches []transportMatch
+	for _, re := range nextFlightPatterns {
+		for _, indexes := range re.FindAllStringSubmatchIndex(script, -1) {
+			matches = append(matches, transportMatch{indexes[0], script[indexes[2]:indexes[3]]})
+		}
+	}
+	sort.Slice(matches, func(i, j int) bool { return matches[i].offset < matches[j].offset })
 	if len(matches) == 0 {
 		return nil
 	}
 
 	var payloads []string
 	for _, match := range matches {
-		payload, ok := base.UnescapeJSString(match[1])
+		payload, ok := base.UnescapeJSString(match.payload)
 		if ok {
 			payloads = append(payloads, payload)
 		}
 	}
 
+	// Join transport chunks before parsing: a JSON model may cross push calls.
+	var structured []base.Request
+	modelCount := 0
+	visitFlightModels([]byte(strings.Join(payloads, "")), func(_ string, model []byte) {
+		modelCount++
+		structured = append(structured, fromFlightModelJSON(model)...)
+	})
+	var candidatesInput []base.Request
+	if modelCount > 0 {
+		explicit := false
+		for _, request := range structured {
+			explicit = explicit || request.Evidence == "explicit-url-field" || request.Evidence == "bound-route-parameters"
+		}
+		for _, request := range structured {
+			if !explicit || request.Evidence != "" || chunkKindOf(request.Raw) != "" {
+				candidatesInput = append(candidatesInput, request)
+			}
+		}
+	} else if !flightRecordStartRe.MatchString(strings.Join(payloads, "")) {
+		for _, raw := range nextFlightCandidateStrings(payloads) {
+			candidatesInput = append(candidatesInput, base.Request{Raw: raw})
+		}
+	}
 	var routes, chunks []base.Request
 	seen := make(map[string]struct{}, 64)
 	candidates := 0
-	for _, raw := range nextFlightCandidateStrings(payloads) {
-		p, kind, ok := nextFlightPath(raw)
+	for _, input := range candidatesInput {
+		p, kind, ok := nextFlightPath(input.Raw)
 		if !ok {
 			continue
 		}
@@ -91,9 +134,8 @@ func FromNextFlightWithLimits(script string, r *base.LimitReport) []base.Request
 		}
 		seen[p] = struct{}{}
 		candidates++
-		request := base.Request{
-			Raw: p, Method: "GET", Source: "next-flight", Kind: kind,
-		}
+		request := input
+		request.Raw, request.Method, request.Source, request.Kind = p, "GET", "next-flight", kind
 		if isFlightRouteTemplate(p) {
 			request.Confidence = "clue"
 			request.Evidence = "route-template-metadata"
@@ -167,6 +209,12 @@ func nextFlightPath(s string) (string, string, bool) {
 	}
 
 	switch {
+	case strings.HasPrefix(s, "https://"), strings.HasPrefix(s, "http://"):
+		u, err := url.Parse(s)
+		if err != nil || u.Host == "" || u.User != nil {
+			return "", "", false
+		}
+		return s, chunkKindOf(u.Path), true
 	case strings.HasPrefix(s, "//"):
 		// 协议相对：交给上层按当前页面的 scheme 解析
 		return s, "", true
