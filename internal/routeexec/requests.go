@@ -49,7 +49,7 @@ func installRequestContext(vm *goja.Runtime, opts ExecOptions) error {
 
 // Capture calls actually reached by bounded execution. No network is performed
 // in the VM and no response payload is fabricated to explore additional paths.
-const requestCaptureSrc = requestObjectsSrc + `
+const requestCaptureSrc = urlObjectsSrc + requestObjectsSrc + `
 var __capturedRequests = [];
 var __captureRequestLimited=false;
 function __captureRequest(method, target, headers) {
@@ -66,6 +66,7 @@ function __captureRequest(method, target, headers) {
   __capturedRequests.push({Raw:target,Method:String(method||"GET").toUpperCase(),Headers:h});
 }
 globalThis.fetch = function(target, options) {
+	if(target instanceof URL)target=target.href;
   if(target instanceof Request) {
     __captureRequest(options&&options.method!==undefined?options.method:target.method,target.url,
       options&&options.headers!==undefined?options.headers:target.headers);

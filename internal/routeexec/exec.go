@@ -345,6 +345,11 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 		}
 		return Result{}, fmt.Errorf("执行 chunk: %w", err)
 	}
+	// Registration is not module execution. Do not report an unsupported
+	// Turbopack chunk as a successful empty webpack analysis.
+	if value, err := vm.RunString(`typeof globalThis.TURBOPACK!=="undefined" && Array.isArray(globalThis.TURBOPACK) && globalThis.TURBOPACK.length>0 && __payloads.length===0 && self.webpackChunkapp.length===undefined`); err == nil && value.ToBoolean() {
+		return Result{Requests: capturedRequests(vm, opts)}, fmt.Errorf("%w: Turbopack module runtime is unavailable", ErrSkipExec)
+	}
 	v, err := vm.RunString(execLoader)
 	if err != nil {
 		if timedOut.Load() {

@@ -233,7 +233,9 @@ func TestExecutedRequestObjectFlightRoundTrip(t *testing.T) {
 			fmt.Fprint(w, `export const routes=[];
 const state=JSON.stringify(["",{children:["guide",{}]}]);
 const headers=new Headers([["RSC","1"],["Next-Router-State-Tree",state],["Next-Url",location.pathname]]);
-fetch(new Request("/"+["guide","data"].join("-")+"?_rsc="+["runtime","value"].join("-"),{headers}));
+const target=new URL("/"+["guide","data"].join("-"),location.href);
+target.searchParams.set("_rsc",["runtime","value"].join("-"));
+fetch(new Request(target,{headers}));
 function notInvoked(){fetch(new Request("/unreached?_rsc=example",{headers}));}`)
 		case "/guide-data":
 			if r.URL.RawQuery != "_rsc=runtime-value" || r.Header.Get("Rsc") != "1" || r.Header.Get("Next-Url") != "/" || r.Header.Get("Next-Router-State-Tree") != `["",{"children":["guide",{}]}]` {

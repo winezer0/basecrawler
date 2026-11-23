@@ -38,6 +38,7 @@ globalThis.Headers = class Headers {
 globalThis.Request = class Request {
   constructor(input,options) {
     options=options||{};
+    if(input instanceof URL)input=input.href;
     if(input instanceof Request) {
       this.url=input.url;this.method=input.method;this.headers=new Headers(input.headers);
     } else {
