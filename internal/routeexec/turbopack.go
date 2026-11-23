@@ -20,6 +20,8 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 	var requestedChunks []Chunk
 	chunkSeen := map[string]bool{}
 	missingDependency := false
+	var runtimeBase *url.URL
+	baseChecked := false
 	_ = vm.Set("__turboSourceURL", opts.SourceURL)
 	_ = vm.Set("__loadObservedTurboChunk", func(call goja.FunctionCall) goja.Value {
 		path := call.Argument(0).String()
@@ -47,6 +49,15 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 						panic(vm.NewTypeError("ambiguous Turbopack chunk mapping"))
 					}
 					key = candidate
+				}
+			}
+			if key == "" {
+				if !baseChecked {
+					runtimeBase = observedTurboBase(vm, root, opts.Modules)
+					baseChecked = true
+				}
+				if runtimeBase != nil {
+					key = observedTurboChunkURL(runtimeBase, path)
 				}
 			}
 		}
@@ -170,6 +181,9 @@ function __turboModule(id) {
   }
   var context={m:module,e:module.exports,g:globalThis,c:__turboCache,
     r:function(other){return __turboModule(other).exports;},
+    // Async loader modules export a function receiving the parent's ESM
+    // importer. Preserve its Promise/rejection and load only its chosen chunks.
+    A:function(other){return this.r(other)(this.i.bind(this));},
     f:function(ids,mode){
       if(!Array.isArray(ids)||ids.length%2)throw new TypeError("unsupported Turbopack module context");
       var map=new Map(), owner=this;
