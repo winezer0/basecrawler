@@ -130,12 +130,30 @@ func walkFlightModelJSON(value any, out *[]base.Request, depth int, field string
 			return
 		}
 		request := base.Request{Raw: item, Method: "GET"}
-		if jsext.IsSourceModulePath(item) && !flightURLField(field) {
+		if flightURLField(field) {
+			request.Evidence = "explicit-url-field"
+		} else if jsext.IsSourceModulePath(item) {
 			request.Confidence = "clue"
 			request.Evidence = "source-file-metadata"
+		} else if isFlightRouteTemplate(item) {
+			request.Confidence = "clue"
+			request.Evidence = "route-template-metadata"
 		}
 		*out = append(*out, request)
 	}
+}
+
+func isFlightRouteTemplate(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	for _, segment := range strings.Split(u.Path, "/") {
+		if len(segment) > 2 && segment[0] == '[' && segment[len(segment)-1] == ']' {
+			return true
+		}
+	}
+	return false
 }
 
 func flightURLField(field string) bool {

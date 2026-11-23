@@ -804,7 +804,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			// useful evidence, but does not prove the browser requests that URL.
 			r.Confidence = "clue"
 		}
-		routeTemplate := isRouteTemplateCandidate(r.Raw, r.Kind, r.Source)
+		routeTemplate := isRouteTemplateCandidate(r.Raw, r.Kind, r.Source, r.Evidence)
 		sourceModuleLiteral := c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") &&
 			r.Evidence == "literal" && crawlpolicy.SourceModulePath(r.Raw)
 		apiPathLiteral := strings.HasPrefix(r.Source, "js-ast:") &&
@@ -1016,7 +1016,10 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 	return next
 }
 
-func isRouteTemplateCandidate(raw, kind, source string) bool {
+func isRouteTemplateCandidate(raw, kind, source, evidence string) bool {
+	if evidence == "explicit-url-field" {
+		return false
+	}
 	u, err := url.Parse(raw)
 	if err != nil {
 		return false
@@ -1033,11 +1036,15 @@ func isRouteTemplateCandidate(raw, kind, source string) bool {
 	// Next.js RSC models can carry route globs; only full-segment wildcards
 	// are templates, so an asterisk in a literal link or query remains usable.
 	for _, segment := range strings.Split(u.Path, "/") {
-		if segment == "*" || segment == "**" {
+		if segment == "*" || segment == "**" || isBracketRouteSegment(segment) {
 			return true
 		}
 	}
 	return false
+}
+
+func isBracketRouteSegment(segment string) bool {
+	return len(segment) > 2 && segment[0] == '[' && segment[len(segment)-1] == ']'
 }
 
 func isAPIPathLiteral(raw string) bool {

@@ -46,8 +46,8 @@ func TestFlightRecordsAndLengthPrefixedText(t *testing.T) {
 	}
 }
 
-func TestFlightSourceFilenamesAreCluesUnlessTheyAreURLFields(t *testing.T) {
-	body := []byte(`0:{"filename":"/app/page.tsx","source":"/app/lib/data.ts","href":"/linked/page.tsx","url":"/api/live","payload":"/api/from-payload"}`)
+func TestFlightSourceFilenamesAndRouteTemplatesAreCluesUnlessExplicitURLFields(t *testing.T) {
+	body := []byte(`0:{"filename":"/app/page.tsx","source":"/app/lib/data.ts","route":"/blog/[slug]","href":"/linked/page.tsx","url":"/api/live","payload":"/api/from-payload"}`)
 	got := ParseFlight(body)
 	byURL := make(map[string]base.Request, len(got))
 	for _, request := range got {
@@ -59,10 +59,17 @@ func TestFlightSourceFilenamesAreCluesUnlessTheyAreURLFields(t *testing.T) {
 			t.Errorf("source-file field should remain a clue: %q got %+v", raw, request)
 		}
 	}
+	route, ok := byURL["/blog/[slug]"]
+	if !ok || route.Confidence != "clue" || route.Evidence != "route-template-metadata" {
+		t.Errorf("RSC route template should remain a clue: got %+v", route)
+	}
 	for _, raw := range []string{"/linked/page.tsx", "/api/live", "/api/from-payload"} {
 		request, ok := byURL[raw]
 		if !ok || request.Confidence != "" {
 			t.Errorf("URL field or ordinary payload URL should remain fetchable: %q got %+v", raw, request)
+		}
+		if (raw == "/linked/page.tsx" || raw == "/api/live") && request.Evidence != "explicit-url-field" {
+			t.Errorf("explicit URL field should retain its source evidence: %q got %+v", raw, request)
 		}
 	}
 }

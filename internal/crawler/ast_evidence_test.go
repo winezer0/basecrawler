@@ -135,10 +135,10 @@ func TestRouteTemplateFromAnySourceIsNotQueued(t *testing.T) {
 		t.Fatal("deferred route template should not reserve its frontier URL")
 	}
 
-	for _, raw := range []string{"/dashboard/*", "/**", "/post/**"} {
+	for _, raw := range []string{"/dashboard/*", "/**", "/post/**", "/users/[id]", "/[...slug]"} {
 		tasks := c.toTasks([]base.Request{{Raw: raw, Source: "next-rsc:model"}}, baseURL, 1, baseURL.String())
 		if len(tasks) != 0 {
-			t.Errorf("RSC wildcard route template should not be dispatched: %q => %+v", raw, tasks)
+			t.Errorf("RSC route template should not be dispatched: %q => %+v", raw, tasks)
 		}
 	}
 
@@ -146,8 +146,10 @@ func TestRouteTemplateFromAnySourceIsNotQueued(t *testing.T) {
 		{Raw: "/search?filter=:name", Source: "json"},
 		{Raw: "/search?pattern=*", Source: "next-rsc:model"},
 		{Raw: "/literal/*", Source: "a", Attribute: "href"},
+		{Raw: "/rsc/literal/*", Source: "next-rsc:model", Evidence: "explicit-url-field"},
+		{Raw: "/literal/[id]", Source: "next-rsc:model", Evidence: "explicit-url-field"},
 	}, baseURL, 1, baseURL.String())
-	if len(ordinary) != 3 {
+	if len(ordinary) != 5 {
 		t.Fatalf("query wildcards and explicit links should remain schedulable: %+v", ordinary)
 	}
 }
