@@ -205,6 +205,8 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, run
 			var level []task
 			if depth > 0 && c.opts.MaxResourceDepth > 0 {
 				level = c.runResourceLevel(ctx, current)
+			} else if depth > 0 {
+				level = c.runLevelWithRSCContinuations(ctx, current)
 			} else {
 				level = c.runLevel(ctx, current)
 			}
@@ -363,6 +365,67 @@ func (c *Crawler) runLevel(ctx context.Context, tasks []task) []task {
 // reserveDispatch 在派发通道登记 URL，返回是否首次派发。
 // 与 frontier 的入队去重独立：seen 是候选登记，dispatched 是实际派发；
 // 覆盖跨层合并、引导任务追加等边界产生的重复（实测每站 1~6 条）。
+// runLevelWithRSCContinuations keeps breadth-first navigation for ordinary
+// discoveries while dispatching exact App Router page payloads as soon as a
+// bounded wave finds them. A large depth-N frontier must not hold these
+// browser-observed protocol continuations until every sibling page completes.
+func (c *Crawler) runLevelWithRSCContinuations(ctx context.Context, tasks []task) []task {
+	pending := append([]task(nil), tasks...)
+	c.trackPending(pending)
+	if c.opts.StableHostQuota {
+		pending = orderTasksStable(pending)
+	} else {
+		pending = orderTasks(pending)
+	}
+	pending = c.prioritizeUnresolvedFlightTrees(pending)
+
+	wave := 5 * c.opts.Concurrency
+	if wave > 40 {
+		wave = 40
+	}
+	if wave < 5 {
+		wave = 5
+	}
+	var next []task
+	for len(pending) > 0 && ctx.Err() == nil {
+		c.mu.Lock()
+		exhausted := c.opts.MaxURLs > 0 && c.fetched >= c.opts.MaxURLs
+		c.mu.Unlock()
+		if exhausted {
+			c.noteCompletion("url_limit", 1)
+			c.markAllPending("url_limit")
+			break
+		}
+
+		n := wave
+		if n > len(pending) {
+			n = len(pending)
+		}
+		c.rememberSchedule(pending[:n])
+		found := c.runLevel(ctx, pending[:n])
+		pending = pending[n:]
+
+		var segments []task
+		for _, discovered := range found {
+			if isRSCPageSegment(discovered) {
+				segments = append(segments, discovered)
+			} else {
+				next = append(next, discovered)
+			}
+		}
+		segments = c.dedupeAndMark(segments)
+		if len(segments) > 0 {
+			if c.opts.StableHostQuota {
+				segments = orderTasksStable(segments)
+			} else {
+				segments = orderTasks(segments)
+			}
+			pending = append(segments, pending...)
+		}
+	}
+	return next
+}
+
 func (c *Crawler) reserveDispatch(u *url.URL) bool {
 	if u == nil {
 		return false

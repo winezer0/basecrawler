@@ -230,7 +230,7 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 	}
 	out = append(out, hydration[h:]...)
 	out = append(out, deferred...)
-	return interleaveRSCPageSegments(out)
+	return interleaveRSCPageSegments(c.prioritizeUnresolvedFlightTrees(out))
 }
 
 // interleaveRSCPageSegments reserves one of every five dispatch slots for an
@@ -240,7 +240,7 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 func interleaveRSCPageSegments(in []task) []task {
 	var segments, others []task
 	for _, t := range in {
-		if t.source == "next-rsc:segment" {
+		if isRSCPageSegment(t) {
 			segments = append(segments, t)
 		} else {
 			others = append(others, t)
@@ -263,6 +263,10 @@ func interleaveRSCPageSegments(in []task) []task {
 		otherIndex = end
 	}
 	return append(out, others[otherIndex:]...)
+}
+
+func isRSCPageSegment(t task) bool {
+	return t.kind == "rsc" && t.source == "next-rsc:segment"
 }
 
 func curatedPageIndex(t task) bool {

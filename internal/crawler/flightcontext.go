@@ -15,6 +15,54 @@ type flightContext struct {
 	issued   map[string]bool
 }
 
+// prioritizeUnresolvedFlightTrees moves one observed _tree request per
+// Next-Url context near the front of a breadth-first layer. Its response can
+// reveal exact page-segment requests, so a broad link frontier must not delay
+// all route-contract discovery until the next depth.
+func (c *Crawler) prioritizeUnresolvedFlightTrees(in []task) []task {
+	var trees, others []task
+	resolvedByContext := map[string]bool{}
+	knownContext := map[string]bool{}
+	prioritizedContext := map[string]bool{}
+	for _, t := range in {
+		if t.kind != "rsc" || t.source != "next-rsc:prefetch" || t.headers["Next-Router-Segment-Prefetch"] != "/_tree" || t.url == nil {
+			others = append(others, t)
+			continue
+		}
+		key := t.url.Scheme + "://" + t.url.Host + "\n" + t.headers["Next-Url"]
+		if !knownContext[key] {
+			c.mu.Lock()
+			context := c.flightContexts[key]
+			resolvedByContext[key] = context != nil && len(context.routes) > 0
+			c.mu.Unlock()
+			knownContext[key] = true
+		}
+		if !resolvedByContext[key] && !prioritizedContext[key] {
+			trees = append(trees, t)
+			prioritizedContext[key] = true
+		} else {
+			others = append(others, t)
+		}
+	}
+	if len(trees) == 0 {
+		return in
+	}
+
+	out := make([]task, 0, len(in))
+	treeIndex, otherIndex := 0, 0
+	for treeIndex < len(trees) {
+		out = append(out, trees[treeIndex])
+		treeIndex++
+		end := otherIndex + 20
+		if end > len(others) {
+			end = len(others)
+		}
+		out = append(out, others[otherIndex:end]...)
+		otherIndex = end
+	}
+	return append(out, others[otherIndex:]...)
+}
+
 func (c *Crawler) captureFlightContext(reqs []base.Request, res *fetcher.Response, t task) []base.Request {
 	origin := res.URL.Scheme + "://" + res.URL.Host
 	c.mu.Lock()

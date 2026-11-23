@@ -100,12 +100,22 @@ func TestCrawlerSendsFlightHeadersAndParsesResponse(t *testing.T) {
 
 func TestCrawlerDerivesPageSegmentFromServerTree(t *testing.T) {
 	segmentSeen := false
+	siblingRequests := map[string]bool{}
+	siblingRequestsAtSegment := -1
+	treeRequestsAtFirst := -1
+	const siblingCount = 20
 	var discoveries []Result
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasPrefix(r.URL.Path, "/guide/sibling-") {
+			siblingRequests[r.URL.Path] = true
+		}
 		w.Header().Set("Content-Type", "text/html")
 		w.Header().Set("Vary", "RSC, Next-Router-Segment-Prefetch")
 		if r.URL.Path == "/" {
 			fmt.Fprint(w, `<script>self.__next_f.push([0]);</script><a href="/guide/child">child</a>`)
+			for i := 0; i < siblingCount; i++ {
+				fmt.Fprintf(w, `<a href="/guide/sibling-%02d">sibling</a>`, i)
+			}
 			return
 		}
 		if r.Header.Get("Rsc") != "1" {
@@ -114,9 +124,15 @@ func TestCrawlerDerivesPageSegmentFromServerTree(t *testing.T) {
 		w.Header().Set("Content-Type", "text/x-component")
 		switch r.Header.Get("Next-Router-Segment-Prefetch") {
 		case "/_tree":
+			if treeRequestsAtFirst < 0 {
+				treeRequestsAtFirst = len(siblingRequests)
+			}
 			fmt.Fprint(w, ":HL[\"/style.css\",\"style\"]\n0:{\"t\":{\"s\":\"guide\",\"c\":\"$Q1\"}}\n1:[[\"children\",{\"s\":{\"n\":\"slug\",\"t\":\"oc\"},\"c\":\"$Q2\"}]]\n2:[[\"children\",{\"s\":\"__PAGE__\"}]]\n")
 		case "/guide/$oc$slug/__PAGE__":
 			segmentSeen = true
+			if siblingRequestsAtSegment < 0 {
+				siblingRequestsAtSegment = len(siblingRequests)
+			}
 			if r.Header.Get("Next-Url") != "/" {
 				t.Error("protocol context lost")
 			}
@@ -128,7 +144,9 @@ func TestCrawlerDerivesPageSegmentFromServerTree(t *testing.T) {
 	defer srv.Close()
 	opts := testNoProbeOptions()
 	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
-	opts.Concurrency, opts.MaxDepth, opts.MaxURLs = 1, 1, 12
+	opts.Concurrency, opts.MaxDepth, opts.MaxURLs = 1, 1, 64
+	opts.MaxResourceDepth = 0
+	opts.StableHostQuota = true
 	opts.OnDiscovery = func(r Result) { discoveries = append(discoveries, r) }
 	c, err := New(opts)
 	if err != nil {
@@ -143,8 +161,8 @@ func TestCrawlerDerivesPageSegmentFromServerTree(t *testing.T) {
 			found = true
 		}
 	}
-	if err != nil || !segmentSeen || !found {
-		t.Fatalf("segment request/response missing: %v sent=%v parsed=%v", err, segmentSeen, found)
+	if err != nil || !segmentSeen || !found || siblingRequestsAtSegment >= siblingCount {
+		t.Fatalf("segment continuation was delayed behind the sibling layer: %v sent=%v parsed=%v treeRequestsAtFirst=%d siblingRequestsAtSegment=%d", err, segmentSeen, found, treeRequestsAtFirst, siblingRequestsAtSegment)
 	}
 }
 
@@ -192,6 +210,44 @@ func TestProtocolPrefersObservedDocumentSubtree(t *testing.T) {
 	ordered := c.fairFrontier(pending)
 	if ordered[0].url.Path != "/renamed/guide/page" || len(ordered) != 3 {
 		t.Fatalf("context navigation not prioritized or global link dropped: %v", ordered)
+	}
+}
+
+func TestProtocolPrioritizesOneUnresolvedTreePerNextURLContext(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var pending []task
+	for i := 0; i < 30; i++ {
+		pending = append(pending, priorityTask(fmt.Sprintf("/docs/sibling-%02d", i), "a", false))
+	}
+	tree := func(path, nextURL string) task {
+		t := priorityTask(path, "next-rsc:prefetch", false)
+		t.kind = "rsc"
+		t.headers = map[string]string{
+			"Next-Router-Segment-Prefetch": "/_tree",
+			"Next-Url":                     nextURL,
+		}
+		return t
+	}
+	pending = append(pending,
+		tree("/docs?_rsc=first", "/docs"),
+		tree("/docs?_rsc=duplicate-context", "/docs"),
+		tree("/blog?_rsc=other-context", "/blog"),
+	)
+
+	ordered := c.fairFrontier(pending)
+	if len(ordered) != len(pending) {
+		t.Fatalf("scheduler lost tasks: got %d, want %d", len(ordered), len(pending))
+	}
+	if ordered[0].source != "next-rsc:prefetch" || ordered[0].headers["Next-Url"] != "/docs" {
+		t.Fatalf("first unresolved route tree was not prioritized: %+v", ordered[0])
+	}
+	if ordered[21].source != "next-rsc:prefetch" || ordered[21].headers["Next-Url"] != "/blog" {
+		t.Fatalf("a second context's route tree did not receive its bounded slot: %+v", ordered[21])
 	}
 }
 
@@ -271,10 +327,14 @@ func TestProtocolSegmentsReserveSlotsAheadOfDirectJSAndTreeBursts(t *testing.T) 
 		if ordered[base].source != "next-rsc:segment" {
 			t.Fatalf("wave %d did not reserve its first slot for a page segment: %+v", wave, ordered[base])
 		}
+		directCalls := 0
 		for offset := 1; offset < 5; offset++ {
-			if ordered[base+offset].source != "js-ast:treesitter" {
-				t.Fatalf("wave %d direct-JS slot %d was displaced: %+v", wave, offset, ordered[base+offset])
+			if ordered[base+offset].source == "js-ast:treesitter" {
+				directCalls++
 			}
+		}
+		if directCalls < 3 {
+			t.Fatalf("wave %d did not retain at least three direct-JS slots: %+v", wave, ordered[base:base+5])
 		}
 	}
 }
