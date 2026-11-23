@@ -29,6 +29,12 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 		}
 	}
 	opts := ExecOptions{SourceURL: os.Getenv("ROUTE_EXEC_SOURCE_URL"), DocumentURL: os.Getenv("ROUTE_EXEC_DOCUMENT_URL")}
+	if raw := os.Getenv("ROUTE_EXEC_TIMEOUT"); raw != "" {
+		opts.Timeout, err = time.ParseDuration(raw)
+		if err != nil || opts.Timeout <= 0 {
+			t.Fatal("invalid ROUTE_EXEC_TIMEOUT")
+		}
+	}
 	if manifest := os.Getenv("ROUTE_EXEC_STYLESHEET_MANIFEST"); manifest != "" {
 		data, e := os.ReadFile(manifest)
 		if e != nil {

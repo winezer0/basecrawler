@@ -73,15 +73,18 @@ func reportRuntimeState(vm *goja.Runtime, opts ExecOptions) {
 	}
 	state := map[string]int64{}
 	for key, expression := range map[string]string{
-		"entries":              "typeof __turboEntryCount==='number'?__turboEntryCount:0",
-		"modules":              "typeof __turboInstantiated==='number'?__turboInstantiated:0",
-		"pending_timers":       "typeof __timerQueue!=='undefined'?__timerQueue.length:0",
-		"pending_stream_reads": "typeof __streamPendingReads==='number'?__streamPendingReads:0",
-		"dom_nodes":            "typeof __domNodeCount==='number'?__domNodeCount:0",
-		"dom_event_listeners":  "typeof __domListenerCount==='function'?__domListenerCount():0",
-		"task_callbacks":       "typeof __timerCallbacks==='number'?__timerCallbacks:0",
-		"task_limit_reached":   "typeof __timerStopReason!=='undefined'&&__timerStopReason==='task_limit'?1:0",
-		"media_query_objects":  "typeof __mediaQueryCount==='number'?__mediaQueryCount:0",
+		"entries":                      "typeof __turboEntryCount==='number'?__turboEntryCount:0",
+		"modules":                      "typeof __turboInstantiated==='number'?__turboInstantiated:0",
+		"pending_timers":               "typeof __timerQueue!=='undefined'?__timerQueue.length:0",
+		"pending_stream_reads":         "typeof __streamPendingReads==='number'?__streamPendingReads:0",
+		"dom_nodes":                    "typeof __domNodeCount==='number'?__domNodeCount:0",
+		"dom_event_listeners":          "typeof __domListenerCount==='function'?__domListenerCount():0",
+		"task_callbacks":               "typeof __timerCallbacks==='number'?__timerCallbacks:0",
+		"task_limit_reached":           "typeof __timerStopReason!=='undefined'&&__timerStopReason==='task_limit'?1:0",
+		"media_query_objects":          "typeof __mediaQueryCount==='number'?__mediaQueryCount:0",
+		"intersection_targets":         "typeof __intersectionRegistrations==='number'?__intersectionRegistrations:0",
+		"pending_intersection_targets": "typeof __intersectionPending==='function'?__intersectionPending():0",
+		"virtual_scroll_steps":         "typeof __virtualScrollSteps==='number'?__virtualScrollSteps:0",
 	} {
 		if value, err := vm.RunString(expression); err == nil {
 			state[key] = value.ToInteger()

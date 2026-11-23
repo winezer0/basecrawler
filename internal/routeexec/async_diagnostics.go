@@ -55,7 +55,19 @@ func executionAsyncError(vm *goja.Runtime) error {
 	if err := executionEnvironmentError(vm); err != nil {
 		return err
 	}
-	return executionPromiseError(vm)
+	if err := executionPromiseError(vm); err != nil {
+		return err
+	}
+	if fn, ok := goja.AssertFunction(vm.Get("__intersectionPending")); ok {
+		value, err := fn(goja.Undefined())
+		if err != nil {
+			return err
+		}
+		if value.ToInteger() > 0 {
+			return fmt.Errorf("%w: %d intersection targets require layout", ErrExecutionPending, value.ToInteger())
+		}
+	}
+	return nil
 }
 
 func executionEnvironmentError(vm *goja.Runtime) error {

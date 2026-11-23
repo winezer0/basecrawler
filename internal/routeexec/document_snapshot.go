@@ -137,5 +137,9 @@ func installDocumentDOM(vm *goja.Runtime, opts ExecOptions) error {
 	if err != nil {
 		return fmt.Errorf("install document DOM: %w", err)
 	}
-	return installComputedStyle(vm, opts)
+	if err := installComputedStyle(vm, opts); err != nil {
+		return err
+	}
+	_, err = vm.RunScript("basecrawler:intersection", virtualGeometrySrc+intersectionObserverSrc+mutationObserverSrc)
+	return err
 }

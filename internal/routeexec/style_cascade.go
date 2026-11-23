@@ -1,7 +1,7 @@
 package routeexec
 
 const computedStyleSrc = `
-var __styleSignature=null,__styleRules=[],__styleReads=0;
+var __styleSignature=null,__styleRules=[],__styleReads=0,__styleRuleIndex=new Map();
 var __styleInitial={"animation-name":"none","animation-duration":"0s","animation-delay":"0s","animation-fill-mode":"none","animation-direction":"normal","animation-play-state":"running","animation-timing-function":"ease","animation-iteration-count":"1",visibility:"visible",direction:"ltr",position:"static",opacity:"1","z-index":"auto",overflow:"visible","overflow-x":"visible","overflow-y":"visible",transform:"none","scrollbar-gutter":"auto","scroll-behavior":"auto"};
 function __styleName(name){return name.startsWith("--")?name:name.replace(/[A-Z]/g,c=>"-"+c.toLowerCase());}
 function __stylePrepare(){
@@ -16,6 +16,7 @@ function __stylePrepare(){
  __resetObservedStyles();var rules=[];
  for(const sheet of sheets)for(const rule of JSON.parse(__parseObservedStyle(sheet[0],sheet[1]))||[])rules.push(rule);
  for(const rule of rules)rule.compiled=null;
+ __styleRuleIndex=new Map();for(const rule of rules)for(const name of new Set(rule.declarations.map(d=>d.name))){if(!__styleRuleIndex.has(name))__styleRuleIndex.set(name,[]);__styleRuleIndex.get(name).push(rule);}
  __styleRules=rules;__styleSignature=signature;
 }
 function __styleLayerCompare(a,b){a=a||[];b=b||[];for(var i=0;i<Math.max(a.length,b.length);i++){var left=i<a.length?a[i]:100000,right=i<b.length?b[i]:100000;if(left!==right)return left-right;}return 0;}
@@ -25,8 +26,9 @@ function __styleWins(a,b){
  var layer=__styleLayerCompare(a.layer,b.layer);if(layer)return a.important?layer<0:layer>0;
  var spec=__cssSpecCompare(a.spec,b.spec);return spec?spec>0:a.order>=b.order;
 }
-function __styleRelevant(declaration,name){return declaration.name===name||declaration.name==="all"&&!name.startsWith("--")&&name!=="direction"&&name!=="unicode-bidi"||declaration.name==="animation"&&name.startsWith("animation-")||declaration.name==="overflow"&&(name==="overflow-x"||name==="overflow-y");}
-function __styleResolve(node,name,trail){
+function __styleShorthands(name){var out=[name];if(!name.startsWith("--")&&name!=="direction"&&name!=="unicode-bidi")out.push("all");if(name.startsWith("animation-"))out.push("animation");if(/^overflow-[xy]$/.test(name))out.push("overflow");if(/^(margin|padding|inset)-(top|right|bottom|left)$/.test(name))out.push(name.slice(0,name.lastIndexOf("-")));if(/^(top|right|bottom|left)$/.test(name))out.push("inset");var border=name.match(/^border-(top|right|bottom|left)-(width|style)$/);if(border)out.push("border-"+border[2],"border-"+border[1],"border");return out;}
+function __styleRelevant(declaration,name){return __styleShorthands(name).includes(declaration.name);}
+function __styleResolve(node,name,trail,specified){
  if(name.startsWith("--")&&__registeredStyleProperty(name))__cssFail("registered custom property "+name);
  if(++__styleReads>100000)__cssFail("read limit");if(trail.length>64)__cssFail("variable/inheritance recursion limit");
  var key=node.__styleId||(node.__styleId=++__styleNodeId),token=key+":"+name;if(trail.includes(token))return null;trail=trail.concat(token);
@@ -36,7 +38,8 @@ function __styleResolve(node,name,trail){
   var candidate={value:declaration.value,declaration:declaration.name,important:declaration.important,layer:rule.layer,spec:spec,inline:inline,order:order++};
   if(__styleWins(candidate,winner))winner=candidate;
  }
- for(const rule of __styleRules){
+ var selected=new Set();for(const property of __styleShorthands(name))for(const rule of __styleRuleIndex.get(property)||[])selected.add(rule);
+ for(const rule of __styleRules.filter(rule=>selected.has(rule))){
   if(!rule.declarations.some(d=>__styleRelevant(d,name)))continue;
   var conditions=(rule.media||[]).map(query=>__styleMediaCondition(query));if(conditions.some(condition=>condition.known&&!condition.matches))continue;
   if(!rule.compiled)rule.compiled=__cssSelector(rule.selector);
@@ -51,13 +54,20 @@ function __styleResolve(node,name,trail){
  if(value!==null&&!name.startsWith("--")&&/^(initial|inherit|unset|revert|revert-layer)$/i.test(value))value=value.toLowerCase();
  var inherited=name.startsWith("--")||name==="visibility"||name==="direction";
  if(value===null||value==="unset"||value==="inherit"){
-  if((inherited||value==="inherit")&&node.parentElement)return __styleResolve(node.parentElement,name,trail);
+  if((inherited||value==="inherit")&&node.parentElement)return __styleResolve(node.parentElement,name,trail,specified);
   value=null;
  }
  if(value==="revert"||value==="revert-layer")__cssFail("cascade rollback "+name);
- if(value===null||value==="initial")return __styleDefault(node,name);
+ if(value===null||value==="initial")return specified?__virtualInitialStyle(node,name):__styleDefault(node,name);
  if(winner&&winner.declaration==="animation"&&name.startsWith("animation-"))return __styleAnimation(value,name);
  if(winner&&winner.declaration==="overflow"&&name!=="overflow") {var parts=value.trim().split(/\s+/);return parts[name==="overflow-y"&&parts.length>1?1:0];}
+ if(winner&&/^(margin|padding|inset|border-width|border-style)$/.test(winner.declaration)){
+  var sides=["top","right","bottom","left"],side=sides.findIndex(s=>name===s||name.includes("-"+s));var parts=value.trim().split(/\s+/);if(parts.length>4)__cssFail("box shorthand "+value);value=parts[side===0?0:side===1?Math.min(1,parts.length-1):side===2?Math.min(2,parts.length-1):parts.length===4?3:Math.min(1,parts.length-1)];
+ }
+ if(winner&&/^(border|border-(top|right|bottom|left))$/.test(winner.declaration)){
+  var parts=value.trim().split(/\s+/),width=parts.find(p=>/^(0|[\d.]+px|thin|medium|thick)$/.test(p)),borderStyle=parts.find(p=>/^(none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)$/.test(p));value=name.endsWith("-style")?borderStyle||"none":width||"medium";
+ }
+ if(specified)return value;
  if(/^(display|visibility|direction|position)$/.test(name)){
   value=value.toLowerCase();var valid=name==="display"?/^(none|contents|block|inline|inline-block|flex|inline-flex|grid|inline-grid|flow-root|list-item|table|inline-table|table-row|table-cell|table-row-group|table-header-group|table-footer-group|table-column|table-column-group|table-caption)$/:name==="visibility"?/^(visible|hidden|collapse)$/:name==="direction"?/^(ltr|rtl)$/:/^(static|relative|absolute|fixed|sticky)$/;
   if(!valid.test(value))__cssFail("unresolved value "+name+":"+value);

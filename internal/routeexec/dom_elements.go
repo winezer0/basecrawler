@@ -17,8 +17,8 @@ class DOMElement extends DOMNode {
   getAttribute(name){name=this.__attributeName(name);return Object.prototype.hasOwnProperty.call(this.__attrs,name)?this.__attrs[name]:null;}
   hasAttribute(name){return this.getAttribute(name)!==null;}
   toggleAttribute(name,force){name=this.__attributeName(name);if(!/^[A-Za-z_:][\w.:-]*$/.test(name))throw new Error("InvalidCharacterError");var present=this.hasAttribute(name),desired=arguments.length<2?!present:!!force;if(desired&&!present)this.setAttribute(name,"");if(!desired&&present)this.removeAttribute(name);return desired;}
-  setAttribute(name,value){__domMutation();this.__attrs[this.__attributeName(name)]=String(value);}
-  removeAttribute(name){__domMutation();name=this.__attributeName(name);if(this.__attributeNodes&&this.__attributeNodes[name]){this.__attributeNodes[name].__value=this.__attrs[name];this.__attributeNodes[name].ownerElement=null;delete this.__attributeNodes[name];}delete this.__attrs[name];}
+  setAttribute(name,value){__domMutation();name=this.__attributeName(name);var old=this.getAttribute(name);this.__attrs[name]=String(value);if(typeof __queueMutation==="function")__queueMutation({type:"attributes",target:this,attributeName:name,attributeNamespace:null,oldValue:old,addedNodes:__domList([]),removedNodes:__domList([]),previousSibling:null,nextSibling:null});}
+  removeAttribute(name){__domMutation();name=this.__attributeName(name);var old=this.getAttribute(name);if(this.__attributeNodes&&this.__attributeNodes[name]){this.__attributeNodes[name].__value=this.__attrs[name];this.__attributeNodes[name].ownerElement=null;delete this.__attributeNodes[name];}delete this.__attrs[name];if(old!==null&&typeof __queueMutation==="function")__queueMutation({type:"attributes",target:this,attributeName:name,attributeNamespace:null,oldValue:old,addedNodes:__domList([]),removedNodes:__domList([]),previousSibling:null,nextSibling:null});}
   getAttributeNames(){return Object.keys(this.__attrs);}
   getAttributeNode(name){
     name=this.__attributeName(name);if(!this.hasAttribute(name))return null;

@@ -756,3 +756,7 @@ Full React rendering, DOM interaction, response-driven execution, request-body r
 ## Crawl completion report
 
 The JSON report field completion.complete indicates whether actionable queue work was exhausted, while completion.status and completion.reasons preserve warnings. Non-2xx responses are completed request attempts; http_status_error alone does not mark traversal incomplete once no queued work remains. Queued or not-dispatched requests, timeouts, cancellations, and traversal or extraction limits keep completion.complete false.
+
+
+无浏览器 DOM 执行现支持 IntersectionObserver 与实际 DOM 变更驱动的 MutationObserver。当前几何计算只覆盖可确定的定位盒；文本流、复杂布局及裁剪无法确定时明确保留待处理，不将所有链接模拟为可见。虚拟滚动按已观察目标的位置执行，最多 32 步，仍沿用正常请求去重。
+离线诊断脚本可使用 `--exec-timeout 30` 调整 VM 超时；生产默认执行超时不变。

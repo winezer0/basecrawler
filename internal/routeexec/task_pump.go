@@ -23,6 +23,15 @@ func drainExecutionTasks(vm *goja.Runtime) error {
 		}
 		queue := vm.Get("__timerQueue").ToObject(vm)
 		if queue.Get("length").ToInteger() == 0 {
+			if advance, ok := goja.AssertFunction(vm.Get("__intersectionAdvance")); ok {
+				value, err := advance(goja.Undefined())
+				if err != nil {
+					return err
+				}
+				if value.ToBoolean() {
+					continue
+				}
+			}
 			if err := executionAsyncError(vm); err != nil {
 				_ = vm.Set("__timerStopReason", "waiting_input")
 				return err
