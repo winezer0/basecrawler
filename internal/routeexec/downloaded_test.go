@@ -3,6 +3,7 @@ package routeexec
 import (
 	"encoding/json"
 	"errors"
+	"github.com/winezer0/basecrawler/base"
 	"os"
 	"strconv"
 	"strings"
@@ -29,7 +30,8 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 	}
 	opts := ExecOptions{SourceURL: os.Getenv("ROUTE_EXEC_SOURCE_URL"), DocumentURL: os.Getenv("ROUTE_EXEC_DOCUMENT_URL")}
 	if raw := os.Getenv("ROUTE_EXEC_MEDIA_ENVIRONMENT"); raw != "" {
-		opts.MediaEnvironment = &MediaEnvironment{}
+		environment := base.DefaultMediaEnvironment()
+		opts.MediaEnvironment = &environment
 		decoder := json.NewDecoder(strings.NewReader(raw))
 		decoder.DisallowUnknownFields()
 		if err := decoder.Decode(opts.MediaEnvironment); err != nil {
@@ -164,7 +166,7 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 		if err != nil {
 			message = err.Error()
 		}
-		data, e := json.MarshalIndent(map[string]any{"status": status, "media_environment": opts.MediaEnvironment, "execution_stop_reason": stopReason, "captured_http_calls": httpCalls, "captured_navigation_calls": navigations, "error": message, "elapsed_seconds": time.Since(start).Seconds(), "dependencies": dependencies, "limits": limits, "environment_gaps": gaps, "runtime_diagnostics": diagnostics, "runtime_state": state, "pending_tasks": json.RawMessage(pendingTasks), "requests": got.Requests, "chunks": got.Chunks, "routes": got.Routes, "network_requests": 0, "coverage_accepted": false}, "", "  ")
+		data, e := json.MarshalIndent(map[string]any{"status": status, "execution_stop_reason": stopReason, "captured_http_calls": httpCalls, "captured_navigation_calls": navigations, "error": message, "elapsed_seconds": time.Since(start).Seconds(), "dependencies": dependencies, "limits": limits, "environment_gaps": gaps, "runtime_diagnostics": diagnostics, "runtime_state": state, "pending_tasks": json.RawMessage(pendingTasks), "requests": got.Requests, "chunks": got.Chunks, "routes": got.Routes, "network_requests": 0, "coverage_accepted": false}, "", "  ")
 		if e != nil {
 			t.Fatal(e)
 		}

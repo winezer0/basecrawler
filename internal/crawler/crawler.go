@@ -116,6 +116,13 @@ func New(opts *Options) (*Crawler, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
+	if opts.MediaEnvironment != nil {
+		environment := *opts.MediaEnvironment
+		if err := environment.Validate(); err != nil {
+			return nil, err
+		}
+		opts.MediaEnvironment = &environment
+	}
 	opts.normalize()
 	if opts.Strategy != "breadth-first" && opts.Strategy != "depth-first" {
 		return nil, fmt.Errorf("unsupported crawl strategy: %s", opts.Strategy)

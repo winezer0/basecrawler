@@ -11,6 +11,22 @@ import (
 	"github.com/winezer0/basecrawler"
 )
 
+func TestMediaEnvironmentCLIOverrides(t *testing.T) {
+	cfg, err := parseArgs([]string{"-u", "https://example.test", "--media-environment", `{"width":390,"height":844,"color_scheme":"dark"}`}, &bytes.Buffer{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	e := cfg.Opts.MediaEnvironment
+	if e == nil || e.Width != 390 || e.Height != 844 || e.ColorScheme != "dark" || e.DPR != 1 || e.Type != "screen" {
+		t.Fatalf("%+v", e)
+	}
+	for _, raw := range []string{`{"width":-1}`, `{"color_scheme":"invalid"}`, `{"widht":400}`, `{} {}`, `[]`, `null`} {
+		if _, err := parseArgs([]string{"-u", "https://example.test", "--media-environment", raw}, &bytes.Buffer{}); err == nil {
+			t.Fatalf("accepted invalid media JSON %q", raw)
+		}
+	}
+}
+
 // TestParseArgsDefaults 锁定「不给任何可选参数时的映射」。
 //
 // 默认值最容易在重构里被悄悄改掉：改一个数字不会有任何测试变红，

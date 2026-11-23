@@ -153,7 +153,12 @@ func optionSentinels() *Options {
 		case reflect.String:
 			field.SetString("sentinel")
 		case reflect.Pointer:
-			field.Set(reflect.ValueOf(regex))
+			if field.Type() == reflect.TypeOf((*MediaEnvironment)(nil)) {
+				environment := DefaultMediaEnvironment()
+				field.Set(reflect.ValueOf(&environment))
+			} else {
+				field.Set(reflect.ValueOf(regex))
+			}
 		case reflect.Slice:
 			item := reflect.MakeSlice(field.Type(), 1, 1)
 			switch item.Index(0).Kind() {

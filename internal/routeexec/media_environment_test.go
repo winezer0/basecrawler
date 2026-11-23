@@ -76,7 +76,7 @@ func TestMatchMediaKeepsProfilesIsolatedWithoutNetworkOrDisplay(t *testing.T) {
 			}
 		})
 	}
-	_, err := ExtractByExec([]byte(`export const routes=[];matchMedia("(max-width: 767px)");`), ExecOptions{})
+	_, err := ExtractByExec([]byte(`export const routes=[];matchMedia("(max-width: 767px)");`), ExecOptions{MediaEnvironment: &MediaEnvironment{}})
 	if !errors.Is(err, ErrMediaContext) {
 		t.Fatalf("missing profile must remain explicit: %v", err)
 	}
@@ -96,5 +96,13 @@ func TestInvalidMediaEnvironmentIsRejected(t *testing.T) {
 		if err == nil {
 			t.Fatalf("invalid environment accepted: %+v", environment)
 		}
+	}
+}
+
+func TestDefaultMediaEnvironmentRunsWithoutConfiguration(t *testing.T) {
+	src := []byte(`export const routes=[];if(innerWidth!==1280||innerHeight!==720||devicePixelRatio!==1)throw Error("dimensions");if(matchMedia("(max-width: 767px)").matches||!matchMedia("screen and (prefers-color-scheme: light)").matches||!matchMedia("(prefers-reduced-motion: no-preference)").matches||!matchMedia("(pointer: fine) and (hover: hover)").matches)throw Error("default profile");fetch("/default-context");`)
+	got, err := ExtractByExec(src, ExecOptions{})
+	if err != nil || len(got.Requests) != 1 || got.Requests[0].Raw != "/default-context" {
+		t.Fatalf("%+v %v", got, err)
 	}
 }

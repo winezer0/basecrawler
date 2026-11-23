@@ -50,7 +50,7 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 	for k, body := range c.moduleBodies {
 		modules[k] = body
 	}
-	options := routeexec.ExecOptions{SourceURL: source, Modules: modules}
+	options := routeexec.ExecOptions{SourceURL: source, Modules: modules, MediaEnvironment: c.opts.MediaEnvironment}
 	if c.moduleWaiting == nil {
 		c.moduleWaiting = map[string]map[string]bool{}
 	}

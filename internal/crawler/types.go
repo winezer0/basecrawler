@@ -132,6 +132,8 @@ type Options struct {
 	// 只有命中打包产物/路由签名粗筛的脚本才会真正执行，普通 JS 不跑。
 	// 关闭用 CLI --no-route-exec，或库层显式置 false。
 	RouteExec bool
+	// MediaEnvironment overrides the deterministic virtual media context; nil uses defaults.
+	MediaEnvironment *base.MediaEnvironment
 
 	// RouteExpand 是否把带 :param 的前端路由展开成具体路径去试抓，默认开启。
 	//
@@ -235,6 +237,7 @@ type Options struct {
 
 // DefaultOptions 返回一套对生产环境友好的默认值。
 func DefaultOptions() *Options {
+	media := base.DefaultMediaEnvironment()
 	return &Options{
 		MaxDepth:             3,
 		MaxResourceDepth:     4,
@@ -257,6 +260,7 @@ func DefaultOptions() *Options {
 		ExtractJSON:          true,
 		ExtractChunkGraph:    true,
 		RouteExec:            true,
+		MediaEnvironment:     &media,
 		RouteExpand:          true,
 		MaxRouteExpand:       50,
 		MaxSeen:              200000,

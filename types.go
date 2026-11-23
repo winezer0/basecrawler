@@ -12,6 +12,12 @@ import (
 // Scope limits which URLs a crawler may add to its frontier.
 type Scope = frontier.Scope
 
+// MediaEnvironment supplies virtual media inputs without a browser or display.
+type MediaEnvironment = base.MediaEnvironment
+
+// DefaultMediaEnvironment returns an independent default execution context.
+func DefaultMediaEnvironment() MediaEnvironment { return base.DefaultMediaEnvironment() }
+
 const (
 	ScopeSameHost  = frontier.SameHost
 	ScopeSubdomain = frontier.Subdomain
@@ -120,13 +126,15 @@ type Options struct {
 	ExtractJSON       bool     // Extract candidate URLs from JSON responses.
 	ExtractChunkGraph bool     // Recover lazy chunks and route tables from bundles.
 	RouteExec         bool     // Execute matching bundles as a route recovery fallback.
-	CSPHints          bool     // Report allowed origins and reporting endpoints from CSP headers.
-	NoiseFilter       bool     // Filter known noisy JavaScript candidates.
-	Deobfuscate       bool     // Apply lightweight static JavaScript deobfuscation.
-	DeobfForce        bool     // Attempt deobfuscation when signature detection misses.
-	DeobfExec         bool     // Run matching string-array decoders in the sandbox.
-	ExtractCurlBlocks bool     // Extract curl examples from HTML code blocks.
-	ProbeOpenAPI      bool     // Probe standard OpenAPI and Swagger locations.
+	// MediaEnvironment overrides the deterministic virtual media context; nil uses defaults.
+	MediaEnvironment  *base.MediaEnvironment
+	CSPHints          bool // Report allowed origins and reporting endpoints from CSP headers.
+	NoiseFilter       bool // Filter known noisy JavaScript candidates.
+	Deobfuscate       bool // Apply lightweight static JavaScript deobfuscation.
+	DeobfForce        bool // Attempt deobfuscation when signature detection misses.
+	DeobfExec         bool // Run matching string-array decoders in the sandbox.
+	ExtractCurlBlocks bool // Extract curl examples from HTML code blocks.
+	ProbeOpenAPI      bool // Probe standard OpenAPI and Swagger locations.
 
 	// Request generation and callbacks.
 	AllowUnsafeSend bool                        // Allow generated non-idempotent test requests to be sent.

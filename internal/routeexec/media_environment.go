@@ -3,61 +3,22 @@ package routeexec
 import (
 	"encoding/json"
 	"errors"
-	"fmt"
-	"math"
 
 	"github.com/dop251/goja"
+	"github.com/winezer0/basecrawler/base"
 )
 
 var ErrMediaContext = errors.New("media query needs execution context")
 var ErrMediaUnsupported = errors.New("unsupported media query")
 
-// This is declared execution input, never measured screen or browser evidence.
-// Zero/empty fields are unknown, not an instruction to return matches=false.
-type MediaEnvironment struct {
-	Width         float64 `json:"width,omitempty"`
-	Height        float64 `json:"height,omitempty"`
-	DPR           float64 `json:"dpr,omitempty"`
-	Type          string  `json:"type,omitempty"`
-	ColorScheme   string  `json:"color_scheme,omitempty"`
-	ReducedMotion string  `json:"reduced_motion,omitempty"`
-	Pointer       string  `json:"pointer,omitempty"`
-	Hover         string  `json:"hover,omitempty"`
-}
-
-func (e MediaEnvironment) validate() error {
-	for _, v := range []float64{e.Width, e.Height, e.DPR} {
-		if v < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
-			return fmt.Errorf("invalid media dimension")
-		}
-	}
-	for _, entry := range []struct {
-		value   string
-		allowed []string
-	}{
-		{e.Type, []string{"", "screen", "print"}}, {e.ColorScheme, []string{"", "light", "dark"}},
-		{e.ReducedMotion, []string{"", "reduce", "no-preference"}}, {e.Pointer, []string{"", "none", "fine", "coarse"}}, {e.Hover, []string{"", "none", "hover"}},
-	} {
-		valid := false
-		for _, allowed := range entry.allowed {
-			if entry.value == allowed {
-				valid = true
-				break
-			}
-		}
-		if !valid {
-			return fmt.Errorf("invalid media environment value %q", entry.value)
-		}
-	}
-	return nil
-}
+type MediaEnvironment = base.MediaEnvironment
 
 func installMediaEnvironment(vm *goja.Runtime, opts ExecOptions) error {
-	var environment MediaEnvironment
+	environment := base.DefaultMediaEnvironment()
 	if opts.MediaEnvironment != nil {
 		environment = *opts.MediaEnvironment
 	}
-	if err := environment.validate(); err != nil {
+	if err := environment.Validate(); err != nil {
 		return err
 	}
 	var observedError error

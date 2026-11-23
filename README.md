@@ -741,6 +741,8 @@ python -m unittest discover -s tools -p 'test_*.py' -v   # 基线工具纯函数
 
 ## Next.js discovery and execution
 
+无浏览器 JS 执行默认使用固定虚拟媒体环境：1280×720、DPR 1、screen、明亮配色、不减少动画、精细指针并支持悬停，无需真实屏幕。新增可选参数 `--media-environment`，接受 JSON 对象并覆盖指定字段，例如 `{"width":390,"height":844,"color_scheme":"dark"}`；未指定字段保留默认值。Go 调用方可用 `DefaultMediaEnvironment()` 创建独立配置，修改后赋给 `Options.MediaEnvironment`。不增加报告标记。不支持的媒体查询仍显式报错，不统一返回 false；这些参数不代表 CSS 布局或完整浏览器能力。
+
 Ordinary links are not expanded into speculative `_rsc` prefetch tasks. Inline Flight transport chunks are joined in source order and model records are parsed structurally. Unresolved dynamic routes remain clues. A URL object's `pathname` is bound only to its own `query`; no cross-record parameter combinations are generated.
 
 Bounded execution captures reached fetch calls, XHR sends, history navigation, location assign/replace and navigation through explicit `next/navigation` or `next/router` imports. Captured RSC requests retain their headers and use the normal crawler queue. Execution evidence is not browser observation or HTTP confirmation. `BundleResult.Requests` is additive; `Empty()` now includes captured requests. CLI arguments are unchanged.

@@ -9,8 +9,40 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/fetcher"
+	"github.com/winezer0/basecrawler/internal/routeexec"
 )
+
+func TestModuleExecutionUsesDefaultAndConfiguredMedia(t *testing.T) {
+	for _, mobile := range []bool{false, true} {
+		opts := testNoProbeOptions()
+		if mobile {
+			e := base.DefaultMediaEnvironment()
+			e.Width = 390
+			opts.MediaEnvironment = &e
+		}
+		c, err := New(opts)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := routeexec.ExtractByExec([]byte(`export const routes=[];const size=matchMedia("(width < 768px)").matches?"small":"large";fetch("/"+size);`), c.moduleExecOptions("https://example.test/app.js"))
+		c.Close()
+		want := "/large"
+		if mobile {
+			want = "/small"
+		}
+		if err != nil || len(got.Requests) != 1 || got.Requests[0].Raw != want {
+			t.Fatalf("mobile=%v got=%+v err=%v", mobile, got, err)
+		}
+	}
+	opts := testNoProbeOptions()
+	opts.MediaEnvironment = &base.MediaEnvironment{Width: -1}
+	if c, err := New(opts); err == nil {
+		c.Close()
+		t.Fatal("invalid media accepted")
+	}
+}
 
 func TestRememberModuleCachesHundredsOfSmallBundles(t *testing.T) {
 	c := &Crawler{opts: &Options{RouteExec: true}}

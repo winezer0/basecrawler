@@ -59,7 +59,7 @@ type ExecOptions struct {
 	// DocumentHTML is an observed, complete HTML snapshot. Nil retains the
 	// legacy environment; supplying it installs a bounded tree without HTTP.
 	DocumentHTML []byte
-	// MediaEnvironment declares virtual media inputs; nil leaves them unknown.
+	// MediaEnvironment declares virtual media inputs; nil uses deterministic desktop defaults.
 	MediaEnvironment *MediaEnvironment
 	Modules          map[string][]byte
 	// NuxtContext installs the minimal SSR bootstrap object read by Nuxt asset helpers.

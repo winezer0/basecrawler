@@ -1,6 +1,7 @@
 package main
 
 import (
+	"encoding/json"
 	"errors"
 	"flag"
 	"fmt"
@@ -135,6 +136,7 @@ type cliSpec struct {
 	JSEngine          string `kong:"name=js-engine,default=auto,help=JS extraction engine: auto | regex | goja | treesitter"`
 	NoChunk           bool   `kong:"name=no-chunk-graph,help=disable chunk/route graph recovery from bundles"`
 	NoRouteExec       bool   `kong:"name=no-route-exec,group='Active actions',help='disable execution of bundle JS to recover runtime routes (enabled by default with bundle signature gate)'"`
+	MediaEnvironment  string `kong:"name=media-environment,group='Active actions',help='virtual media JSON overrides (default: desktop 1280x720, DPR 1, light)'"`
 	NoRouteExpand     bool   `kong:"name=no-route-expand,group='Active actions',help='disable expansion of :param routes (enabled by default, capped by --route-expand-max)'"`
 	RouteMax          int    `kong:"name=route-expand-max,group='Active actions',default=50,help=max routes to expand when -route-expand is on"`
 	MaxSeen           int    `kong:"name=max-seen,default=200000,help=cap on the in-memory seen set (0 = unlimited)"`
@@ -240,6 +242,25 @@ func parseArgs(args []string, errOut io.Writer) (*cliConfig, error) {
 	}
 	opts.ExtractChunkGraph = !spec.NoChunk
 	opts.RouteExec = !spec.NoRouteExec
+	if spec.MediaEnvironment != "" {
+		if !strings.HasPrefix(strings.TrimSpace(spec.MediaEnvironment), "{") {
+			return nil, fmt.Errorf("invalid --media-environment: want a JSON object")
+		}
+		environment := basecrawler.DefaultMediaEnvironment()
+		decoder := json.NewDecoder(strings.NewReader(spec.MediaEnvironment))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(&environment); err != nil {
+			return nil, fmt.Errorf("invalid --media-environment: %w", err)
+		}
+		var extra any
+		if err := decoder.Decode(&extra); err != io.EOF {
+			return nil, fmt.Errorf("invalid --media-environment: want one JSON object")
+		}
+		if err := environment.Validate(); err != nil {
+			return nil, err
+		}
+		opts.MediaEnvironment = &environment
+	}
 	opts.DeobfExec = !spec.NoDeobfExec
 	opts.RouteExpand = !spec.NoRouteExpand
 	opts.MaxRouteExpand = spec.RouteMax
