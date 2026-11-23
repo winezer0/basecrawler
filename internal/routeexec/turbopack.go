@@ -90,6 +90,7 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 		return goja.Undefined()
 	})
 	_, err := vm.RunString(turbopackLoaderSrc)
+	reportRuntimeState(vm, opts)
 	result := Result{Requests: capturedRequests(vm, opts), Chunks: requestedChunks}
 	if err != nil {
 		if missingDependency && strings.Contains(err.Error(), "Turbopack dependency is not downloaded:") {

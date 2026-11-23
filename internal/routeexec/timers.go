@@ -10,7 +10,7 @@ globalThis.setTimeout = function (fn, delay) {
   if (__timerQueue.length >= 128) throw new Error("timer queue limit reached");
   var args = Array.prototype.slice.call(arguments, 2);
   var id = ++__timerID;
-  __timerQueue.push({id:id, at:__timerClock + Math.max(0, Number(delay) || 0), fn:fn, args:args, repeat:0});
+  __timerQueue.push({id:id, at:__timerClock + Math.max(0, Number(delay) || 0), fn:fn, args:args, repeat:0,origin:typeof __captureTimerOrigins!=="undefined"&&__captureTimerOrigins?String(new Error().stack).slice(0,2048):""});
   return id;
 };
 globalThis.clearTimeout = function (id) {

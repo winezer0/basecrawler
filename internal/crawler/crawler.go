@@ -79,14 +79,17 @@ type Crawler struct {
 // task 是一个待抓取项。来源字段会一路带到结果里，
 // 便于事后区分「这条 URL 是从 a 标签来的，还是从 JS 里抠出来的」。
 type task struct {
-	url            *url.URL
-	depth          int
-	referer        string
-	source         string
-	attribute      string
-	tag            string
-	documentURL    *url.URL
-	documentBase   *url.URL
+	url          *url.URL
+	depth        int
+	referer      string
+	source       string
+	attribute    string
+	tag          string
+	documentURL  *url.URL
+	documentBase *url.URL
+	// Retained only for an observed HTML bootstrap, not copied into every
+	// descendant task. Its bytes share the bounded module-cache budget.
+	documentHTML   []byte
 	resourceDepth  int
 	method         string
 	kind           string

@@ -56,6 +56,9 @@ type ExecOptions struct {
 	// DocumentURL and DocumentBase are observed page context, never the script URL.
 	DocumentURL  string
 	DocumentBase string
+	// DocumentHTML is an observed, complete HTML snapshot. Nil retains the
+	// legacy environment; supplying it installs a bounded tree without HTTP.
+	DocumentHTML []byte
 	Modules      map[string][]byte
 	// NuxtContext installs the minimal SSR bootstrap object read by Nuxt asset helpers.
 	NuxtContext bool
@@ -68,7 +71,9 @@ type ExecOptions struct {
 	OnDependencyFrom func(parent, dependency string)
 	// OnEnvironmentGap optionally reports use of the placeholder document.
 	// This diagnostic does not claim DOM or hydration support.
-	OnEnvironmentGap func(operation, stack string)
+	OnEnvironmentGap    func(operation, stack string)
+	OnRuntimeDiagnostic func(kind, message string)
+	OnRuntimeState      func(map[string]int64)
 }
 
 func (o ExecOptions) withDefaults() ExecOptions {
@@ -349,9 +354,7 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 	}
 
 	vm := newExecutionRuntime()
-	if opts.OnEnvironmentGap != nil {
-		_ = vm.Set("__reportEnvironmentGap", opts.OnEnvironmentGap)
-	}
+	installRuntimeDiagnostics(vm, opts)
 	var timedOut atomic.Bool
 	timer := time.AfterFunc(execRemaining(deadline), func() {
 		timedOut.Store(true)
@@ -367,6 +370,9 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 	}
 	if err := installNuxtContext(vm, opts); err != nil {
 		return Result{}, fmt.Errorf("prepare Nuxt context: %w", err)
+	}
+	if err := installDocumentDOM(vm, opts); err != nil {
+		return Result{}, err
 	}
 	if _, err := vm.RunString(string(src)); err != nil {
 		if timedOut.Load() {

@@ -54,5 +54,6 @@ func (c *Crawler) rememberTurbopackBootstrap(doc *html.Node, res *fetcher.Respon
 	}
 	t.documentURL = res.URL
 	t.documentBase = baseURL
+	t.documentHTML = res.Body
 	c.rememberModuleBody(res.URL.String()+"#basecrawler-turbopack-bootstrap", []byte(strings.Join(scripts, "\n;\n")), t)
 }

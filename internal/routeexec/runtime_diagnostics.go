@@ -1,0 +1,84 @@
+package routeexec
+
+import (
+	"strings"
+
+	"github.com/dop251/goja"
+)
+
+// Console/reportError diagnostics remain observations: an application may log
+// an error and recover. They must not silently count as hydration acceptance.
+func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
+	if opts.OnRuntimeState != nil {
+		_ = vm.Set("__captureTimerOrigins", true)
+	}
+	if opts.OnEnvironmentGap != nil {
+		_ = vm.Set("__reportEnvironmentGap", opts.OnEnvironmentGap)
+	}
+	if opts.OnRuntimeDiagnostic == nil {
+		return
+	}
+	count := 0
+	report := func(kind string, args []goja.Value) {
+		if count >= 128 {
+			return
+		}
+		count++
+		parts := []string{}
+		for _, value := range args {
+			if len(parts) >= 8 {
+				break
+			}
+			text := value.String()
+			if object, ok := value.(*goja.Object); ok {
+				if stack := object.Get("stack"); stack != nil && !goja.IsUndefined(stack) && !goja.IsNull(stack) {
+					text = stack.String()
+				}
+			}
+			if len(text) > 2048 {
+				text = text[:2048]
+			}
+			parts = append(parts, text)
+		}
+		opts.OnRuntimeDiagnostic(kind, strings.Join(parts, " "))
+	}
+	console := vm.Get("console").ToObject(vm)
+	for _, kind := range []string{"error", "warn"} {
+		_ = console.Set(kind, func(call goja.FunctionCall) goja.Value {
+			report("console."+kind, call.Arguments)
+			return goja.Undefined()
+		})
+	}
+	_ = vm.Set("reportError", func(call goja.FunctionCall) goja.Value {
+		report("reportError", call.Arguments)
+		return goja.Undefined()
+	})
+}
+
+// Called after the loader's RunString returns and Goja drains its microtasks.
+// Pending timer work is evidence of incomplete execution, not an empty success.
+func reportRuntimeState(vm *goja.Runtime, opts ExecOptions) {
+	if opts.OnRuntimeState == nil {
+		return
+	}
+	state := map[string]int64{}
+	for key, expression := range map[string]string{
+		"entries":              "typeof __turboEntryCount==='number'?__turboEntryCount:0",
+		"modules":              "typeof __turboInstantiated==='number'?__turboInstantiated:0",
+		"pending_timers":       "typeof __timerQueue!=='undefined'?__timerQueue.length:0",
+		"pending_stream_reads": "typeof __streamPendingReads==='number'?__streamPendingReads:0",
+		"dom_nodes":            "typeof __domNodeCount==='number'?__domNodeCount:0",
+		"dom_event_listeners":  "typeof __domListenerCount==='function'?__domListenerCount():0",
+	} {
+		if value, err := vm.RunString(expression); err == nil {
+			state[key] = value.ToInteger()
+		}
+	}
+	opts.OnRuntimeState(state)
+	if state["pending_timers"] > 0 && opts.OnRuntimeDiagnostic != nil {
+		value, err := vm.RunString(`JSON.stringify(__timerQueue.slice(0,8).map(t=>({id:t.id,at:t.at,repeat:t.repeat,origin:t.origin||""})))`)
+		if err == nil {
+			opts.OnRuntimeDiagnostic("pending_tasks", value.String())
+		}
+	}
+}

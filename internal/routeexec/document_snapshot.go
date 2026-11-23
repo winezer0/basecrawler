@@ -1,0 +1,103 @@
+package routeexec
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+
+	"github.com/dop251/goja"
+	"golang.org/x/net/html"
+)
+
+const maxDocumentBytes = 4 << 20
+const maxDocumentNodes = 20000
+
+var ErrDocumentLimit = errors.New("document snapshot exceeds execution limit")
+
+type documentNode struct {
+	Type       int               `json:"type"`
+	Name       string            `json:"name"`
+	Data       string            `json:"data,omitempty"`
+	Namespace  string            `json:"namespace,omitempty"`
+	Attributes map[string]string `json:"attrs,omitempty"`
+	Parent     int               `json:"parent"`
+}
+
+// The HTML parser supplies implied elements and decoded attributes/text. No
+// script executes during parsing and resource attributes never initiate HTTP.
+func documentSnapshot(body []byte) ([]documentNode, error) {
+	if len(body) > maxDocumentBytes {
+		return nil, ErrDocumentLimit
+	}
+	doc, err := html.Parse(bytes.NewReader(body))
+	if err != nil {
+		return nil, err
+	}
+	nodes := []documentNode{}
+	types := map[html.NodeType]int{html.DocumentNode: 9, html.ElementNode: 1, html.TextNode: 3, html.CommentNode: 8, html.DoctypeNode: 10}
+	var visit func(*html.Node, int, int) error
+	visit = func(n *html.Node, parent, depth int) error {
+		if len(nodes) >= maxDocumentNodes || depth > 256 {
+			return ErrDocumentLimit
+		}
+		typ, ok := types[n.Type]
+		if !ok {
+			return fmt.Errorf("unsupported HTML node type %d", n.Type)
+		}
+		record := documentNode{Type: typ, Name: n.Data, Namespace: n.Namespace, Parent: parent}
+		if typ == 3 || typ == 8 {
+			record.Data = n.Data
+			record.Name = ""
+		}
+		if len(n.Attr) > 0 {
+			record.Attributes = map[string]string{}
+			for _, a := range n.Attr {
+				key := a.Key
+				if a.Namespace != "" {
+					key = a.Namespace + ":" + key
+				}
+				if _, exists := record.Attributes[key]; !exists {
+					record.Attributes[key] = a.Val
+				}
+			}
+		}
+		index := len(nodes)
+		nodes = append(nodes, record)
+		for child := n.FirstChild; child != nil; child = child.NextSibling {
+			if err := visit(child, index, depth+1); err != nil {
+				return err
+			}
+		}
+		return nil
+	}
+	if err := visit(doc, -1, 0); err != nil {
+		return nil, err
+	}
+	return nodes, nil
+}
+
+func installDocumentDOM(vm *goja.Runtime, opts ExecOptions) error {
+	if opts.DocumentHTML == nil {
+		return nil
+	}
+	nodes, err := documentSnapshot(opts.DocumentHTML)
+	if err != nil {
+		if errors.Is(err, ErrDocumentLimit) && opts.OnLimit != nil {
+			opts.OnLimit("document_snapshot_limit")
+		}
+		return fmt.Errorf("prepare document snapshot: %w", err)
+	}
+	encoded, err := json.Marshal(nodes)
+	if err != nil {
+		return err
+	}
+	_ = vm.Set("__documentSnapshotJSON", string(encoded))
+	_ = vm.Set("__observedDocumentURL", opts.DocumentURL)
+	_ = vm.Set("__observedDocumentBase", opts.DocumentBase)
+	_, err = vm.RunScript("basecrawler:document", domNodesSrc+domSelectorsSrc+domElementsSrc+domSnapshotSrc)
+	if err != nil {
+		return fmt.Errorf("install document DOM: %w", err)
+	}
+	return nil
+}

@@ -33,11 +33,11 @@ func (c *Crawler) rememberModuleBody(key string, body []byte, t task) {
 	if _, ok := c.moduleBodies[key]; ok {
 		return
 	}
-	if len(c.moduleBodies) >= maxCachedModuleCount || c.moduleBytes+len(body) > maxCachedModuleBytes {
+	if len(c.moduleBodies) >= maxCachedModuleCount || c.moduleBytes+len(body)+len(t.documentHTML) > maxCachedModuleBytes {
 		c.noteCompletion("module_cache_limit", 1)
 		return
 	}
-	c.moduleBytes += len(body)
+	c.moduleBytes += len(body) + len(t.documentHTML)
 	c.moduleBodies[key] = body
 	c.moduleTasks[key] = t
 	c.moduleRevision++
@@ -71,6 +71,7 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 		c.moduleDependencyParents[source][dependency] = parent
 	}
 	if t, ok := c.moduleTasks[source]; ok {
+		options.DocumentHTML = t.documentHTML
 		if t.documentURL != nil {
 			options.DocumentURL = t.documentURL.String()
 		}

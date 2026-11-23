@@ -27,6 +27,12 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 		}
 	}
 	opts := ExecOptions{SourceURL: os.Getenv("ROUTE_EXEC_SOURCE_URL"), DocumentURL: os.Getenv("ROUTE_EXEC_DOCUMENT_URL")}
+	if path := os.Getenv("ROUTE_EXEC_DOCUMENT_HTML"); path != "" {
+		opts.DocumentHTML, err = os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, target := range map[string]*int{"ROUTE_EXEC_MAX_DEPENDENCIES": &opts.MaxDependencyModules, "ROUTE_EXEC_MAX_DEPENDENCY_BYTES": &opts.MaxDependencyBytes} {
 		if value := os.Getenv(name); value != "" {
 			n, e := strconv.Atoi(value)
@@ -57,7 +63,20 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 	dependencies := []map[string]string{}
 	limits := []string{}
 	gaps := []map[string]string{}
+	diagnostics := []map[string]string{}
+	pendingTasks := "[]"
+	state := map[string]int64{}
 	var diagnosticMu sync.Mutex
+	opts.OnRuntimeDiagnostic = func(kind, message string) {
+		diagnosticMu.Lock()
+		defer diagnosticMu.Unlock()
+		if kind == "pending_tasks" {
+			pendingTasks = message
+			return
+		}
+		diagnostics = append(diagnostics, map[string]string{"kind": kind, "message": message})
+	}
+	opts.OnRuntimeState = func(value map[string]int64) { diagnosticMu.Lock(); defer diagnosticMu.Unlock(); state = value }
 	opts.OnEnvironmentGap = func(operation, stack string) {
 		diagnosticMu.Lock()
 		defer diagnosticMu.Unlock()
@@ -87,6 +106,10 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 		status = "execution_error"
 	case len(got.Requests) > 0:
 		status = "captured_requests"
+	case len(diagnostics) > 0:
+		status = "runtime_diagnostics"
+	case state["pending_timers"] > 0:
+		status = "pending_tasks"
 	case len(gaps) > 0:
 		status = "initialized_with_environment_gaps"
 	}
@@ -95,7 +118,7 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 		if err != nil {
 			message = err.Error()
 		}
-		data, e := json.MarshalIndent(map[string]any{"status": status, "error": message, "elapsed_seconds": time.Since(start).Seconds(), "dependencies": dependencies, "limits": limits, "environment_gaps": gaps, "requests": got.Requests, "chunks": got.Chunks, "routes": got.Routes, "network_requests": 0, "coverage_accepted": false}, "", "  ")
+		data, e := json.MarshalIndent(map[string]any{"status": status, "error": message, "elapsed_seconds": time.Since(start).Seconds(), "dependencies": dependencies, "limits": limits, "environment_gaps": gaps, "runtime_diagnostics": diagnostics, "runtime_state": state, "pending_tasks": json.RawMessage(pendingTasks), "requests": got.Requests, "chunks": got.Chunks, "routes": got.Routes, "network_requests": 0, "coverage_accepted": false}, "", "  ")
 		if e != nil {
 			t.Fatal(e)
 		}
