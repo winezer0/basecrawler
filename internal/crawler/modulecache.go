@@ -40,6 +40,7 @@ func (c *Crawler) rememberModuleBody(key string, body []byte, t task) {
 	c.moduleBytes += len(body)
 	c.moduleBodies[key] = body
 	c.moduleTasks[key] = t
+	c.moduleRevision++
 }
 
 func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
@@ -50,6 +51,25 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 		modules[k] = body
 	}
 	options := routeexec.ExecOptions{SourceURL: source, Modules: modules}
+	if c.moduleWaiting == nil {
+		c.moduleWaiting = map[string]map[string]bool{}
+	}
+	c.moduleWaiting[source] = map[string]bool{}
+	if c.moduleDependencyParents == nil {
+		c.moduleDependencyParents = map[string]map[string]string{}
+	}
+	c.moduleDependencyParents[source] = map[string]string{}
+	delete(c.modulePendingErrors, source)
+	options.OnDependency = func(dependency string) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.moduleWaiting[source][dependency] = true
+	}
+	options.OnDependencyFrom = func(parent, dependency string) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		c.moduleDependencyParents[source][dependency] = parent
+	}
 	if t, ok := c.moduleTasks[source]; ok {
 		if t.documentURL != nil {
 			options.DocumentURL = t.documentURL.String()
@@ -61,13 +81,23 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 	return options
 }
 
-// One bounded second pass lets an entry use dependencies discovered after it.
-// Routes are still subject to the original depth, URL and dispatch limits.
+// Resume only new entries or entries whose explicitly missing dependency is now
+// cached. Unrelated downloads must not repeatedly execute every cached entry.
 func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 	c.mu.Lock()
+	if c.moduleReplayed == nil {
+		c.moduleReplayed = map[string]bool{}
+	}
 	keys := make([]string, 0, len(c.moduleBodies))
 	for k, body := range c.moduleBodies {
-		if routeexec.LooksExecutable(body) {
+		ready := !c.moduleReplayed[k]
+		for dependency := range c.moduleWaiting[k] {
+			if _, cached := c.moduleBodies[dependency]; cached {
+				ready = true
+				break
+			}
+		}
+		if ready && routeexec.LooksExecutable(body) {
 			keys = append(keys, k)
 		}
 	}
@@ -85,12 +115,87 @@ func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 			break
 		}
 		depth := root.depth + 1
-		if c.opts.MaxDepth > 0 && depth > c.opts.MaxDepth {
+		if c.opts.MaxDepth > 0 && depth > c.opts.MaxDepth && c.opts.MaxResourceDepth <= 0 {
 			continue
 		}
+		c.mu.Lock()
+		c.moduleReplayed[keys[i]] = true
+		c.mu.Unlock()
 		reqs := c.extractRouteGraph(bodies[i], keys[i])
-		out = append(out, c.toTasks(reqs, root.url, depth, keys[i])...)
+		for _, req := range reqs {
+			parent := root
+			c.mu.Lock()
+			if origin := c.moduleDependencyParents[keys[i]][req.Raw]; origin != "" {
+				if observed, ok := c.moduleTasks[origin]; ok {
+					parent = observed
+				}
+			}
+			c.mu.Unlock()
+			requestDepth := depth
+			resource := c.opts.MaxResourceDepth > 0 && resourceRequest(req)
+			if resource {
+				requestDepth = parent.depth
+				if parent.resourceDepth >= c.opts.MaxResourceDepth {
+					c.noteCompletion("resource_depth_limit", 1)
+					c.recordDeferred(req, root.url, requestDepth, keys[i], "resource_depth_limit")
+					continue
+				}
+			} else if c.opts.MaxDepth > 0 && requestDepth > c.opts.MaxDepth {
+				c.noteCompletion("depth_boundary", 1)
+				c.recordDeferred(req, root.url, requestDepth, keys[i], "depth_limit")
+				continue
+			}
+			tasks := c.toTasks([]parse.Request{req}, root.url, requestDepth, keys[i])
+			for j := range tasks {
+				tasks[j].documentURL, tasks[j].documentBase = root.documentURL, root.documentBase
+				if resource {
+					tasks[j].resourceDepth = parent.resourceDepth + 1
+				}
+			}
+			out = append(out, tasks...)
+		}
 	}
 	c.trackPending(out)
 	return out
+}
+
+// Each round requires newly cached input. All HTTP still passes through the
+// existing scheduler, dispatch dedupe and crawl budgets; the VM never fetches.
+func (c *Crawler) resumeObservedModules(ctx context.Context) {
+	defer c.reportPendingModules()
+	const maxRounds = 16
+	for round := 0; round < maxRounds && ctx.Err() == nil; round++ {
+		c.mu.Lock()
+		before := c.moduleRevision
+		c.mu.Unlock()
+		pending := c.replayObservedModules(ctx)
+		if len(pending) > 0 {
+			c.runResourceLevel(ctx, pending)
+		}
+		c.mu.Lock()
+		changed := c.moduleRevision != before
+		c.mu.Unlock()
+		if !changed {
+			return
+		}
+		if round == maxRounds-1 {
+			c.noteCompletion("execution_replay_limit", 1)
+		}
+	}
+}
+
+func (c *Crawler) reportPendingModules() {
+	c.mu.Lock()
+	pending := make(map[string]error, len(c.modulePendingErrors))
+	var sources []string
+	for source, err := range c.modulePendingErrors {
+		pending[source] = err
+		sources = append(sources, source)
+	}
+	c.mu.Unlock()
+	sort.Strings(sources)
+	for _, source := range sources {
+		c.noteCompletion("execution_dependency_unavailable", 1)
+		c.emitError(source, pending[source])
+	}
 }

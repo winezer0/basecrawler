@@ -58,6 +58,10 @@ type ExecOptions struct {
 	// OnLimit reports bounded dependency traversal without turning an otherwise
 	// usable static route result into an execution failure.
 	OnLimit func(string)
+	// OnDependency reports an observed same-origin module URL whose body is
+	// unavailable. The caller may resume this entry after normal downloading.
+	OnDependency     func(string)
+	OnDependencyFrom func(parent, dependency string)
 }
 
 func (o ExecOptions) withDefaults() ExecOptions {

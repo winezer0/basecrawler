@@ -1,12 +1,15 @@
 package routeexec
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
 
 	"github.com/dop251/goja"
 )
+
+var ErrDependencyPending = errors.New("execution awaits a downloaded module dependency")
 
 // Dependencies are selected by observed bootstrap/load calls, never by walking
 // every cached module. The VM does not download or invent missing chunk bodies.
@@ -16,6 +19,8 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 	count, size := 0, 0
 	var requestedChunks []Chunk
 	chunkSeen := map[string]bool{}
+	missingDependency := false
+	_ = vm.Set("__turboSourceURL", opts.SourceURL)
 	_ = vm.Set("__loadObservedTurboChunk", func(call goja.FunctionCall) goja.Value {
 		path := call.Argument(0).String()
 		if len(path) > 8192 || root == nil || root.Host == "" {
@@ -50,6 +55,17 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 		}
 		body, ok := opts.Modules[key]
 		if !ok {
+			missingDependency = true
+			if key != "" && opts.OnDependency != nil {
+				opts.OnDependency(key)
+			}
+			if key != "" && opts.OnDependencyFrom != nil {
+				parent := opts.SourceURL
+				if !goja.IsUndefined(call.Argument(1)) {
+					parent = call.Argument(1).String()
+				}
+				opts.OnDependencyFrom(parent, key)
+			}
 			if key != "" && !chunkSeen[key] {
 				chunkSeen[key] = true
 				requestedChunks = append(requestedChunks, Chunk{Path: key, Source: "exec"})
@@ -65,6 +81,9 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 			panic(vm.NewTypeError("Turbopack dependency execution limit"))
 		}
 		loaded[key] = true
+		previous := vm.Get("__turboSourceURL")
+		_ = vm.Set("__turboSourceURL", key)
+		defer vm.Set("__turboSourceURL", previous)
 		if _, err := vm.RunScript(key, string(body)); err != nil {
 			panic(err)
 		}
@@ -73,9 +92,15 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 	_, err := vm.RunString(turbopackLoaderSrc)
 	result := Result{Requests: capturedRequests(vm, opts), Chunks: requestedChunks}
 	if err != nil {
+		if missingDependency && strings.Contains(err.Error(), "Turbopack dependency is not downloaded:") {
+			return result, fmt.Errorf("%w: %v", ErrDependencyPending, err)
+		}
 		return result, fmt.Errorf("execute Turbopack bootstrap: %w", err)
 	}
 	if err := executionAsyncError(vm); err != nil {
+		if missingDependency && strings.Contains(err.Error(), "Turbopack dependency is not downloaded:") {
+			return result, fmt.Errorf("%w: %v", ErrDependencyPending, err)
+		}
 		return result, err
 	}
 	if vm.Get("__turboEntryCount").ToInteger() == 0 {
@@ -91,7 +116,7 @@ Object.defineProperty(self,"TURBOPACK",{configurable:true,get:function(){return 
 `
 
 const turbopackLoaderSrc = `
-var __turboFactories=new Map(), __turboCache=new Map(), __turboBootstraps=[], __turboEntryCount=0, __turboInstantiated=0;
+var __turboFactories=new Map(), __turboOrigins=new Map(), __turboCache=new Map(), __turboBootstraps=[], __turboEntryCount=0, __turboInstantiated=0;
 function __turboRegister(chunk) {
   // Older production builds put an entry-only bootstrap object directly in
   // the queue; newer builds wrap it in [undefined, runtimeParams].
@@ -107,7 +132,7 @@ function __turboRegister(chunk) {
         if(!pending.length)throw new TypeError("Turbopack factory lacks module id");
         for(const id of pending) {
           if(__turboFactories.size>=4096)throw new RangeError("Turbopack factory limit");
-          if(!__turboFactories.has(id))__turboFactories.set(id,item);
+          if(!__turboFactories.has(id)){__turboFactories.set(id,item);__turboOrigins.set(id,__turboSourceURL);}
         }
         pending=[];continue;
       }
@@ -183,7 +208,7 @@ function __turboModule(id) {
     },
     v:function(value,other){destination(other).exports=value;},
     n:function(value,other){destination(other).exports=value;},
-    l:function(chunk){__turboLoad(chunk);return Promise.resolve();},
+    l:function(chunk){__turboLoad(chunk,__turboOrigins.get(id));return Promise.resolve();},
     L:function(chunk){
       if(Array.isArray(chunk)) {
         if(chunk.length!==3||typeof chunk[0]!=="string"||!Array.isArray(chunk[1])||!Array.isArray(chunk[2]))throw new TypeError("unsupported merged Turbopack chunk");
@@ -192,7 +217,7 @@ function __turboModule(id) {
         chunk=chunk[0];
       }
       if(typeof chunk!=="string")throw new TypeError("unsupported Turbopack chunk URL");
-      __turboLoad(chunk);return Promise.resolve();
+      __turboLoad(chunk,__turboOrigins.get(id));return Promise.resolve();
     }
   };
   context=new Proxy(context,{get:function(target,key){
@@ -202,10 +227,10 @@ function __turboModule(id) {
   try {factory.call(module.exports,context,module,module.exports);} catch(error){module.error=error;throw error;}
   return module;
 }
-function __turboLoad(chunk) {
+function __turboLoad(chunk,parent) {
   var path=typeof chunk==="string"?chunk:chunk&&chunk.path;
   if(typeof path!=="string"||!path)throw new TypeError("unsupported Turbopack chunk reference");
-  __loadObservedTurboChunk(path);
+  __loadObservedTurboChunk(path,parent);
 }
 var __turboInitial=globalThis.TURBOPACK.slice();
 globalThis.TURBOPACK={push:function(chunk){__turboRegister(chunk);}};

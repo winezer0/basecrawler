@@ -41,34 +41,39 @@ type Crawler struct {
 	// 与 frontier.seen（入队登记）独立：这里管「实际并发派发」。
 	dispatched map[string]struct{}
 
-	mu                  sync.Mutex
-	emitMu              sync.Mutex
-	fetched             int
-	routeExpanded       int
-	results             []Result
-	discoveries         map[string]struct{}
-	discoveryDropped    bool
-	completionMu        sync.Mutex
-	completionReasons   map[string]int
-	completionFinished  bool
-	requestsAttempted   int
-	pendingRequests     map[string]PendingRequest
-	attemptedURLs       map[string]bool
-	requestAttempts     map[string]RequestAttempt
-	moduleBodies        map[string][]byte
-	moduleTasks         map[string]task
-	moduleBytes         int
-	schedulePages       int
-	scheduleBranches    map[string]int
-	protocolBranches    map[string]int
-	flightContexts      map[string]*flightContext
-	flightRouteRevision uint64
-	apiPending          []Result
-	apiContexts         map[string]string
-	routeContexts       []*url.URL
-	sveltePages         map[string]map[string]*url.URL
-	svelteManifests     map[string]*parse2.SvelteManifest
-	svelteIssued        map[string]bool
+	mu                      sync.Mutex
+	emitMu                  sync.Mutex
+	fetched                 int
+	routeExpanded           int
+	results                 []Result
+	discoveries             map[string]struct{}
+	discoveryDropped        bool
+	completionMu            sync.Mutex
+	completionReasons       map[string]int
+	completionFinished      bool
+	requestsAttempted       int
+	pendingRequests         map[string]PendingRequest
+	attemptedURLs           map[string]bool
+	requestAttempts         map[string]RequestAttempt
+	moduleBodies            map[string][]byte
+	moduleTasks             map[string]task
+	moduleBytes             int
+	moduleRevision          uint64
+	moduleReplayed          map[string]bool
+	moduleWaiting           map[string]map[string]bool
+	modulePendingErrors     map[string]error
+	moduleDependencyParents map[string]map[string]string
+	schedulePages           int
+	scheduleBranches        map[string]int
+	protocolBranches        map[string]int
+	flightContexts          map[string]*flightContext
+	flightRouteRevision     uint64
+	apiPending              []Result
+	apiContexts             map[string]string
+	routeContexts           []*url.URL
+	sveltePages             map[string]map[string]*url.URL
+	svelteManifests         map[string]*parse2.SvelteManifest
+	svelteIssued            map[string]bool
 }
 
 // task 是一个待抓取项。来源字段会一路带到结果里，
@@ -252,10 +257,7 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, run
 	}
 
 	if c.opts.RouteExec && ctx.Err() == nil {
-		pending := c.replayObservedModules(ctx)
-		if len(pending) > 0 {
-			c.runResourceLevel(ctx, pending)
-		}
+		c.resumeObservedModules(ctx)
 	}
 	c.resolvePendingAPIs()
 	c.mu.Lock()
@@ -744,18 +746,27 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 		execOptions.OnLimit = func(reason string) { c.noteCompletion("execution_"+reason, 1) }
 		execRes, err := routeexec2.ExtractByExec(body, execOptions)
 		if err != nil {
-			// 尽力而为的路径：源码形态不匹配时静默跳过，其它错误照常上报。
-			if !errors.Is(err, routeexec2.ErrSkipExec) {
-				reason := "analysis_failure"
-				if errors.Is(err, routeexec2.ErrSourceLimit) {
-					reason = "execution_source_limit"
-				} else if errors.Is(err, routeexec2.ErrTimeLimit) {
-					reason = "execution_time_limit"
-				} else if errors.Is(err, routeexec2.ErrExecutionPending) {
-					reason = "execution_pending_input"
+			if errors.Is(err, routeexec2.ErrDependencyPending) {
+				c.mu.Lock()
+				if c.modulePendingErrors == nil {
+					c.modulePendingErrors = map[string]error{}
 				}
-				c.noteCompletion(reason, 1)
-				c.emitError(source, err)
+				c.modulePendingErrors[source] = err
+				c.mu.Unlock()
+			} else {
+				// 尽力而为的路径：源码形态不匹配时静默跳过，其它错误照常上报。
+				if !errors.Is(err, routeexec2.ErrSkipExec) {
+					reason := "analysis_failure"
+					if errors.Is(err, routeexec2.ErrSourceLimit) {
+						reason = "execution_source_limit"
+					} else if errors.Is(err, routeexec2.ErrTimeLimit) {
+						reason = "execution_time_limit"
+					} else if errors.Is(err, routeexec2.ErrExecutionPending) {
+						reason = "execution_pending_input"
+					}
+					c.noteCompletion(reason, 1)
+					c.emitError(source, err)
+				}
 			}
 		}
 		// Preserve any routes or imports collected before execution failed.

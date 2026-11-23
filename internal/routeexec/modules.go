@@ -33,6 +33,9 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 		u := baseURL.ResolveReference(ref)
 		body, ok := opts.Modules[u.String()]
 		if !ok || u.Scheme != root.Scheme || u.Host != root.Host {
+			if !ok && u.Scheme == root.Scheme && u.Host == root.Host && opts.OnDependency != nil {
+				opts.OnDependency(u.String())
+			}
 			v, e := fallback(goja.Undefined(), vm.ToValue(id))
 			if e != nil {
 				panic(e)
