@@ -381,7 +381,7 @@ func (c *Crawler) runLevelWithRSCContinuations(ctx context.Context, tasks []task
 	c.mu.Lock()
 	prioritizedRouteRevision := c.flightRouteRevision
 	c.mu.Unlock()
-	pending = interleaveRSCPageSegments(c.prioritizeUnresolvedFlightTrees(pending))
+	pending = prioritizeRSCPageSegments(c.prioritizeUnresolvedFlightTrees(pending))
 
 	wave := 5 * c.opts.Concurrency
 	if wave > 40 {
@@ -431,7 +431,7 @@ func (c *Crawler) runLevelWithRSCContinuations(ctx context.Context, tasks []task
 		routeRevision := c.flightRouteRevision
 		c.mu.Unlock()
 		if routeRevision != prioritizedRouteRevision {
-			pending = interleaveRSCPageSegments(c.prioritizeUnresolvedFlightTrees(pending))
+			pending = prioritizeRSCPageSegments(c.prioritizeUnresolvedFlightTrees(pending))
 			prioritizedRouteRevision = routeRevision
 		}
 	}

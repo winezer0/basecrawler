@@ -102,13 +102,15 @@ func TestCrawlerSendsFlightHeadersAndParsesResponse(t *testing.T) {
 
 func TestCrawlerDerivesPageSegmentFromServerTree(t *testing.T) {
 	segmentSeen := false
+	segmentRequests := 0
 	siblingRequests := map[string]bool{}
 	siblingRequestsAtSegment := -1
+	siblingRequestsAtLastSegment := -1
 	treeRequestsAtFirst := -1
 	const siblingCount = 20
 	var discoveries []Result
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if strings.HasPrefix(r.URL.Path, "/guide/sibling-") {
+		if r.Header.Get("Rsc") != "1" && strings.HasPrefix(r.URL.Path, "/guide/sibling-") {
 			siblingRequests[r.URL.Path] = true
 		}
 		w.Header().Set("Content-Type", "text/html")
@@ -132,8 +134,12 @@ func TestCrawlerDerivesPageSegmentFromServerTree(t *testing.T) {
 			fmt.Fprint(w, ":HL[\"/style.css\",\"style\"]\n0:{\"t\":{\"s\":\"guide\",\"c\":\"$Q1\"}}\n1:[[\"children\",{\"s\":{\"n\":\"slug\",\"t\":\"oc\"},\"c\":\"$Q2\"}]]\n2:[[\"children\",{\"s\":\"__PAGE__\"}]]\n")
 		case "/guide/$oc$slug/__PAGE__":
 			segmentSeen = true
+			segmentRequests++
 			if siblingRequestsAtSegment < 0 {
 				siblingRequestsAtSegment = len(siblingRequests)
+			}
+			if segmentRequests == siblingCount+1 {
+				siblingRequestsAtLastSegment = len(siblingRequests)
 			}
 			if r.Header.Get("Next-Url") != "/" {
 				t.Error("protocol context lost")
@@ -163,8 +169,8 @@ func TestCrawlerDerivesPageSegmentFromServerTree(t *testing.T) {
 			found = true
 		}
 	}
-	if err != nil || !segmentSeen || !found || siblingRequestsAtSegment >= siblingCount {
-		t.Fatalf("segment continuation was delayed behind the sibling layer: %v sent=%v parsed=%v treeRequestsAtFirst=%d siblingRequestsAtSegment=%d", err, segmentSeen, found, treeRequestsAtFirst, siblingRequestsAtSegment)
+	if err != nil || !segmentSeen || !found || siblingRequestsAtSegment >= siblingCount || segmentRequests < siblingCount+1 || siblingRequestsAtLastSegment >= siblingCount {
+		t.Fatalf("route-tree continuations did not run before the sibling layer: %v sent=%v parsed=%v segments=%d treeRequestsAtFirst=%d siblingRequestsAtFirstSegment=%d siblingRequestsAtLastSegment=%d", err, segmentSeen, found, segmentRequests, treeRequestsAtFirst, siblingRequestsAtSegment, siblingRequestsAtLastSegment)
 	}
 }
 

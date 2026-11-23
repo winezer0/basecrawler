@@ -265,6 +265,22 @@ func interleaveRSCPageSegments(in []task) []task {
 	return append(out, others[otherIndex:]...)
 }
 
+// prioritizeRSCPageSegments puts exact page payloads derived from an observed
+// route tree ahead of the broad frontier. The regular fair scheduler still
+// interleaves these tasks; once a tree has produced concrete continuations,
+// delaying those requests behind unrelated pages recreates the queue gap.
+func prioritizeRSCPageSegments(in []task) []task {
+	var segments, others []task
+	for _, t := range in {
+		if isRSCPageSegment(t) {
+			segments = append(segments, t)
+		} else {
+			others = append(others, t)
+		}
+	}
+	return append(segments, others...)
+}
+
 func isRSCPageSegment(t task) bool {
 	return t.kind == "rsc" && t.source == "next-rsc:segment"
 }
