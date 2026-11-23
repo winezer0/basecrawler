@@ -110,7 +110,7 @@ globalThis.fetch = function () { return __stub; };
 globalThis.Image = __stub;
 globalThis.__routers = [];
 globalThis.__exportedRoutes = [];
-` + webAPIsSrc + timerPrelude + fwStubSrc + requestCaptureSrc + turbopackPrelude
+` + webAPIsSrc + readableStreamSrc + timerPrelude + fwStubSrc + requestCaptureSrc + turbopackPrelude
 
 const nuxtContextPrelude = `
 var __nuxtConfig = { app: { baseURL: "/", buildAssetsDir: "/_nuxt/", cdnURL: "" } };
@@ -378,7 +378,7 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 	}
 	result := buildExecResult(out.Routes, out.ChunkIDs)
 	result.Requests = capturedRequests(vm, opts)
-	return result, nil
+	return result, executionAsyncError(vm)
 }
 
 // buildExecResult 把 loader 返回的 JSON 摊平成 Result，webpack 与 ESM 两条

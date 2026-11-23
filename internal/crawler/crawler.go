@@ -751,6 +751,8 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 					reason = "execution_source_limit"
 				} else if errors.Is(err, routeexec2.ErrTimeLimit) {
 					reason = "execution_time_limit"
+				} else if errors.Is(err, routeexec2.ErrExecutionPending) {
+					reason = "execution_pending_input"
 				}
 				c.noteCompletion(reason, 1)
 				c.emitError(source, err)

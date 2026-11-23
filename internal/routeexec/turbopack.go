@@ -14,6 +14,8 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 	root, _ := url.Parse(opts.SourceURL)
 	loaded := map[string]bool{opts.SourceURL: true}
 	count, size := 0, 0
+	var requestedChunks []Chunk
+	chunkSeen := map[string]bool{}
 	_ = vm.Set("__loadObservedTurboChunk", func(call goja.FunctionCall) goja.Value {
 		path := call.Argument(0).String()
 		if len(path) > 8192 || root == nil || root.Host == "" {
@@ -48,6 +50,10 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 		}
 		body, ok := opts.Modules[key]
 		if !ok {
+			if key != "" && !chunkSeen[key] {
+				chunkSeen[key] = true
+				requestedChunks = append(requestedChunks, Chunk{Path: key, Source: "exec"})
+			}
 			panic(vm.NewTypeError("Turbopack dependency is not downloaded: " + path))
 		}
 		count++
@@ -65,9 +71,12 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 		return goja.Undefined()
 	})
 	_, err := vm.RunString(turbopackLoaderSrc)
-	result := Result{Requests: capturedRequests(vm, opts)}
+	result := Result{Requests: capturedRequests(vm, opts), Chunks: requestedChunks}
 	if err != nil {
 		return result, fmt.Errorf("execute Turbopack bootstrap: %w", err)
+	}
+	if err := executionAsyncError(vm); err != nil {
+		return result, err
 	}
 	if vm.Get("__turboEntryCount").ToInteger() == 0 {
 		return result, fmt.Errorf("%w: Turbopack registration has no observed runtimeModuleIds", ErrSkipExec)
@@ -175,7 +184,16 @@ function __turboModule(id) {
     v:function(value,other){destination(other).exports=value;},
     n:function(value,other){destination(other).exports=value;},
     l:function(chunk){__turboLoad(chunk);return Promise.resolve();},
-    L:function(chunk){if(typeof chunk!=="string")throw new TypeError("unsupported merged Turbopack chunk");__turboLoad(chunk);return Promise.resolve();}
+    L:function(chunk){
+      if(Array.isArray(chunk)) {
+        if(chunk.length!==3||typeof chunk[0]!=="string"||!Array.isArray(chunk[1])||!Array.isArray(chunk[2]))throw new TypeError("unsupported merged Turbopack chunk");
+        // The first field is the actual merged request URL. Component paths
+        // are not multiplied into speculative requests.
+        chunk=chunk[0];
+      }
+      if(typeof chunk!=="string")throw new TypeError("unsupported Turbopack chunk URL");
+      __turboLoad(chunk);return Promise.resolve();
+    }
   };
   context=new Proxy(context,{get:function(target,key){
     if(key in target)return target[key];

@@ -104,3 +104,13 @@ func TestTurbopackModuleContextLoadsOnlySelectedEntry(t *testing.T) {
 		t.Fatalf("result=%+v", got)
 	}
 }
+
+func TestTurbopackMergedLoadPreservesActualMissingURL(t *testing.T) {
+	src := []byte(`(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push(["main.js",1,c=>{
+Promise.resolve().then(()=>c.L(["/assets/merged.js",["static/one.js","static/two.js"],[10,20]]));
+}]);globalThis.TURBOPACK.push({otherChunks:[],runtimeModuleIds:[1]});`)
+	got, err := ExtractByExec(src, ExecOptions{SourceURL: "https://example.test/main.js"})
+	if err == nil || !strings.Contains(err.Error(), "not downloaded") || len(got.Chunks) != 1 || got.Chunks[0].Path != "https://example.test/assets/merged.js" || len(got.Requests) != 0 {
+		t.Fatalf("result=%+v err=%v", got, err)
+	}
+}

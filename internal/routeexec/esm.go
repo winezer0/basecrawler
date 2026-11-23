@@ -195,6 +195,9 @@ globalThis.__require = function (id) {
 	}
 	result := buildExecResult(out.Routes, out.ChunkIDs)
 	result.Requests = capturedRequests(vm, opts)
+	if moduleErr == nil {
+		moduleErr = executionAsyncError(vm)
+	}
 	return result, moduleErr
 }
 

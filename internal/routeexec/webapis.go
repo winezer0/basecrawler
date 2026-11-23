@@ -9,6 +9,7 @@ import (
 func newExecutionRuntime() *goja.Runtime {
 	vm := goja.New()
 	installURLParser(vm)
+	installPromiseDiagnostics(vm)
 	console := vm.NewObject()
 	noConsoleOutput := func(goja.FunctionCall) goja.Value { return goja.Undefined() }
 	for _, name := range []string{

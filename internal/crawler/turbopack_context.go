@@ -15,6 +15,7 @@ func (c *Crawler) rememberTurbopackBootstrap(doc *html.Node, res *fetcher.Respon
 		return
 	}
 	var scripts []string
+	hasBootstrap := false
 	var visit func(*html.Node)
 	visit = func(n *html.Node) {
 		if n.Type == html.ElementNode && n.Data == "script" {
@@ -34,6 +35,11 @@ func (c *Crawler) rememberTurbopackBootstrap(doc *html.Node, res *fetcher.Respon
 			}
 			text := content.String()
 			if strings.Contains(text, "TURBOPACK") && strings.Contains(text, "runtimeModuleIds") {
+				hasBootstrap = true
+				scripts = append(scripts, text)
+			} else if strings.Contains(text, "__next_f") && strings.Contains(text, ".push") {
+				// Hydration must receive the page's observed Flight bytes, not an
+				// empty stream or fabricated initial router state.
 				scripts = append(scripts, text)
 			}
 			return
@@ -43,7 +49,7 @@ func (c *Crawler) rememberTurbopackBootstrap(doc *html.Node, res *fetcher.Respon
 		}
 	}
 	visit(doc)
-	if len(scripts) == 0 {
+	if !hasBootstrap {
 		return
 	}
 	t.documentURL = res.URL
