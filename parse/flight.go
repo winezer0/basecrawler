@@ -15,10 +15,13 @@ import (
 	"golang.org/x/net/html"
 )
 
-// NextFlightRequests issues only observed same-origin navigation links on an
-// App Router page. Pages Router __NEXT_DATA__ and ordinary scripts are not proof.
-// Cache keys follow Next's header-derived SHA-256/96-bit algorithm; no historical
-// target URL, deployment identifier or random benchmark token is reused.
+// NextFlightRequests builds speculative protocol variants from same-origin links
+// on an App Router page. These are not observed browser requests or logical page
+// targets; the crawler does not schedule them automatically. Cache keys follow
+// Next's header-derived SHA-256/96-bit algorithm.
+//
+// Deprecated: use ordinary HTML links as crawl targets and ParseFlight only for
+// an RSC response that was actually fetched or observed.
 func NextFlightRequests(doc *html.Node, links []base.Request, current *url.URL, response http.Header) []base.Request {
 	if current == nil || current.Query().Has("_rsc") {
 		return nil
@@ -130,14 +133,15 @@ func walkFlightModelJSON(value any, out *[]base.Request, depth int, field string
 			return
 		}
 		request := base.Request{Raw: item, Method: "GET"}
-		if flightURLField(field) {
+		// A URL-shaped field does not supply missing dynamic route parameters.
+		if isFlightRouteTemplate(item) {
+			request.Confidence = "clue"
+			request.Evidence = "route-template-metadata"
+		} else if flightURLField(field) {
 			request.Evidence = "explicit-url-field"
 		} else if jsext.IsSourceModulePath(item) {
 			request.Confidence = "clue"
 			request.Evidence = "source-file-metadata"
-		} else if isFlightRouteTemplate(item) {
-			request.Confidence = "clue"
-			request.Evidence = "route-template-metadata"
 		}
 		*out = append(*out, request)
 	}

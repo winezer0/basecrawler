@@ -1,10 +1,34 @@
 package parse
 
 import (
+	"encoding/json"
 	"testing"
 
 	"github.com/winezer0/basecrawler/base"
 )
+
+func TestInlineFlightDynamicTemplatesRemainClues(t *testing.T) {
+	for _, payload := range []string{
+		`0:{"href":"/blog/[slug]","url":"/blog/actual?view=full"}`,
+		`0:"/blog/[slug]"` + "\n" + `1:"/blog/actual?view=full"`,
+	} {
+		encoded, err := json.Marshal(payload)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := FromNextFlight("self.__next_f.push([1," + string(encoded) + "])")
+		seen := map[string]base.Request{}
+		for _, request := range got {
+			seen[request.Raw] = request
+		}
+		if r, ok := seen["/blog/[slug]"]; !ok || r.Confidence != "clue" || r.Evidence != "route-template-metadata" {
+			t.Errorf("unresolved inline template should remain a clue: %+v", got)
+		}
+		if r, ok := seen["/blog/actual?view=full"]; !ok || r.Confidence != "" {
+			t.Errorf("concrete inline URL should remain fetchable: %+v", got)
+		}
+	}
+}
 
 // TestFromNextFlight 覆盖 Next.js App Router 的 RSC 流解析。
 //

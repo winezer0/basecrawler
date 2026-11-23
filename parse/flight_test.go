@@ -91,3 +91,24 @@ func TestAnonymousFlightHintsDoNotHideLaterModels(t *testing.T) {
 		t.Fatalf("anonymous hint stopped parsing: %+v", got)
 	}
 }
+
+func TestFlightExplicitURLFieldsDoNotInstantiateDynamicRoutes(t *testing.T) {
+	for _, field := range []string{"href", "url", "action", "src"} {
+		for _, path := range []string{"/blog/[slug]", "/docs/[...parts]", "/docs/[[...parts]]"} {
+			body := []byte(`0:{"` + field + `":"` + path + `"}`)
+			got := ParseFlight(body)
+			if len(got) != 1 || got[0].Confidence != "clue" || got[0].Evidence != "route-template-metadata" {
+				t.Errorf("%s=%s should remain an unresolved template: %+v", field, path, got)
+			}
+		}
+	}
+	got := ParseFlight([]byte(`0:{"href":"/blog/real-slug?view=full","src":"/assets/photo.png"}`))
+	if len(got) != 2 {
+		t.Fatalf("lost concrete URLs: %+v", got)
+	}
+	for _, request := range got {
+		if request.Confidence != "" || request.Evidence != "explicit-url-field" {
+			t.Errorf("concrete URL should remain fetchable: %+v", request)
+		}
+	}
+}

@@ -637,7 +637,6 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 		}
 		out = append(out, parse2.ParseHTMLNode(doc, c.opts.parseOptions(c.limits))...)
 		out = append(out, parse2.NextDataRequests(doc, out, res.URL)...)
-		out = append(out, parse2.NextFlightRequests(doc, out, res.URL, res.Header)...)
 		out = append(out, parse2.SvelteKitDataRequests(doc, res.URL)...)
 		// <base href> 会改变相对路径的解析基准；是否采纳由编排层决定，
 		// parse 只负责把值读出来。

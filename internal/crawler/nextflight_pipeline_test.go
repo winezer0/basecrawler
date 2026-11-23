@@ -1,0 +1,145 @@
+package crawler
+
+import (
+	"context"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"testing"
+	"time"
+)
+
+func TestNextFlightPrefetchVariantsAreNotCrawlTargets(t *testing.T) {
+	var rscRequests atomic.Int32
+	var childRequests atomic.Int32
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("_rsc") || r.Header.Get("Rsc") == "1" {
+			rscRequests.Add(1)
+			w.Header().Set("Content-Type", "text/x-component")
+			fmt.Fprint(w, `0:{"href":"/from-rsc"}`)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Vary", "RSC, Next-Router-Segment-Prefetch")
+		fmt.Fprint(w, `<html><body><script>self.__next_f.push([0]);</script><a href="/child?tab=guide">child</a></body></html>`)
+	})
+	mux.HandleFunc("/child", func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Query().Has("_rsc") || r.Header.Get("Rsc") == "1" {
+			rscRequests.Add(1)
+			w.Header().Set("Content-Type", "text/x-component")
+			fmt.Fprint(w, `0:{"href":"/from-rsc"}`)
+			return
+		}
+		childRequests.Add(1)
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<html><body>child page</body></html>`)
+	})
+
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.MaxDepth = 1
+	opts.Timeout = 5 * time.Second
+	var mu sync.Mutex
+	var discoveries []Result
+	opts.OnDiscovery = func(r Result) {
+		mu.Lock()
+		defer mu.Unlock()
+		discoveries = append(discoveries, r)
+	}
+	c, err := New(opts)
+	if err != nil {
+		t.Fatalf("new crawler: %v", err)
+	}
+	defer c.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := c.Crawl(ctx, srv.URL+"/"); err != nil {
+		t.Fatalf("crawl: %v", err)
+	}
+
+	if got := rscRequests.Load(); got != 0 {
+		t.Errorf("sent %d speculative RSC requests; want none", got)
+	}
+	if got := childRequests.Load(); got != 1 {
+		t.Errorf("ordinary frontend link fetched %d times; want once", got)
+	}
+
+	mu.Lock()
+	defer mu.Unlock()
+	childURL := srv.URL + "/child?tab=guide"
+	foundLogicalLink := false
+	for _, discovery := range discoveries {
+		if discovery.URL == childURL && discovery.Source == "a" {
+			foundLogicalLink = true
+		}
+		if strings.HasPrefix(discovery.Source, "next-rsc:") {
+			t.Errorf("speculative protocol variant entered crawl discoveries: %+v", discovery)
+		}
+	}
+	if !foundLogicalLink {
+		t.Fatalf("logical anchor target %q was not discovered: %+v", childURL, discoveries)
+	}
+}
+
+func TestNextFlightSharedNavigationDoesNotMultiplyRequests(t *testing.T) {
+	const pages = 24
+	var requests atomic.Int32
+	var variants atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Query().Has("_rsc") {
+			variants.Add(1)
+		}
+		w.Header().Set("Content-Type", "text/html")
+		w.Header().Set("Vary", "RSC, Next-Router-Segment-Prefetch")
+		fmt.Fprint(w, `<script>self.__next_f.push([0]);</script>`)
+		for i := 0; i < pages; i++ {
+			fmt.Fprintf(w, `<a href="/page/%d">page</a>`, i)
+		}
+	}))
+	defer srv.Close()
+	opts := testNoProbeOptions()
+	opts.FollowRobots = false
+	opts.FollowSitemap = false
+	opts.FollowLLMS = false
+	opts.MaxDepth = 0
+	opts.MaxURLs = 0
+	opts.MaxPagesPerHost = 0
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+	start := time.Now()
+	results, err := c.Crawl(ctx, srv.URL+"/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := requests.Load(); got != pages+1 {
+		t.Errorf("requests = %d, want %d unique pages", got, pages+1)
+	}
+	if got := variants.Load(); got != 0 {
+		t.Errorf("synthetic RSC requests = %d, want zero", got)
+	}
+	seen := make(map[string]bool)
+	for _, result := range results {
+		if result.StatusCode == http.StatusOK {
+			seen[result.URL] = true
+		}
+	}
+	for i := 0; i < pages; i++ {
+		if !seen[fmt.Sprintf("%s/page/%d", srv.URL, i)] {
+			t.Errorf("missing navigation target %d", i)
+		}
+	}
+	t.Logf("pages=%d requests=%d synthetic_rsc=%d elapsed=%s", pages+1, requests.Load(), variants.Load(), time.Since(start))
+}

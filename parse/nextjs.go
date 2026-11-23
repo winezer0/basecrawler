@@ -94,6 +94,10 @@ func FromNextFlightWithLimits(script string, r *base.LimitReport) []base.Request
 		request := base.Request{
 			Raw: p, Method: "GET", Source: "next-flight", Kind: kind,
 		}
+		if isFlightRouteTemplate(p) {
+			request.Confidence = "clue"
+			request.Evidence = "route-template-metadata"
+		}
 		if kind == "chunk" {
 			if len(chunks) < maxFlightPaths {
 				chunks = append(chunks, request)
