@@ -20,22 +20,25 @@ func (c *Crawler) rememberModule(res *fetcher.Response, t task) {
 	if !c.opts.RouteExec || res.Truncated || res.StatusCode < 200 || res.StatusCode >= 300 || !parse.LooksLikeJS(res.ContentType, res.URL.Path) {
 		return
 	}
+	c.rememberModuleBody(res.URL.String(), res.Body, t)
+}
+
+func (c *Crawler) rememberModuleBody(key string, body []byte, t task) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.moduleBodies == nil {
 		c.moduleBodies = map[string][]byte{}
 		c.moduleTasks = map[string]task{}
 	}
-	key := res.URL.String()
 	if _, ok := c.moduleBodies[key]; ok {
 		return
 	}
-	if len(c.moduleBodies) >= maxCachedModuleCount || c.moduleBytes+len(res.Body) > maxCachedModuleBytes {
+	if len(c.moduleBodies) >= maxCachedModuleCount || c.moduleBytes+len(body) > maxCachedModuleBytes {
 		c.noteCompletion("module_cache_limit", 1)
 		return
 	}
-	c.moduleBytes += len(res.Body)
-	c.moduleBodies[key] = res.Body
+	c.moduleBytes += len(body)
+	c.moduleBodies[key] = body
 	c.moduleTasks[key] = t
 }
 

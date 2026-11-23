@@ -7,6 +7,7 @@ import (
 )
 
 var executableMarkers = [][]byte{
+	[]byte("TURBOPACK"),
 	[]byte("next/navigation"), []byte("next/router"),
 	[]byte("webpackChunk"), []byte("webpackJsonp"), []byte("__webpack_require__"),
 	[]byte("createRouter"), []byte("createWebHistory"), []byte("createBrowserRouter"),

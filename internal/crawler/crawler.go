@@ -530,6 +530,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 
 	nextDepth := t.depth + 1
 	reqs, doc, baseURL := c.extractAll(res)
+	c.rememberTurbopackBootstrap(doc, res, baseURL, t)
 	reqs = append(reqs, c.contextRequests(res, t, doc, baseURL)...)
 	reqs = c.captureSvelteContext(reqs, res, t.url)
 	reqs = c.captureFlightContext(reqs, res, t)

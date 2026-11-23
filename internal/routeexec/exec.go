@@ -110,7 +110,7 @@ globalThis.fetch = function () { return __stub; };
 globalThis.Image = __stub;
 globalThis.__routers = [];
 globalThis.__exportedRoutes = [];
-` + webAPIsSrc + timerPrelude + fwStubSrc + requestCaptureSrc
+` + webAPIsSrc + timerPrelude + fwStubSrc + requestCaptureSrc + turbopackPrelude
 
 const nuxtContextPrelude = `
 var __nuxtConfig = { app: { baseURL: "/", buildAssetsDir: "/_nuxt/", cdnURL: "" } };
@@ -345,10 +345,14 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 		}
 		return Result{}, fmt.Errorf("执行 chunk: %w", err)
 	}
-	// Registration is not module execution. Do not report an unsupported
-	// Turbopack chunk as a successful empty webpack analysis.
+	// Registration is not module execution. Use observed Turbopack bootstrap
+	// metadata instead of treating its factories as webpack entry modules.
 	if value, err := vm.RunString(`typeof globalThis.TURBOPACK!=="undefined" && Array.isArray(globalThis.TURBOPACK) && globalThis.TURBOPACK.length>0 && __payloads.length===0 && self.webpackChunkapp.length===undefined`); err == nil && value.ToBoolean() {
-		return Result{Requests: capturedRequests(vm, opts)}, fmt.Errorf("%w: Turbopack module runtime is unavailable", ErrSkipExec)
+		result, err := executeTurbopack(vm, opts)
+		if timedOut.Load() {
+			return Result{}, execTimeoutErr(opts)
+		}
+		return result, err
 	}
 	v, err := vm.RunString(execLoader)
 	if err != nil {

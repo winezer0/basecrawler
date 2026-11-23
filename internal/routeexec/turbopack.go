@@ -1,0 +1,204 @@
+package routeexec
+
+import (
+	"fmt"
+	"net/url"
+	"strings"
+
+	"github.com/dop251/goja"
+)
+
+// Dependencies are selected by observed bootstrap/load calls, never by walking
+// every cached module. The VM does not download or invent missing chunk bodies.
+func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
+	root, _ := url.Parse(opts.SourceURL)
+	loaded := map[string]bool{opts.SourceURL: true}
+	count, size := 0, 0
+	_ = vm.Set("__loadObservedTurboChunk", func(call goja.FunctionCall) goja.Value {
+		path := call.Argument(0).String()
+		if len(path) > 8192 || root == nil || root.Host == "" {
+			panic(vm.NewTypeError("Turbopack chunk lacks observed source context"))
+		}
+		ref, err := url.Parse(path)
+		if err != nil || ref.User != nil {
+			panic(vm.NewTypeError("invalid Turbopack chunk path"))
+		}
+		key := ""
+		if ref.IsAbs() || strings.HasPrefix(path, "/") || strings.HasPrefix(path, ".") {
+			resolved := root.ResolveReference(ref)
+			if resolved.Scheme != root.Scheme || resolved.Host != root.Host {
+				panic(vm.NewTypeError("Turbopack chunk is outside observed origin"))
+			}
+			key = resolved.String()
+		} else {
+			// Internal chunk paths omit the deployment base. Resolve only when
+			// exactly one already downloaded same-origin URL proves that mapping.
+			for candidate := range opts.Modules {
+				u, e := url.Parse(candidate)
+				if e == nil && u.Scheme == root.Scheme && u.Host == root.Host && u.User == nil && strings.HasSuffix(u.EscapedPath(), "/"+ref.EscapedPath()) && u.RawQuery == ref.RawQuery {
+					if key != "" && key != candidate {
+						panic(vm.NewTypeError("ambiguous Turbopack chunk mapping"))
+					}
+					key = candidate
+				}
+			}
+		}
+		if key != "" && loaded[key] {
+			return goja.Undefined()
+		}
+		body, ok := opts.Modules[key]
+		if !ok {
+			panic(vm.NewTypeError("Turbopack dependency is not downloaded: " + path))
+		}
+		count++
+		size += len(body)
+		if count > 16 || size > 4<<20 || len(body) > opts.MaxSourceBytes {
+			if opts.OnLimit != nil {
+				opts.OnLimit("module_dependency_limit")
+			}
+			panic(vm.NewTypeError("Turbopack dependency execution limit"))
+		}
+		loaded[key] = true
+		if _, err := vm.RunScript(key, string(body)); err != nil {
+			panic(err)
+		}
+		return goja.Undefined()
+	})
+	_, err := vm.RunString(turbopackLoaderSrc)
+	result := Result{Requests: capturedRequests(vm, opts)}
+	if err != nil {
+		return result, fmt.Errorf("execute Turbopack bootstrap: %w", err)
+	}
+	if vm.Get("__turboEntryCount").ToInteger() == 0 {
+		return result, fmt.Errorf("%w: Turbopack registration has no observed runtimeModuleIds", ErrSkipExec)
+	}
+	return result, nil
+}
+
+// The registration grammar and context names follow Turbopack's official
+// runtime-types/runtime-utils. Unsupported context operations fail explicitly.
+const turbopackPrelude = `
+Object.defineProperty(self,"TURBOPACK",{configurable:true,get:function(){return globalThis.TURBOPACK;},set:function(value){globalThis.TURBOPACK=value;}});
+`
+
+const turbopackLoaderSrc = `
+var __turboFactories=new Map(), __turboCache=new Map(), __turboBootstraps=[], __turboEntryCount=0, __turboInstantiated=0;
+function __turboRegister(chunk) {
+  // Older production builds put an entry-only bootstrap object directly in
+  // the queue; newer builds wrap it in [undefined, runtimeParams].
+  if(chunk && !Array.isArray(chunk) && Array.isArray(chunk.runtimeModuleIds) && Array.isArray(chunk.otherChunks))chunk=[undefined,chunk];
+  if(!Array.isArray(chunk))throw new TypeError("unsupported Turbopack registration");
+  var pending=[];
+  function factories(items,depth) {
+    if(depth>16)throw new RangeError("Turbopack registration nesting limit");
+    for(const item of items) {
+      if(Array.isArray(item)){factories(item,depth+1);continue;}
+      if(typeof item==="string"||typeof item==="number"){pending.push(item);continue;}
+      if(typeof item==="function") {
+        if(!pending.length)throw new TypeError("Turbopack factory lacks module id");
+        for(const id of pending) {
+          if(__turboFactories.size>=4096)throw new RangeError("Turbopack factory limit");
+          if(!__turboFactories.has(id))__turboFactories.set(id,item);
+        }
+        pending=[];continue;
+      }
+      if(item && Array.isArray(item.runtimeModuleIds) && Array.isArray(item.otherChunks)) {
+        if(__turboBootstraps.length>=256)throw new RangeError("Turbopack bootstrap limit");
+        __turboBootstraps.push(item);continue;
+      }
+      throw new TypeError("unsupported Turbopack registration item");
+    }
+  }
+  factories(chunk.slice(1),0);
+  if(pending.length)throw new TypeError("Turbopack module ids lack factory");
+}
+function __turboModule(id) {
+  if(__turboCache.has(id)) {
+    var cached=__turboCache.get(id);if(cached.error)throw cached.error;return cached;
+  }
+  var factory=__turboFactories.get(id);
+  if(typeof factory!=="function")throw new Error("Turbopack module is not registered: "+id);
+  if(++__turboInstantiated>512)throw new RangeError("Turbopack module execution limit");
+  var module={id:id,exports:{},error:null};__turboCache.set(id,module);
+  function destination(other) {
+    if(other===undefined || other===id)return module;
+    if(!__turboCache.has(other))__turboCache.set(other,{id:other,exports:{},error:null});
+    return __turboCache.get(other);
+  }
+  var context={m:module,e:module.exports,g:globalThis,c:__turboCache,
+    r:function(other){return __turboModule(other).exports;},
+    f:function(ids,mode){
+      if(!Array.isArray(ids)||ids.length%2)throw new TypeError("unsupported Turbopack module context");
+      var map=new Map(), owner=this;
+      for(var i=0;i<ids.length;i+=2)map.set(String(ids[i]),ids[i+1]);
+      function lookup(name){
+        name=String(name).split("?")[0];
+        if(!map.has(name)){var error=new Error("Cannot find context module: "+name);error.code="MODULE_NOT_FOUND";throw error;}
+        return map.get(name);
+      }
+      function load(name){
+        var entry=lookup(name);
+        if(typeof entry==="function")return entry();
+        if(mode===undefined||mode===0)return entry===undefined?{}:owner.r(entry);
+        if(mode===1)return Promise.resolve().then(()=>entry===undefined?{}:owner.i(entry));
+        throw new TypeError("unsupported Turbopack async-loader context");
+      }
+      load.keys=()=>Array.from(map.keys());
+      load.resolve=name=>{var entry=lookup(name);return typeof entry==="function"?entry():entry;};
+      load.import=name=>Promise.resolve().then(()=>load(name));
+      return load;
+    },
+    i:function(other){
+      var value=__turboModule(other).exports;
+      if(value&&value.__esModule)return value;
+      var ns={default:value};
+      if(value!=null)Object.keys(value).forEach(k=>{if(k!=="default")Object.defineProperty(ns,k,{enumerable:true,get:()=>value[k]});});
+      return ns;
+    },
+    s:function(bindings,other){
+      var target=destination(other).exports;
+      Object.defineProperty(target,"__esModule",{value:true,configurable:true});
+      if(Array.isArray(bindings)) {
+        for(var i=0;i<bindings.length;) {
+          var name=bindings[i++], binding=bindings[i++], descriptor={enumerable:true,configurable:true};
+          if(binding===0)descriptor.value=bindings[i++];
+          else if(typeof binding==="function") {
+            descriptor.get=binding;
+            if(typeof bindings[i]==="function")descriptor.set=bindings[i++];
+          } else throw new TypeError("unsupported Turbopack export binding");
+          Object.defineProperty(target,name,descriptor);
+        }
+      } else if(bindings && typeof bindings==="object") {
+        Object.keys(bindings).forEach(k=>Object.defineProperty(target,k,{enumerable:true,configurable:true,get:bindings[k]}));
+      } else throw new TypeError("unsupported Turbopack exports");
+    },
+    v:function(value,other){destination(other).exports=value;},
+    n:function(value,other){destination(other).exports=value;},
+    l:function(chunk){__turboLoad(chunk);return Promise.resolve();},
+    L:function(chunk){if(typeof chunk!=="string")throw new TypeError("unsupported merged Turbopack chunk");__turboLoad(chunk);return Promise.resolve();}
+  };
+  context=new Proxy(context,{get:function(target,key){
+    if(key in target)return target[key];
+    throw new TypeError("unsupported Turbopack context operation: "+String(key));
+  }});
+  try {factory.call(module.exports,context,module,module.exports);} catch(error){module.error=error;throw error;}
+  return module;
+}
+function __turboLoad(chunk) {
+  var path=typeof chunk==="string"?chunk:chunk&&chunk.path;
+  if(typeof path!=="string"||!path)throw new TypeError("unsupported Turbopack chunk reference");
+  __loadObservedTurboChunk(path);
+}
+var __turboInitial=globalThis.TURBOPACK.slice();
+globalThis.TURBOPACK={push:function(chunk){__turboRegister(chunk);}};
+for(const chunk of __turboInitial)__turboRegister(chunk);
+for(var __bootIndex=0;__bootIndex<__turboBootstraps.length;__bootIndex++) {
+  const boot=__turboBootstraps[__bootIndex];
+  for(const chunk of boot.otherChunks)__turboLoad(chunk);
+  for(const id of boot.runtimeModuleIds) {
+    if(__turboEntryCount>=256)throw new RangeError("Turbopack entry execution limit");
+    __turboModule(id);__turboEntryCount++;
+  }
+}
+__flushTimers();
+`

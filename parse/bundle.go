@@ -69,6 +69,7 @@ func dedupeChunks(in []Chunk) []Chunk {
 // bundleMarkers 是「值得跑一遍词法恢复」的粗筛标记，按产物来源分组。
 // 命中任一即可；这里只判必要性，精确性交给后面的规则。
 var bundleMarkers = [][]byte{
+	[]byte("TURBOPACK"),
 	[]byte("next/navigation"), []byte("next/router"),
 	// webpack 4/5
 	[]byte("__webpack_require__"), []byte("webpackJsonp"), []byte("webpackChunk"), []byte("miniCssF"),
