@@ -176,6 +176,10 @@ globalThis.__require = function (id) {
 		// Keep routes and imports initialized before a runtime exception.
 		moduleErr = fmt.Errorf("execute ESM module: %w", err)
 	}
+	if moduleErr == nil {
+		moduleErr = drainExecutionTasks(vm)
+	}
+	reportRuntimeState(vm, opts)
 	v, err := vm.RunString(esmLoader)
 	if err != nil {
 		if timedOut.Load() {

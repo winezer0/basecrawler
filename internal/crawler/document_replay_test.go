@@ -28,7 +28,7 @@ func TestObservedBootstrapUsesItsOwnDocumentSnapshot(t *testing.T) {
 					fmt.Fprint(w, `<main id="observed"><span class="left">runtime</span><span class="right">target</span></main><script src="entry.js"></script><script>globalThis.TURBOPACK=globalThis.TURBOPACK||[];TURBOPACK.push({otherChunks:["./entry.js"],runtimeModuleIds:[1]});</script><script>globalThis.__unselectedHTMLScriptExecuted=true;</script>`)
 				case prefix + "entry.js":
 					w.Header().Set("Content-Type", "application/javascript")
-					fmt.Fprint(w, `(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push(["entry.js",1,c=>{if(globalThis.__unselectedHTMLScriptExecuted)throw Error("snapshot executed unselected script");const root=document.getElementById("observed");if(!root||root.ownerDocument!==document)throw Error("missing snapshot");const name=root.querySelector(".left").textContent+"-"+root.querySelector(".right").textContent;fetch(new URL(name,document.baseURI));}]);`)
+					fmt.Fprint(w, `(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push(["entry.js",1,c=>{setTimeout(()=>Promise.resolve().then(()=>setTimeout(()=>{if(globalThis.__unselectedHTMLScriptExecuted)throw Error("snapshot executed unselected script");const root=document.getElementById("observed");if(!root||root.ownerDocument!==document)throw Error("missing snapshot");const name=root.querySelector(".left").textContent+"-"+root.querySelector(".right").textContent;fetch(new URL(name,document.baseURI));},0)),0);}]);`)
 				case prefix + "runtime-target":
 					w.Header().Set("Content-Type", "text/html")
 					fmt.Fprint(w, "<p>Reached actual computed target</p>")

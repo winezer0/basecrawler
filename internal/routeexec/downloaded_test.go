@@ -104,21 +104,52 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 		status = "execution_limit"
 	case err != nil:
 		status = "execution_error"
-	case len(got.Requests) > 0:
-		status = "captured_requests"
 	case len(diagnostics) > 0:
 		status = "runtime_diagnostics"
 	case state["pending_timers"] > 0:
 		status = "pending_tasks"
 	case len(gaps) > 0:
 		status = "initialized_with_environment_gaps"
+	case len(got.Requests) > 0:
+		status = "captured_requests"
 	}
 	if dst := os.Getenv("ROUTE_EXEC_REPORT"); dst != "" {
+		stopReason := "completed"
+		switch {
+		case errors.Is(err, ErrTimeLimit):
+			stopReason = "timeout"
+		case errors.Is(err, ErrTaskLimit), state["task_limit_reached"] > 0:
+			stopReason = "task_limit"
+		case len(limits) > 0, errors.Is(err, ErrSourceLimit), errors.Is(err, ErrDocumentLimit):
+			stopReason = "execution_limit"
+		case errors.Is(err, ErrDependencyPending):
+			stopReason = "waiting_dependency"
+		case errors.Is(err, ErrExecutionPending):
+			stopReason = "waiting_input"
+		case errors.Is(err, ErrSkipExec):
+			stopReason = "unsupported_entry"
+		case err != nil:
+			stopReason = "execution_error"
+		case len(diagnostics) > 0:
+			stopReason = "runtime_diagnostics"
+		case state["pending_timers"] > 0:
+			stopReason = "pending_tasks"
+		case len(gaps) > 0:
+			stopReason = "unsupported_environment"
+		}
+		httpCalls, navigations := 0, 0
+		for _, request := range got.Requests {
+			if request.Kind == "navigation" {
+				navigations++
+			} else {
+				httpCalls++
+			}
+		}
 		message := ""
 		if err != nil {
 			message = err.Error()
 		}
-		data, e := json.MarshalIndent(map[string]any{"status": status, "error": message, "elapsed_seconds": time.Since(start).Seconds(), "dependencies": dependencies, "limits": limits, "environment_gaps": gaps, "runtime_diagnostics": diagnostics, "runtime_state": state, "pending_tasks": json.RawMessage(pendingTasks), "requests": got.Requests, "chunks": got.Chunks, "routes": got.Routes, "network_requests": 0, "coverage_accepted": false}, "", "  ")
+		data, e := json.MarshalIndent(map[string]any{"status": status, "execution_stop_reason": stopReason, "captured_http_calls": httpCalls, "captured_navigation_calls": navigations, "error": message, "elapsed_seconds": time.Since(start).Seconds(), "dependencies": dependencies, "limits": limits, "environment_gaps": gaps, "runtime_diagnostics": diagnostics, "runtime_state": state, "pending_tasks": json.RawMessage(pendingTasks), "requests": got.Requests, "chunks": got.Chunks, "routes": got.Routes, "network_requests": 0, "coverage_accepted": false}, "", "  ")
 		if e != nil {
 			t.Fatal(e)
 		}

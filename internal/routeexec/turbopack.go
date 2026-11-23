@@ -90,6 +90,9 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 		return goja.Undefined()
 	})
 	_, err := vm.RunString(turbopackLoaderSrc)
+	if err == nil {
+		err = drainExecutionTasks(vm)
+	}
 	reportRuntimeState(vm, opts)
 	result := Result{Requests: capturedRequests(vm, opts), Chunks: requestedChunks}
 	if err != nil {
@@ -207,6 +210,29 @@ function __turboModule(id) {
         Object.keys(bindings).forEach(k=>Object.defineProperty(target,k,{enumerable:true,configurable:true,get:bindings[k]}));
       } else throw new TypeError("unsupported Turbopack exports");
     },
+    // Compact named re-exports follow the observed Turbopack runtime's S
+    // contract: source, name pairs (or comma pairs), zero-delimited groups.
+    S:function(groups,other){
+      if(!Array.isArray(groups))throw new TypeError("invalid Turbopack re-exports");
+      var bindings=[],offset=0;
+      function binding(name,source,key){
+        if(typeof name!=="string"||typeof key!=="string")throw new TypeError("invalid re-export name");
+        var descriptor=Object.getOwnPropertyDescriptor(source,key);
+        if(descriptor&&"value" in descriptor)bindings.push(name,0,descriptor.value);
+        else bindings.push(name,descriptor&&descriptor.get?descriptor.get:()=>source[key]);
+      }
+      while(offset<groups.length){
+        var source=groups[offset++],start=offset;
+        while(offset<groups.length&&groups[offset]!==0)offset++;
+        var names=groups.slice(start,offset);offset++;
+        source=typeof source==="string"||typeof source==="number"?this.i(source):source;
+        if(source===null||(typeof source!=="object"&&typeof source!=="function"))throw new TypeError("invalid re-export source");
+        if(names.length===1&&typeof names[0]==="string")names=names[0].split(",");
+        if(names.length%2)throw new TypeError("invalid re-export pairs");
+        for(var index=0;index<names.length;index+=2)binding(names[index],source,names[index+1]);
+      }
+      this.s(bindings,other);
+    },
     v:function(value,other){destination(other).exports=value;},
     n:function(value,other){destination(other).exports=value;},
     l:function(chunk){__turboLoad(chunk,__turboOrigins.get(id));return Promise.resolve();},
@@ -244,5 +270,4 @@ for(var __bootIndex=0;__bootIndex<__turboBootstraps.length;__bootIndex++) {
     __turboModule(id);__turboEntryCount++;
   }
 }
-__flushTimers();
 `

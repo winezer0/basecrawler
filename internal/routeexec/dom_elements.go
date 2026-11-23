@@ -14,9 +14,25 @@ class DOMElement extends DOMNode {
   getAttribute(name){name=this.__attributeName(name);return Object.prototype.hasOwnProperty.call(this.__attrs,name)?this.__attrs[name]:null;}
   hasAttribute(name){return this.getAttribute(name)!==null;}
   setAttribute(name,value){__domMutation();this.__attrs[this.__attributeName(name)]=String(value);}
-  removeAttribute(name){__domMutation();delete this.__attrs[this.__attributeName(name)];}
+  removeAttribute(name){__domMutation();name=this.__attributeName(name);if(this.__attributeNodes&&this.__attributeNodes[name]){this.__attributeNodes[name].__value=this.__attrs[name];this.__attributeNodes[name].ownerElement=null;delete this.__attributeNodes[name];}delete this.__attrs[name];}
   getAttributeNames(){return Object.keys(this.__attrs);}
-  get attributes(){return __domList(Object.keys(this.__attrs).map(name=>({name:name,value:this.__attrs[name],nodeName:name,nodeValue:this.__attrs[name],namespaceURI:null})));}
+  getAttributeNode(name){
+    name=this.__attributeName(name);if(!this.hasAttribute(name))return null;
+    if(!this.__attributeNodes)this.__attributeNodes=Object.create(null);
+    if(!this.__attributeNodes[name]){this.__attributeNodes[name]={nodeType:2,name:name,nodeName:name,localName:name,ownerElement:this,namespaceURI:null,__value:this.getAttribute(name),get value(){return this.ownerElement?this.ownerElement.getAttribute(name)||"":this.__value;},set value(value){this.__value=String(value);if(this.ownerElement)this.ownerElement.setAttribute(name,value);},get nodeValue(){return this.value;},set nodeValue(value){this.value=value;}};}
+    return this.__attributeNodes[name];
+  }
+  removeAttributeNode(attribute){if(!attribute||attribute.ownerElement!==this||this.getAttributeNode(attribute.name)!==attribute)throw new Error("NotFoundError");this.removeAttribute(attribute.name);return attribute;}
+  get attributes(){
+    if(!this.__namedAttributes){var element=this;this.__namedAttributes=new Proxy({},{get:function(target,key){
+      if(key==="length")return Object.keys(element.__attrs).length;
+      if(key==="item")return index=>{var name=Object.keys(element.__attrs)[index];return name===undefined?null:element.getAttributeNode(name);};
+      if(key==="getNamedItem")return name=>element.getAttributeNode(name);
+      if(key===Symbol.iterator)return function*(){for(const name of Object.keys(element.__attrs))yield element.getAttributeNode(name);};
+      if(typeof key==="string"&&/^\d+$/.test(key)){var name=Object.keys(element.__attrs)[Number(key)];return name===undefined?undefined:element.getAttributeNode(name);}
+      return undefined;
+    }});}return this.__namedAttributes;
+  }
   get id(){return this.getAttribute("id")||"";}set id(value){this.setAttribute("id",value);}
   get className(){return this.getAttribute("class")||"";}set className(value){this.setAttribute("class",value);}
   get text(){return this.textContent;}set text(value){this.textContent=value;}
@@ -38,9 +54,10 @@ class DOMElement extends DOMNode {
   getElementsByTagName(tag){return __domQuery(this,String(tag),false);}
   getElementsByClassName(names){return __domQuery(this,String(names).trim().split(/\s+/).map(name=>"."+name).join(""),false);}
   get innerHTML(){return this.childNodes.map(__domSerialize).join("");}
-  set innerHTML(value){__domUnsupported("Element.innerHTML setter");}
+  set innerHTML(value){var records=JSON.parse(__parseDocumentFragment(value===null?"":String(value),this.localName,this.namespaceURI)),fragment=this.ownerDocument.createDocumentFragment();__domMaterialize(records,this.ownerDocument,fragment);this.textContent="";this.appendChild(fragment);}
   get outerHTML(){return __domSerialize(this);}
 }
+class DOMIFrameElement extends DOMElement {constructor(owner){super("iframe",owner,"http://www.w3.org/1999/xhtml");}}
 class DOMDocument extends DOMNode {
   constructor(){super(9,"#document",null);this.__baseURI="";this.URL="";this.documentURI="";this.readyState="complete";this.contentType="text/html";this.compatMode="CSS1Compat";this.characterSet="UTF-8";}
   get documentElement(){return this.children.find(n=>n.localName==="html")||null;}
@@ -54,8 +71,8 @@ class DOMDocument extends DOMNode {
   get scripts(){return this.getElementsByTagName("script");}
   get links(){return this.querySelectorAll("a[href],area[href]");}
   get currentScript(){return null;}
-  createElement(name){name=String(name);if(!/^[A-Za-z][\w.-]*$/.test(name))throw new Error("InvalidCharacterError");return new DOMElement(name,this);}
-  createElementNS(namespace,name){return new DOMElement(name,this,namespace);}
+  createElement(name){name=String(name);if(!/^[A-Za-z][\w.-]*$/.test(name))throw new Error("InvalidCharacterError");return this.createElementNS("http://www.w3.org/1999/xhtml",name.toLowerCase());}
+  createElementNS(namespace,name){return namespace==="http://www.w3.org/1999/xhtml"&&name==="iframe"?new DOMIFrameElement(this):new DOMElement(name,this,namespace);}
   createTextNode(data){return new DOMText(String(data),this);}
   createComment(data){return new DOMCharacterData(8,String(data),this);}
   createDocumentFragment(){return new DOMNode(11,"#document-fragment",this);}
@@ -77,23 +94,28 @@ function __domSerialize(node){
 `
 
 const domSnapshotSrc = `
-var __snapshotRecords=JSON.parse(__documentSnapshotJSON),__snapshotNodes=[];
+function __domMaterialize(records,document,root){
+  var nodes=[];
+  for(const record of records){
+    var node;
+    if(record.type===9)node=root;
+    else if(record.type===1){var ns=record.namespace==="svg"?"http://www.w3.org/2000/svg":record.namespace==="math"?"http://www.w3.org/1998/Math/MathML":"http://www.w3.org/1999/xhtml";node=document.createElementNS(ns,record.name);for(const key of Object.keys(record.attrs||{}))node.__attrs[key]=record.attrs[key];}
+    else if(record.type===3)node=document.createTextNode(record.data||"");
+    else if(record.type===8)node=document.createComment(record.data||"");
+    else node=new DOMNode(record.type,record.name,document);
+    nodes.push(node);if(record.parent>=0){node.parentNode=nodes[record.parent];node.parentNode.childNodes.push(node);}
+  }return root;
+}
+var __snapshotRecords=JSON.parse(__documentSnapshotJSON);
 var __observedDOMDocument=new DOMDocument();
 __observedDOMDocument.URL=__observedDocumentURL||location.href;__observedDOMDocument.documentURI=__observedDOMDocument.URL;
-for(var __i=0;__i<__snapshotRecords.length;__i++){
-  var __record=__snapshotRecords[__i],__node;
-  if(__record.type===9)__node=__observedDOMDocument;
-  else if(__record.type===1){var __ns=__record.namespace==="svg"?"http://www.w3.org/2000/svg":__record.namespace==="math"?"http://www.w3.org/1998/Math/MathML":"http://www.w3.org/1999/xhtml";__node=__observedDOMDocument.createElementNS(__ns,__record.name);for(const key of Object.keys(__record.attrs||{}))__node.__attrs[key]=__record.attrs[key];}
-  else if(__record.type===3)__node=__observedDOMDocument.createTextNode(__record.data||"");
-  else if(__record.type===8)__node=__observedDOMDocument.createComment(__record.data||"");
-  else __node=new DOMNode(__record.type,__record.name,__observedDOMDocument);
-  __snapshotNodes.push(__node);if(__record.parent>=0){__node.parentNode=__snapshotNodes[__record.parent];__node.parentNode.childNodes.push(__node);}
-}
+__domMaterialize(__snapshotRecords,__observedDOMDocument,__observedDOMDocument);
 __observedDOMDocument.__baseURI=__observedDocumentBase||__observedDOMDocument.URL;
 if(!__observedDocumentBase){var __baseElement=__observedDOMDocument.querySelector("base[href]");if(__baseElement)try{__observedDOMDocument.__baseURI=new URL(__baseElement.getAttribute("href"),__observedDOMDocument.URL).href;}catch(error){}}
 globalThis.document=window.document=self.document=__observedDOMDocument;
 globalThis.Node=window.Node=DOMNode;globalThis.Element=window.Element=DOMElement;globalThis.HTMLElement=window.HTMLElement=DOMElement;
 globalThis.Document=window.Document=DOMDocument;globalThis.Text=window.Text=DOMText;
+globalThis.HTMLIFrameElement=window.HTMLIFrameElement=DOMIFrameElement;
 Object.assign(DOMNode,{ELEMENT_NODE:1,TEXT_NODE:3,COMMENT_NODE:8,DOCUMENT_NODE:9,DOCUMENT_TYPE_NODE:10,DOCUMENT_FRAGMENT_NODE:11});
-__snapshotRecords=null;__snapshotNodes=null;__documentSnapshotJSON=null;
+__snapshotRecords=null;__documentSnapshotJSON=null;
 `

@@ -8,6 +8,7 @@ import (
 )
 
 var ErrExecutionPending = errors.New("execution has pending stream reads")
+var ErrReportedRuntime = errors.New("execution reported an uncaught runtime error")
 
 // Goja drains microtasks, but unhandled promise rejections otherwise do not
 // become RunString errors. Keep failures distinct from a successful empty run.
@@ -51,6 +52,15 @@ func installPromiseDiagnostics(vm *goja.Runtime) {
 }
 
 func executionAsyncError(vm *goja.Runtime) error {
+	if fn, ok := goja.AssertFunction(vm.Get("__executionReportedReason")); ok {
+		value, err := fn(goja.Undefined())
+		if err != nil {
+			return err
+		}
+		if value.String() != "" {
+			return fmt.Errorf("%w: %s", ErrReportedRuntime, value.String())
+		}
+	}
 	fn, ok := goja.AssertFunction(vm.Get("__executionUnhandledReason"))
 	if ok {
 		value, err := fn(goja.Undefined())

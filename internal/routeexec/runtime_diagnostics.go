@@ -9,15 +9,19 @@ import (
 // Console/reportError diagnostics remain observations: an application may log
 // an error and recover. They must not silently count as hydration acceptance.
 func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
+	_ = vm.Set("__reportTaskLimit", func() {
+		if opts.OnLimit != nil {
+			opts.OnLimit("execution_task_limit")
+		}
+	})
 	if opts.OnRuntimeState != nil {
 		_ = vm.Set("__captureTimerOrigins", true)
 	}
 	if opts.OnEnvironmentGap != nil {
 		_ = vm.Set("__reportEnvironmentGap", opts.OnEnvironmentGap)
 	}
-	if opts.OnRuntimeDiagnostic == nil {
-		return
-	}
+	reported := ""
+	_ = vm.Set("__executionReportedReason", func() string { return reported })
 	count := 0
 	report := func(kind string, args []goja.Value) {
 		if count >= 128 {
@@ -40,7 +44,13 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 			}
 			parts = append(parts, text)
 		}
-		opts.OnRuntimeDiagnostic(kind, strings.Join(parts, " "))
+		message := strings.Join(parts, " ")
+		if kind == "reportError" && reported == "" {
+			reported = message
+		}
+		if opts.OnRuntimeDiagnostic != nil {
+			opts.OnRuntimeDiagnostic(kind, message)
+		}
 	}
 	console := vm.Get("console").ToObject(vm)
 	for _, kind := range []string{"error", "warn"} {
@@ -69,6 +79,8 @@ func reportRuntimeState(vm *goja.Runtime, opts ExecOptions) {
 		"pending_stream_reads": "typeof __streamPendingReads==='number'?__streamPendingReads:0",
 		"dom_nodes":            "typeof __domNodeCount==='number'?__domNodeCount:0",
 		"dom_event_listeners":  "typeof __domListenerCount==='function'?__domListenerCount():0",
+		"task_callbacks":       "typeof __timerCallbacks==='number'?__timerCallbacks:0",
+		"task_limit_reached":   "typeof __timerStopReason!=='undefined'&&__timerStopReason==='task_limit'?1:0",
 	} {
 		if value, err := vm.RunString(expression); err == nil {
 			state[key] = value.ToInteger()

@@ -164,7 +164,6 @@ func installNuxtContext(vm *goja.Runtime, opts ExecOptions) error {
 // children 递归拼接、alias 展开、懒加载字段触发（记 chunk id）。
 // 只用 ES5 语法，goja 可直接跑。
 const routeCollectSrc = `
-__flushTimers();
 var __out = [];
 var __seenPath = {};
 var __lazyKeys = ["component", "element", "lazy", "loadChildren"];
@@ -275,8 +274,10 @@ for (var j = 0; j < __moduleIds.length; j++) {
   }
 }
 
+`
+
+const webpackCollectSrc = `
 // 把各路路由表摊平：children 递归、alias 展开、懒加载 thunk 触发记 chunk id。
-__flushTimers();
 for (var r = 0; r < __routers.length; r++) {
   var rs = __routers[r].routes || [];
   for (var q = 0; q < rs.length; q++) { __pushRoute(rs[q], ""); }
@@ -389,7 +390,7 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 		}
 		return result, err
 	}
-	v, err := vm.RunString(execLoader)
+	_, err := vm.RunString(execLoader)
 	if err != nil {
 		if timedOut.Load() {
 			// loader 里的 try/catch 会吞掉 interrupt，不能只靠返回的 error 判断
@@ -399,6 +400,16 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 	}
 	if timedOut.Load() {
 		return Result{}, execTimeoutErr(opts)
+	}
+
+	taskErr := drainExecutionTasks(vm)
+	reportRuntimeState(vm, opts)
+	if timedOut.Load() {
+		return Result{}, execTimeoutErr(opts)
+	}
+	v, err := vm.RunString(webpackCollectSrc)
+	if err != nil {
+		return Result{}, err
 	}
 
 	var out struct {
@@ -413,6 +424,9 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 	}
 	result := buildExecResult(out.Routes, out.ChunkIDs)
 	result.Requests = capturedRequests(vm, opts)
+	if taskErr != nil {
+		return result, taskErr
+	}
 	return result, executionAsyncError(vm)
 }
 

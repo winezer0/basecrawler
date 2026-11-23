@@ -61,7 +61,7 @@ function notInvoked(){fetch("/unreachable");}
 		t.Fatalf("requests=%+v", got.Requests)
 	}
 	for _, r := range got.Requests {
-		if r.Evidence != "executed-request-call" {
+		if r.Evidence != "executed-request-call" && !(r.Kind == "navigation" && r.Evidence == "executed-navigation-call") {
 			t.Errorf("missing execution evidence: %+v", r)
 		}
 		if r.Raw == "/real-route?_rsc=observed" && (r.Kind != "rsc" || r.Headers["Next-Router-State-Tree"] != "actual-state") {

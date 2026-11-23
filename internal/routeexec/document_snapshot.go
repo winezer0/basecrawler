@@ -8,6 +8,7 @@ import (
 
 	"github.com/dop251/goja"
 	"golang.org/x/net/html"
+	"golang.org/x/net/html/atom"
 )
 
 const maxDocumentBytes = 4 << 20
@@ -34,6 +35,10 @@ func documentSnapshot(body []byte) ([]documentNode, error) {
 	if err != nil {
 		return nil, err
 	}
+	return serializeDocumentNodes(doc)
+}
+
+func serializeDocumentNodes(doc *html.Node) ([]documentNode, error) {
 	nodes := []documentNode{}
 	types := map[html.NodeType]int{html.DocumentNode: 9, html.ElementNode: 1, html.TextNode: 3, html.CommentNode: 8, html.DoctypeNode: 10}
 	var visit func(*html.Node, int, int) error
@@ -81,6 +86,39 @@ func installDocumentDOM(vm *goja.Runtime, opts ExecOptions) error {
 	if opts.DocumentHTML == nil {
 		return nil
 	}
+	_ = vm.Set("__parseDocumentFragment", func(call goja.FunctionCall) goja.Value {
+		markup := call.Argument(0).String()
+		if len(markup) > maxDocumentBytes {
+			panic(vm.NewTypeError("HTML fragment exceeds execution limit"))
+		}
+		name := call.Argument(1).String()
+		namespace := call.Argument(2).String()
+		if namespace == "http://www.w3.org/1999/xhtml" {
+			namespace = ""
+		} else if namespace == "http://www.w3.org/2000/svg" {
+			namespace = "svg"
+		} else if namespace == "http://www.w3.org/1998/Math/MathML" {
+			namespace = "math"
+		}
+		context := &html.Node{Type: html.ElementNode, Data: name, DataAtom: atom.Lookup([]byte(name)), Namespace: namespace}
+		children, err := html.ParseFragment(bytes.NewBufferString(markup), context)
+		if err != nil {
+			panic(vm.NewTypeError("invalid HTML fragment: " + err.Error()))
+		}
+		root := &html.Node{Type: html.DocumentNode}
+		for _, child := range children {
+			root.AppendChild(child)
+		}
+		nodes, err := serializeDocumentNodes(root)
+		if err != nil {
+			panic(vm.NewTypeError(err.Error()))
+		}
+		encoded, err := json.Marshal(nodes)
+		if err != nil {
+			panic(vm.NewTypeError(err.Error()))
+		}
+		return vm.ToValue(string(encoded))
+	})
 	nodes, err := documentSnapshot(opts.DocumentHTML)
 	if err != nil {
 		if errors.Is(err, ErrDocumentLimit) && opts.OnLimit != nil {

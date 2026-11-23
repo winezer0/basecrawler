@@ -52,7 +52,7 @@ func installRequestContext(vm *goja.Runtime, opts ExecOptions) error {
 const requestCaptureSrc = urlObjectsSrc + requestObjectsSrc + `
 var __capturedRequests = [];
 var __captureRequestLimited=false;
-function __captureRequest(method, target, headers) {
+function __captureRequest(method, target, headers, kind) {
   if(typeof target!=="string")return;
   if(target.length>8192 || __capturedRequests.length>=256){__captureRequestLimited=true;return;}
   var h={};
@@ -63,7 +63,7 @@ function __captureRequest(method, target, headers) {
   } else if(headers && typeof headers==="object") {
     Object.keys(headers).slice(0,64).forEach(function(k){if(typeof headers[k]==="string")h[k]=headers[k];});
   }
-  __capturedRequests.push({Raw:target,Method:String(method||"GET").toUpperCase(),Headers:h});
+  __capturedRequests.push({Raw:target,Method:String(method||"GET").toUpperCase(),Headers:h,Kind:kind||""});
 }
 globalThis.fetch = function(target, options) {
 	if(target instanceof URL)target=target.href;
@@ -79,13 +79,13 @@ globalThis.XMLHttpRequest.prototype.open=function(method,target){this.__method=m
 globalThis.XMLHttpRequest.prototype.setRequestHeader=function(name,value){this.__headers[String(name)]=String(value);};
 globalThis.XMLHttpRequest.prototype.send=function(){__captureRequest(this.__method,this.__target,this.__headers);};
 globalThis.window.XMLHttpRequest=globalThis.XMLHttpRequest;
-globalThis.location.assign=function(target){__captureRequest("GET",target);};
-globalThis.location.replace=function(target){__captureRequest("GET",target);};
-globalThis.history={pushState:function(state,title,target){__captureRequest("GET",target);},replaceState:function(state,title,target){__captureRequest("GET",target);}};
+globalThis.location.assign=function(target){__captureRequest("GET",target,undefined,"navigation");};
+globalThis.location.replace=function(target){__captureRequest("GET",target,undefined,"navigation");};
+globalThis.history={pushState:function(state,title,target){__captureRequest("GET",target,undefined,"navigation");},replaceState:function(state,title,target){__captureRequest("GET",target,undefined,"navigation");}};
 globalThis.window.history=globalThis.history;
 var __nextRouter={};
-["push","replace","prefetch"].forEach(function(name){__nextRouter[name]=function(target){__captureRequest("GET",__resolveNavigation(target));};});
-var __nextRouterModule={default:__nextRouter,useRouter:function(){return __nextRouter;},redirect:function(target){__captureRequest("GET",__resolveNavigation(target));},permanentRedirect:function(target){__captureRequest("GET",__resolveNavigation(target));}};
+["push","replace","prefetch"].forEach(function(name){__nextRouter[name]=function(target){__captureRequest("GET",__resolveNavigation(target),undefined,"navigation");};});
+var __nextRouterModule={default:__nextRouter,useRouter:function(){return __nextRouter;},redirect:function(target){__captureRequest("GET",__resolveNavigation(target),undefined,"navigation");},permanentRedirect:function(target){__captureRequest("GET",__resolveNavigation(target),undefined,"navigation");}};
 `
 
 func capturedRequests(vm *goja.Runtime, opts ExecOptions) []base.Request {
@@ -123,6 +123,9 @@ func capturedRequests(vm *goja.Runtime, opts ExecOptions) []base.Request {
 			continue
 		}
 		request.Source, request.Evidence = "js-exec:request", "executed-request-call"
+		if request.Kind == "navigation" {
+			request.Source, request.Evidence = "js-exec:navigation", "executed-navigation-call"
+		}
 		headers := http.Header{}
 		for key, value := range request.Headers {
 			headers.Set(key, value)
@@ -131,7 +134,7 @@ func capturedRequests(vm *goja.Runtime, opts ExecOptions) []base.Request {
 			request.Kind = "rsc"
 		}
 		encoded, _ := json.Marshal(request.Headers)
-		key := request.Method + " " + request.Raw + " " + string(encoded)
+		key := request.Method + " " + request.Raw + " " + string(encoded) + " " + request.Kind
 		if seen[key] {
 			continue
 		}
