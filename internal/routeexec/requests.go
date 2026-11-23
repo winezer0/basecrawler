@@ -52,6 +52,15 @@ func installRequestContext(vm *goja.Runtime, opts ExecOptions) error {
 const requestCaptureSrc = urlObjectsSrc + requestObjectsSrc + `
 var __capturedRequests = [];
 var __captureRequestLimited=false;
+var __pendingFetchReads=0;
+function __observedFetchResult(record,signal){
+ var state={waiting:false,aborted:false};
+ class PendingFetch extends Promise {
+  static get [Symbol.species](){return Promise;}
+  then(resolve,reject){if(!state.waiting&&!state.aborted){state.waiting=true;__pendingFetchReads++;}return super.then(resolve,reject);}
+ }
+ return new PendingFetch((resolve,reject)=>{if(signal)__onAbort(signal,()=>{state.aborted=true;if(state.waiting){state.waiting=false;__pendingFetchReads--;}if(record)record.Cancelled=true;reject(signal.reason);});});
+}
 function __captureRequest(method, target, headers, kind) {
   if(typeof target!=="string")return;
   if(target.length>8192 || __capturedRequests.length>=256){__captureRequestLimited=true;return;}
@@ -63,14 +72,20 @@ function __captureRequest(method, target, headers, kind) {
   } else if(headers && typeof headers==="object") {
     Object.keys(headers).slice(0,64).forEach(function(k){if(typeof headers[k]==="string")h[k]=headers[k];});
   }
-  __capturedRequests.push({Raw:target,Method:String(method||"GET").toUpperCase(),Headers:h,Kind:kind||""});
+  var record={Raw:target,Method:String(method||"GET").toUpperCase(),Headers:h,Kind:kind||""};__capturedRequests.push(record);return record;
 }
 globalThis.fetch = function(target, options) {
+	var signal=options&&options.signal!==undefined?options.signal:target instanceof Request?target.signal:null;
+	if(signal!=null&&!(signal instanceof AbortSignal))return Promise.reject(new TypeError("invalid fetch signal"));
+	if(signal&&signal.aborted)return Promise.reject(signal.reason);
+	var record;
 	if(target instanceof URL)target=target.href;
   if(target instanceof Request) {
-    __captureRequest(options&&options.method!==undefined?options.method:target.method,target.url,
+    record=__captureRequest(options&&options.method!==undefined?options.method:target.method,target.url,
       options&&options.headers!==undefined?options.headers:target.headers);
-  } else if(typeof target==="string")__captureRequest(options&&options.method,target,options&&options.headers);
+  } else if(typeof target==="string")record=__captureRequest(options&&options.method,target,options&&options.headers);
+  if(record&&signal)__onAbort(signal,()=>{record.Cancelled=true;});
+  if(typeof __observedDocumentFetch!=="undefined"&&__observedDocumentFetch)return __observedFetchResult(record,signal);
   return __stub;
 };
 globalThis.window.fetch=globalThis.self.fetch=globalThis.fetch;
@@ -92,7 +107,7 @@ func capturedRequests(vm *goja.Runtime, opts ExecOptions) []base.Request {
 	if vm.Get("__captureRequestLimited").ToBoolean() && opts.OnLimit != nil {
 		opts.OnLimit("request_capture_limit")
 	}
-	v, err := vm.RunString("JSON.stringify(__capturedRequests)")
+	v, err := vm.RunString("JSON.stringify(__capturedRequests.filter(request=>!request.Cancelled))")
 	if err != nil {
 		return nil
 	}

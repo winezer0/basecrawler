@@ -14,6 +14,15 @@ func TestComputedStyleCascadeAndLiveMutations(t *testing.T) {
 	}
 }
 
+func TestComputedStyleNthFormulasAndMutationInvalidation(t *testing.T) {
+	html := []byte(`<style>#group>div:nth-child(-n + 2){opacity:.5}#group>div:nth-child(2n+1 of .selected){visibility:hidden}#group>div:nth-last-of-type(1){position:relative}</style><main id="group"><div id="first" class="selected"></div><div id="second"></div><div id="last" class="selected"></div></main>`)
+	js := []byte(`export const routes=[];const first=document.getElementById('first'),second=document.getElementById('second'),last=document.getElementById('last');if(getComputedStyle(first).opacity!=='.5'||getComputedStyle(first).visibility!=='hidden'||getComputedStyle(last).visibility!=='visible'||getComputedStyle(last).position!=='relative')throw Error('nth selectors');first.remove();if(getComputedStyle(last).opacity!=='.5'||getComputedStyle(last).visibility!=='hidden')throw Error('mutation invalidation');fetch('/nth');`)
+	got, err := ExtractByExec(js, ExecOptions{DocumentHTML: html})
+	if err != nil || len(got.Requests) != 1 {
+		t.Fatalf("requests=%+v err=%v", got.Requests, err)
+	}
+}
+
 func TestComputedStyleSelectorsVariablesAndMedia(t *testing.T) {
 	html := []byte(`<style>:root{--motion:slide .2s forwards}.unused:unsupported{display:none}.parent > .chosen:is([data-state=open],.other){animation:var(--motion);display:grid}.parent .chosen:not(.excluded){visibility:hidden}@media (width < 768px){.chosen{display:none}}.chosen{&[data-state=open]{animation-fill-mode:both}}</style><div class="parent"><div id="box" class="chosen" data-state="open"></div></div>`)
 	src := []byte(`export const routes=[];const box=document.getElementById("box"),style=getComputedStyle(box);if(style.animationName!=="slide"||style.animationDuration!==".2s"||style.animationFillMode!=="forwards"||style.display!=="grid"||style.visibility!=="hidden")throw Error([style.animationName,style.animationDuration,style.animationFillMode,style.display,style.visibility].join(","));fetch("/selector-verified");`)
@@ -27,7 +36,7 @@ func TestComputedStyleMissingAndUnsupportedRemainExplicit(t *testing.T) {
 	for _, test := range []struct{ html, js, want string }{
 		{`<link rel="stylesheet" href="/missing.css"><div id="box"></div>`, `getComputedStyle(document.getElementById("box")).animationName`, "stylesheet dependency unavailable"},
 		{`<style>.chosen:unsupported{display:none}</style><div id="box" class="chosen"></div>`, `getComputedStyle(document.getElementById("box")).display`, "pseudo-class unsupported"},
-		{`<style>@container size(width > 2px){.chosen{display:none}}</style><div id="box" class="chosen"></div>`, `getComputedStyle(document.getElementById("box")).display`, "condition @container"},
+		{`<style>@container size(width > 2px){.chosen{display:none}}</style><div id="box" class="chosen"></div>`, `getComputedStyle(document.getElementById("box")).display`, "container query"},
 		{`<div id="box"></div>`, `getComputedStyle(document.getElementById("box")).width`, "property width"},
 		{`<div id="box" style="width:100px"></div>`, `getComputedStyle(document.getElementById("box")).width`, "layout resolution width"},
 		{`<style>@property --motion{syntax:"*";inherits:false;initial-value:none}.chosen{animation:var(--motion)}</style><div id="box" class="chosen"></div>`, `getComputedStyle(document.getElementById("box")).animationName`, "registered custom property"},

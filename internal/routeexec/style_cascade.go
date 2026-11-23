@@ -1,10 +1,11 @@
 package routeexec
 
 const computedStyleSrc = `
-var __styleSignature=null,__styleRules=[],__styleReads=0,__styleRuleIndex=new Map();
+var __styleSignature=null,__styleRules=[],__styleReads=0,__styleRuleIndex=new Map(),__stylePreparedVersion=-1,__styleResolved=new WeakMap();
 var __styleInitial={"animation-name":"none","animation-duration":"0s","animation-delay":"0s","animation-fill-mode":"none","animation-direction":"normal","animation-play-state":"running","animation-timing-function":"ease","animation-iteration-count":"1",visibility:"visible",direction:"ltr",position:"static",opacity:"1","z-index":"auto",overflow:"visible","overflow-x":"visible","overflow-y":"visible",transform:"none","scrollbar-gutter":"auto","scroll-behavior":"auto"};
 function __styleName(name){return name.startsWith("--")?name:name.replace(/[A-Z]/g,c=>"-"+c.toLowerCase());}
 function __stylePrepare(){
+ if(__stylePreparedVersion===__domMutations)return;
  var sheets=[],signature=[];
  for(const node of document.querySelectorAll("style,link")){
   if(node.localName==="link"&&(!node.rel.toLowerCase().split(/\s+/).includes("stylesheet")||node.hasAttribute("disabled")))continue;
@@ -12,12 +13,12 @@ function __stylePrepare(){
   var source=node.localName==="link"?node.href:"",body=node.localName==="style"?node.textContent:"";
   signature.push(source,body);sheets.push([body,source]);
  }
- signature=JSON.stringify(signature);if(signature===__styleSignature)return;
+ signature=JSON.stringify(signature);if(signature===__styleSignature){__stylePreparedVersion=__domMutations;return;}
  __resetObservedStyles();var rules=[];
  for(const sheet of sheets)for(const rule of JSON.parse(__parseObservedStyle(sheet[0],sheet[1]))||[])rules.push(rule);
- for(const rule of rules)rule.compiled=null;
+ for(var index=0;index<rules.length;index++){rules[index].compiled=null;rules[index].index=index;rules[index].matches=new WeakMap();}
  __styleRuleIndex=new Map();for(const rule of rules)for(const name of new Set(rule.declarations.map(d=>d.name))){if(!__styleRuleIndex.has(name))__styleRuleIndex.set(name,[]);__styleRuleIndex.get(name).push(rule);}
- __styleRules=rules;__styleSignature=signature;
+ __styleRules=rules;__styleSignature=signature;__stylePreparedVersion=__domMutations;
 }
 function __styleLayerCompare(a,b){a=a||[];b=b||[];for(var i=0;i<Math.max(a.length,b.length);i++){var left=i<a.length?a[i]:100000,right=i<b.length?b[i]:100000;if(left!==right)return left-right;}return 0;}
 function __styleWins(a,b){
@@ -26,9 +27,13 @@ function __styleWins(a,b){
  var layer=__styleLayerCompare(a.layer,b.layer);if(layer)return a.important?layer<0:layer>0;
  var spec=__cssSpecCompare(a.spec,b.spec);return spec?spec>0:a.order>=b.order;
 }
-function __styleShorthands(name){var out=[name];if(!name.startsWith("--")&&name!=="direction"&&name!=="unicode-bidi")out.push("all");if(name.startsWith("animation-"))out.push("animation");if(/^overflow-[xy]$/.test(name))out.push("overflow");if(/^(margin|padding|inset)-(top|right|bottom|left)$/.test(name))out.push(name.slice(0,name.lastIndexOf("-")));if(/^(top|right|bottom|left)$/.test(name))out.push("inset");var border=name.match(/^border-(top|right|bottom|left)-(width|style)$/);if(border)out.push("border-"+border[2],"border-"+border[1],"border");return out;}
+function __styleShorthands(name){var out=[name];if(/^flex-(grow|shrink|basis)$/.test(name))out.push("flex");var logical=name.match(/^(margin|padding)-(top|right|bottom|left)$/);if(logical){var block=logical[2]==="top"||logical[2]==="bottom";out.push(logical[1]+(block?"-block":"-inline"),logical[1]+(block?"-block-":"-inline-")+(logical[2]==="top"||logical[2]==="left"?"start":"end"));}if(name==="container-type"||name==="container-name")out.push("container");if(name==="row-gap"||name==="column-gap")out.push("gap");if(!name.startsWith("--")&&name!=="direction"&&name!=="unicode-bidi")out.push("all");if(name.startsWith("animation-"))out.push("animation");if(/^overflow-[xy]$/.test(name))out.push("overflow");if(/^(margin|padding|inset)-(top|right|bottom|left)$/.test(name))out.push(name.slice(0,name.lastIndexOf("-")));if(/^(top|right|bottom|left)$/.test(name))out.push("inset");var border=name.match(/^border-(top|right|bottom|left)-(width|style)$/);if(border)out.push("border-"+border[2],"border-"+border[1],"border");return out;}
 function __styleRelevant(declaration,name){return __styleShorthands(name).includes(declaration.name);}
 function __styleResolve(node,name,trail,specified){
+ if(trail.length)return __styleResolveUncached(node,name,trail,specified);
+ var cache=__styleResolved.get(node);if(!cache||cache.version!==__domMutations){cache={version:__domMutations,values:new Map()};__styleResolved.set(node,cache);}var key=(specified?"specified:":"computed:")+name;if(cache.values.has(key))return cache.values.get(key);var value=__styleResolveUncached(node,name,trail,specified);cache.values.set(key,value);return value;
+}
+function __styleResolveUncached(node,name,trail,specified){
  if(name.startsWith("--")&&__registeredStyleProperty(name))__cssFail("registered custom property "+name);
  if(++__styleReads>100000)__cssFail("read limit");if(trail.length>64)__cssFail("variable/inheritance recursion limit");
  var key=node.__styleId||(node.__styleId=++__styleNodeId),token=key+":"+name;if(trail.includes(token))return null;trail=trail.concat(token);
@@ -39,13 +44,13 @@ function __styleResolve(node,name,trail,specified){
   if(__styleWins(candidate,winner))winner=candidate;
  }
  var selected=new Set();for(const property of __styleShorthands(name))for(const rule of __styleRuleIndex.get(property)||[])selected.add(rule);
- for(const rule of __styleRules.filter(rule=>selected.has(rule))){
+ ruleLoop: for(const rule of Array.from(selected).sort((a,b)=>a.index-b.index)){
   if(!rule.declarations.some(d=>__styleRelevant(d,name)))continue;
   var conditions=(rule.media||[]).map(query=>__styleMediaCondition(query));if(conditions.some(condition=>condition.known&&!condition.matches))continue;
   if(!rule.compiled)rule.compiled=__cssSelector(rule.selector);
-  var specificity=rule.compiled.matchingSpec(node);if(!specificity)continue;
+  var cached=rule.matches.get(node),specificity;if(cached&&cached.version===__domMutations)specificity=cached.specificity;else{specificity=rule.compiled.matchingSpec(node);rule.matches.set(node,{version:__domMutations,specificity});}if(!specificity)continue;
   for(const condition of conditions)if(!condition.known)__cssFail(condition.error);
-  if((rule.unsupported||[]).length)__cssFail("condition "+rule.unsupported.join(" / "));
+  for(const condition of rule.unsupported||[]){if(condition.startsWith("@container ")){if(!__styleContainerCondition(node,condition))continue ruleLoop;}else __cssFail("condition "+condition);}
   for(const declaration of rule.declarations)consider(declaration,rule,specificity,false);
  }
  for(const declaration of JSON.parse(__parseInlineStyle(node.getAttribute("style")||""))||[])consider(declaration,{},[0,0,0],true);
@@ -67,6 +72,10 @@ function __styleResolve(node,name,trail,specified){
  if(winner&&/^(border|border-(top|right|bottom|left))$/.test(winner.declaration)){
   var parts=value.trim().split(/\s+/),width=parts.find(p=>/^(0|[\d.]+px|thin|medium|thick)$/.test(p)),borderStyle=parts.find(p=>/^(none|hidden|solid|dashed|dotted|double|groove|ridge|inset|outset)$/.test(p));value=name.endsWith("-style")?borderStyle||"none":width||"medium";
  }
+ if(winner&&winner.declaration==="gap"){var parts=value.trim().split(/\s+/);value=parts[name==="column-gap"&&parts.length>1?1:0];}
+ if(winner&&winner.declaration==="container"){var parts=value.split("/");value=name==="container-name"?parts[0].trim():parts.length>1?parts[1].trim():"normal";}
+ if(winner&&/^(margin|padding)-(block|inline)(-(start|end))?$/.test(winner.declaration)){if(__styleResolve(node,"direction",[],true)!=="ltr"||__styleResolve(node,"writing-mode",[],true)!=="horizontal-tb")__cssFail("logical box direction");if(!/-(start|end)$/.test(winner.declaration)){var parts=__cssSplit(value," ").filter(Boolean);value=parts[name.endsWith("right")||name.endsWith("bottom")?Math.min(1,parts.length-1):0];}}
+ if(winner&&winner.declaration==="flex"&&name!=="flex")value=__styleFlex(value,name);
  if(specified)return value;
  if(/^(display|visibility|direction|position)$/.test(name)){
   value=value.toLowerCase();var valid=name==="display"?/^(none|contents|block|inline|inline-block|flex|inline-flex|grid|inline-grid|flow-root|list-item|table|inline-table|table-row|table-cell|table-row-group|table-header-group|table-footer-group|table-column|table-column-group|table-caption)$/:name==="visibility"?/^(visible|hidden|collapse)$/:name==="direction"?/^(ltr|rtl)$/:/^(static|relative|absolute|fixed|sticky)$/;
@@ -78,6 +87,7 @@ function __styleResolve(node,name,trail,specified){
  if(/^(width|height|top|left|right|bottom|margin-|padding-|border-.*-width|scroll-margin-|scroll-padding-)/.test(name)&&!/^(-?[\d.]+px|0|auto|none)$/.test(value))__cssFail("unresolved length "+name+":"+value);
  return value;
 }
+function __styleFlex(value,name){var fields;if(value==="none")fields=["0","0","auto"];else if(value==="auto")fields=["1","1","auto"];else{var tokens=__cssSplit(value," ").filter(Boolean),numbers=[];while(tokens.length&&/^(?:\d*\.)?\d+$/.test(tokens[0]))numbers.push(tokens.shift());if(numbers.length>2||tokens.length>1)__cssFail("flex shorthand");fields=[numbers[0]||"1",numbers[1]||"1",tokens[0]||"0%"];}return fields[name==="flex-grow"?0:name==="flex-shrink"?1:2];}
 var __styleNodeId=0;
 function __styleVariables(value,node,trail){
  function find(){var quote="";for(var i=0;i<value.length;i++){var c=value[i];if(c==="\\"){i++;continue;}if(quote){if(c===quote)quote="";continue;}if(c==='"'||c==="'"){quote=c;continue;}if(value.slice(i,i+4).toLowerCase()==="var("&&(i===0||!/[\w-]/.test(value[i-1])))return i;}return -1;}

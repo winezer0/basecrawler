@@ -21,7 +21,9 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 		_ = vm.Set("__reportEnvironmentGap", opts.OnEnvironmentGap)
 	}
 	reported := ""
+	reportedGeometry := false
 	_ = vm.Set("__executionReportedReason", func() string { return reported })
+	_ = vm.Set("__executionReportedGeometry", func() bool { return reportedGeometry })
 	count := 0
 	report := func(kind string, args []goja.Value) {
 		if count >= 128 {
@@ -47,6 +49,11 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 		message := strings.Join(parts, " ")
 		if kind == "reportError" && reported == "" {
 			reported = message
+			for _, value := range args {
+				if isGeometryValue(value) {
+					reportedGeometry = true
+				}
+			}
 		}
 		if opts.OnRuntimeDiagnostic != nil {
 			opts.OnRuntimeDiagnostic(kind, message)
@@ -77,6 +84,8 @@ func reportRuntimeState(vm *goja.Runtime, opts ExecOptions) {
 		"modules":                      "typeof __turboInstantiated==='number'?__turboInstantiated:0",
 		"pending_timers":               "typeof __timerQueue!=='undefined'?__timerQueue.length:0",
 		"pending_stream_reads":         "typeof __streamPendingReads==='number'?__streamPendingReads:0",
+		"pending_fetch_reads":          "typeof __pendingFetchReads==='number'?__pendingFetchReads:0",
+		"cancelled_fetch_calls":        "typeof __capturedRequests!=='undefined'?__capturedRequests.filter(r=>r.Cancelled).length:0",
 		"dom_nodes":                    "typeof __domNodeCount==='number'?__domNodeCount:0",
 		"dom_event_listeners":          "typeof __domListenerCount==='function'?__domListenerCount():0",
 		"task_callbacks":               "typeof __timerCallbacks==='number'?__timerCallbacks:0",

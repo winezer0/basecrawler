@@ -7,7 +7,7 @@ import (
 	"github.com/dop251/goja"
 )
 
-var ErrExecutionPending = errors.New("execution has pending stream reads")
+var ErrExecutionPending = errors.New("execution has pending runtime input")
 var ErrReportedRuntime = errors.New("execution reported an uncaught runtime error")
 
 // Goja drains microtasks, but unhandled promise rejections otherwise do not
@@ -49,6 +49,41 @@ func installPromiseDiagnostics(vm *goja.Runtime) {
 		}
 		return ""
 	})
+	_ = vm.Set("__executionUnhandledGeometry", func() bool {
+		if overflow {
+			return false
+		}
+		for _, promise := range order {
+			if pending[promise] {
+				return isGeometryValue(promise.Result())
+			}
+		}
+		return false
+	})
+}
+
+func isGeometryValue(value goja.Value) bool {
+	if object, ok := value.(*goja.Object); ok {
+		flag := object.Get("__basecrawlerGeometry")
+		return flag != nil && flag.ToBoolean()
+	}
+	return false
+}
+
+func normalizeGeometryException(err error) error {
+	var exception *goja.Exception
+	if errors.As(err, &exception) && isGeometryValue(exception.Value()) {
+		return fmt.Errorf("%w: %v", ErrExecutionPending, err)
+	}
+	return err
+}
+
+func geometryDiagnosticFlag(vm *goja.Runtime, name string) bool {
+	if fn, ok := goja.AssertFunction(vm.Get(name)); ok {
+		value, err := fn(goja.Undefined())
+		return err == nil && value.ToBoolean()
+	}
+	return false
 }
 
 func executionAsyncError(vm *goja.Runtime) error {
@@ -66,6 +101,9 @@ func executionAsyncError(vm *goja.Runtime) error {
 		if value.ToInteger() > 0 {
 			return fmt.Errorf("%w: %d intersection targets require layout", ErrExecutionPending, value.ToInteger())
 		}
+	}
+	if value := vm.Get("__pendingFetchReads"); value != nil && value.ToInteger() > 0 {
+		return fmt.Errorf("%w: %d fetch responses unavailable", ErrExecutionPending, value.ToInteger())
 	}
 	return nil
 }
@@ -103,13 +141,18 @@ func executionEnvironmentError(vm *goja.Runtime) error {
 }
 
 func executionPromiseError(vm *goja.Runtime) error {
+	geometryPending := ""
 	if fn, ok := goja.AssertFunction(vm.Get("__executionReportedReason")); ok {
 		value, err := fn(goja.Undefined())
 		if err != nil {
 			return err
 		}
 		if value.String() != "" {
-			return fmt.Errorf("%w: %s", ErrReportedRuntime, value.String())
+			if geometryDiagnosticFlag(vm, "__executionReportedGeometry") {
+				geometryPending = value.String()
+			} else {
+				return fmt.Errorf("%w: %s", ErrReportedRuntime, value.String())
+			}
 		}
 	}
 	fn, ok := goja.AssertFunction(vm.Get("__executionUnhandledReason"))
@@ -119,8 +162,15 @@ func executionPromiseError(vm *goja.Runtime) error {
 			return err
 		}
 		if reason := value.String(); reason != "" {
-			return fmt.Errorf("unhandled execution promise rejection: %s", reason)
+			if geometryDiagnosticFlag(vm, "__executionUnhandledGeometry") {
+				geometryPending = reason
+			} else {
+				return fmt.Errorf("unhandled execution promise rejection: %s", reason)
+			}
 		}
+	}
+	if geometryPending != "" {
+		return fmt.Errorf("%w: %s", ErrExecutionPending, geometryPending)
 	}
 	if value := vm.Get("__streamPendingReads"); value != nil && value.ToInteger() > 0 {
 		return fmt.Errorf("%w: %d", ErrExecutionPending, value.ToInteger())

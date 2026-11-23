@@ -94,19 +94,23 @@ globalThis.EventTarget = class EventTarget {
   constructor() { this.__listeners=Object.create(null); }
   addEventListener(type,callback,options) {
     if(!callback)return;
+    var signal=options&&typeof options==="object"?options.signal:undefined,capture=typeof options==="boolean"?options:!!(options&&options.capture);
+    if(signal!=null&&!(signal instanceof AbortSignal))throw new TypeError("invalid listener signal");if(signal&&signal.aborted)return;
     var list=this.__listeners[String(type)]||(this.__listeners[String(type)]=[]);
-    if(!list.some(x=>x.callback===callback))list.push({callback:callback,once:!!(options&&options.once)});
+    if(!list.some(x=>x.callback===callback&&x.capture===capture)){var listener={callback:callback,capture:capture,once:!!(options&&options.once)};list.push(listener);if(signal)listener.cleanup=__onAbort(signal,()=>this.removeEventListener(type,callback,capture));}
   }
-  removeEventListener(type,callback) {var k=String(type);this.__listeners[k]=(this.__listeners[k]||[]).filter(x=>x.callback!==callback);}
+  removeEventListener(type,callback,options) {var k=String(type),capture=typeof options==="boolean"?options:!!(options&&options.capture);this.__listeners[k]=(this.__listeners[k]||[]).filter(x=>{if(x.callback!==callback||x.capture!==capture)return true;if(x.cleanup)x.cleanup();return false;});}
   dispatchEvent(event) {
     if(!event||typeof event.type!=="string")throw new TypeError("invalid event");
     event.target=this;
+    event.currentTarget=this;
     (this.__listeners[event.type]||[]).slice().forEach(x=>{
-      if(x.once)this.removeEventListener(event.type,x.callback);
-      if(typeof x.callback==="function")x.callback.call(this,event);
-      else if(typeof x.callback.handleEvent==="function")x.callback.handleEvent(event);
+      if(!(this.__listeners[event.type]||[]).includes(x))return;
+      if(x.once)this.removeEventListener(event.type,x.callback,x.capture);
+      try{if(typeof x.callback==="function")x.callback.call(this,event);
+      else if(typeof x.callback.handleEvent==="function")x.callback.handleEvent(event);}catch(error){if(typeof reportError==="function")reportError(error);else throw error;}
     });
-    return !event.defaultPrevented;
+    event.currentTarget=null;return !event.defaultPrevented;
   }
 };
 globalThis.TextEncoder = class TextEncoder {
@@ -122,4 +126,4 @@ function __memoryStorage(){
  return {get length(){return values.size;},key:function(index){return Array.from(values.keys())[Number(index)]??null;},getItem:function(key){key=String(key);return values.has(key)?values.get(key):null;},setItem:function(key,value){key=String(key);value=String(value);var next=bytes+(values.has(key)?0:key.length)+value.length-(values.get(key)||"").length;if(next>1048576)throw new RangeError("storage quota exceeded");values.set(key,value);bytes=next;},removeItem:function(key){key=String(key);if(values.has(key)){bytes-=key.length+values.get(key).length;values.delete(key);}},clear:function(){values.clear();bytes=0;}};
 }
 globalThis.localStorage=window.localStorage=__memoryStorage();globalThis.sessionStorage=window.sessionStorage=__memoryStorage();
-` + textDecoderSrc
+` + textDecoderSrc + abortSignalSrc

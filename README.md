@@ -758,5 +758,7 @@ Full React rendering, DOM interaction, response-driven execution, request-body r
 The JSON report field completion.complete indicates whether actionable queue work was exhausted, while completion.status and completion.reasons preserve warnings. Non-2xx responses are completed request attempts; http_status_error alone does not mark traversal incomplete once no queued work remains. Queued or not-dispatched requests, timeouts, cancellations, and traversal or extraction limits keep completion.complete false.
 
 
-无浏览器 DOM 执行现支持 IntersectionObserver 与实际 DOM 变更驱动的 MutationObserver。当前几何计算只覆盖可确定的定位盒；文本流、复杂布局及裁剪无法确定时明确保留待处理，不将所有链接模拟为可见。虚拟滚动按已观察目标的位置执行，最多 32 步，仍沿用正常请求去重。
+无浏览器 DOM 执行支持 IntersectionObserver、实际 DOM 变更驱动的 MutationObserver、AbortController/AbortSignal，以及确定尺寸的块布局、部分 Flex/Grid、容器查询和滚动裁剪。文本度量、内在尺寸及复杂布局无法确定时保留待处理，不将所有链接模拟为可见；不代表具备完整浏览器布局能力。虚拟滚动按已观察目标位置执行，最多 32 步，仍沿用正常请求去重。真实 DOM 模式的 fetch 等待真实响应，取消后的调用不进入后续请求调度，响应依赖路径不会用占位内容继续执行。
+
+离线审计可通过 `--reference-entry` 区分同入口与不同页面的诊断。`tools/crawler_runtime_verify.py` 只核验实际捕获的同源 GET，默认生成计划，`--send` 才发送；用 `--previous` 复用已有上下文结果。普通链接、RSC 变体及响应证据分别记录，HTTP 200 不直接等同于有效 RSC 或冻结目标覆盖。
 离线诊断脚本可使用 `--exec-timeout 30` 调整 VM 超时；生产默认执行超时不变。

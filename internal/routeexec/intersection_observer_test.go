@@ -58,3 +58,20 @@ func TestMutationObserverActualRecords(t *testing.T) {
 		t.Fatalf("requests=%+v err=%v", got.Requests, err)
 	}
 }
+
+func TestIntersectionPercentageMarginAndThresholdCrossing(t *testing.T) {
+	html := []byte(`<div id="target" style="position:fixed;left:0px;top:740px;width:100px;height:100px"></div>`)
+	js := []byte(`export const routes=[];const node=document.getElementById('target');let calls=0;const observer=new IntersectionObserver(entries=>{calls++;const e=entries[0];if(calls===1){if(!e.isIntersecting||e.intersectionRatio!==1||e.rootBounds.top!==-128)throw Error('percentage margin');node.style.top='-178px';}else{if(e.intersectionRatio!==.5)throw Error('threshold crossing '+e.intersectionRatio);observer.disconnect();fetch('/threshold');}},{rootMargin:'10%',threshold:[0,.75,1]});observer.observe(node);`)
+	got, err := ExtractByExec(js, ExecOptions{DocumentHTML: html})
+	if err != nil || len(got.Requests) != 1 {
+		t.Fatalf("requests=%+v err=%v", got.Requests, err)
+	}
+}
+
+func TestIntersectionFiniteScrollIsExplicitlyIncomplete(t *testing.T) {
+	js := []byte(`export const routes=[];const node=document.getElementById('target');const observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting){fetch('/step-'+scrollY);node.style.top=(parseFloat(node.style.top)+1000)+'px';}});observer.observe(node);`)
+	got, err := ExtractByExec(js, ExecOptions{DocumentHTML: []byte(`<div id="target" style="position:absolute;top:1000px;left:0px;width:10px;height:10px"></div>`)})
+	if !errors.Is(err, ErrExecutionPending) || len(got.Requests) != 32 {
+		t.Fatalf("requests=%d err=%v", len(got.Requests), err)
+	}
+}

@@ -11,6 +11,14 @@ function __cssSplit(text,delimiter){
 }
 function __cssUnescape(text){return text.replace(/\\([0-9a-fA-F]{1,6}\s?|.)/g,(_,value)=>/^[0-9a-fA-F]/.test(value)?String.fromCodePoint(parseInt(value.trim(),16)||65533):value);}
 function __cssSpecCompare(a,b){for(var i=0;i<3;i++)if(a[i]!==b[i])return a[i]-b[i];return 0;}
+function __cssNth(argument,name,depth){
+ var of=argument.trim().match(/^(.+?)\s+of\s+([\s\S]+)$/i),selector=null;
+ if(of){if(name.includes("of-type"))__cssFail("of selector on nth-of-type");selector=__cssSelector(of[2],depth+1);argument=of[1];}
+ var formula=argument.replace(/\s+/g,"").toLowerCase(),a=0,b=0,match;
+ if(formula==="odd"){a=2;b=1;}else if(formula==="even")a=2;else if(/^[-+]?\d+$/.test(formula))b=Number(formula);
+ else if(match=formula.match(/^([-+]?\d*)n(?:([-+]\d+))?$/)){a=match[1]===""||match[1]==="+"?1:match[1]==="-"?-1:Number(match[1]);b=Number(match[2]||0);}else __cssFail("invalid nth expression "+argument);
+ return {spec:selector?selector.spec:[0,0,0],match:n=>{if(!n.parentNode)return false;var siblings=n.parentNode.children.filter(item=>(!name.includes("of-type")||item.localName===n.localName&&item.namespaceURI===n.namespaceURI)&&(!selector||selector.match(item))),index=siblings.indexOf(n);if(index<0)return false;index=name.includes("last")?siblings.length-index:index+1;return a===0?index===b:(index-b)/a>=0&&Number.isInteger((index-b)/a);}};
+}
 function __cssSelector(text,depth){
  depth=depth||0;if(depth>24||text.length>8192)__cssFail("selector limit");
  var groups=__cssSplit(text,",").map(chain),max=[0,0,0];for(const group of groups)if(__cssSpecCompare(group.spec,max)>0)max=group.spec;
@@ -45,13 +53,17 @@ function __cssSelector(text,depth){
     if(/^(is|where|not)$/.test(name)&&argument!==null){let inner=__cssSelector(argument,depth+1);if(name!=="where")for(var i=0;i<3;i++)spec[i]+=inner.spec[i];deferred.push(n=>name==="not"?!inner.match(n):inner.match(n));continue;}
     spec[1]++;
     if(name==="root"){tests.push(n=>n===document.documentElement);continue;}
+    // Document styles have no shadow host. Shadow stylesheet scopes remain
+    // unsupported rather than leaking :host rules into the light DOM.
+    if(name==="host"||name==="host-context"){tests.push(()=>false);continue;}
     if(name==="first-child"||name==="last-child"){tests.push(n=>n.parentElement&&(name==="first-child"?n.parentElement.firstElementChild:n.parentElement.lastElementChild)===n);continue;}
     if(name==="empty"){tests.push(n=>!n.childNodes.some(c=>c.nodeType===1||c.nodeType===3&&c.data));continue;}
     if(name==="disabled"||name==="enabled"||name==="checked"){tests.push(n=>name==="checked"?n.checked:name==="disabled"?n.disabled:!n.disabled&&/^(button|input|select|textarea|option|optgroup|fieldset)$/.test(n.localName));continue;}
     // No pointer/focus interaction has been performed by this execution context.
     if(/^(hover|active|focus|focus-visible|focus-within|visited)$/.test(name)){tests.push(()=>false);continue;}
     if(name==="link"||name==="any-link"){tests.push(n=>/^(a|area)$/.test(n.localName)&&n.hasAttribute("href"));continue;}
-    if(name==="nth-child"&&argument!==null&&/^(odd|even|\d+)$/.test(argument)){let nth=argument;tests.push(n=>{if(!n.parentElement)return false;var i=n.parentElement.children.indexOf(n)+1;return nth==="odd"?i%2===1:nth==="even"?i%2===0:i===Number(nth);});continue;}
+    if(/^(nth-child|nth-last-child|nth-of-type|nth-last-of-type)$/.test(name)&&argument!==null){let nth=__cssNth(argument,name,depth);for(var i=0;i<3;i++)spec[i]+=nth.spec[i];tests.push(nth.match);continue;}
+    if(/^(first-of-type|last-of-type|only-of-type|only-child)$/.test(name)){tests.push(n=>{if(!n.parentNode)return false;var siblings=n.parentNode.children.filter(item=>name==="only-child"||item.localName===n.localName&&item.namespaceURI===n.namespaceURI);return name.startsWith("only")?siblings.length===1:name==="first-of-type"?siblings[0]===n:siblings[siblings.length-1]===n;});continue;}
     deferred.push(()=>__cssFail("pseudo-class "+name));continue;
    }
    let unknown=rest;deferred.push(()=>__cssFail("selector "+unknown));break;

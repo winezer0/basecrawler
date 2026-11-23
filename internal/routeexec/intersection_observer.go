@@ -23,15 +23,14 @@ class IntersectionObserver {
  __sample(){
   for(const [target,previous] of this.__targets){
    try {
-    var box=__geometryBox(target),root=this.root===null||this.root===document?new DOMRect(0,0,innerWidth,innerHeight):__geometryBox(this.root).rect;
-    if(this.root&&this.root!==document&&!this.root.contains(target))box={rect:new DOMRect(),box:false};
-    var m=this.__margins.map(v=>parseFloat(v)*(v.endsWith("%")?root.width/100:1)),bounds=new DOMRect(root.x-m[3],root.y-m[0],root.width+m[1]+m[3],root.height+m[0]+m[2]);
-    var intersection=__intersectionRect(box.rect,bounds);if(!box.box)intersection={hit:false,rect:new DOMRect()};
-    // Clipping cannot be ignored when its layout is unknown.
-    for(var parent=target.parentElement;parent&&parent!==this.root;parent=parent.parentElement){if(__geometryStyle(parent,"overflow-x")!=="visible"||__geometryStyle(parent,"overflow-y")!=="visible")__geometryUnknown("ancestor clipping");}
+    var box=__geometryBox(target),root=this.root===null||this.root===document?new DOMRect(0,0,innerWidth,innerHeight):__geometryClientBox(this.root);
+    var eligible=box.box;if(this.root&&this.root!==document&&(!this.root.contains(target)||/^(fixed|absolute)$/.test(__geometryStyle(target,"position"))))eligible=false;
+    var m=this.__margins.map(v=>parseFloat(v)*(v.endsWith("%")?root.width/100:1)),bounds=new DOMRect(root.x-m[3],root.y-m[0],Math.max(0,root.width+m[1]+m[3]),Math.max(0,root.height+m[0]+m[2]));
+    var intersection=__intersectionRect(box.rect,bounds);if(!eligible)intersection={hit:false,rect:new DOMRect()};
+    intersection=__geometryClip(target,intersection,this.root);
     var area=box.rect.width*box.rect.height,ratio=area?intersection.rect.width*intersection.rect.height/area:intersection.hit?1:0,index=this.thresholds.filter(t=>ratio>=t).length;
     this.__clearUnknown(target);
-    if(!previous||previous.index!==index||previous.hit!==intersection.hit){this.__records.push({time:Date.now(),target,rootBounds:bounds,boundingClientRect:box.rect,intersectionRect:intersection.rect,isIntersecting:intersection.hit,intersectionRatio:ratio});this.__targets.set(target,{index,hit:intersection.hit});}
+    if(!previous||previous.index!==index||previous.hit!==intersection.hit){this.__records.push({time:performance.now(),target,rootBounds:bounds,boundingClientRect:box.rect,intersectionRect:intersection.rect,isIntersecting:intersection.hit,intersectionRatio:ratio});this.__targets.set(target,{index,hit:intersection.hit});}
    }catch(error){if(!String(error).includes("virtual geometry unavailable"))throw error;if(!__intersectionUnknown.has(this))__intersectionUnknown.set(this,new Map());__intersectionUnknown.get(this).set(target,String(error));}
   }
   var entries=this.takeRecords();if(entries.length)this.__callback(entries,this);
@@ -40,8 +39,11 @@ class IntersectionObserver {
 globalThis.IntersectionObserver=window.IntersectionObserver=IntersectionObserver;
 function __intersectionPending(){var count=__virtualScrollLimited?1:0;for(const pending of __intersectionUnknown.values())count+=pending.size;return count;}
 function __intersectionAdvance(){
- for(const observer of __intersectionObservers){if(observer.root!==null&&observer.root!==document)continue;for(const target of observer.__targets.keys()){
-  try{if(__geometryStyle(target,"position")!=="absolute")continue;var box=__geometryBox(target);if(!box.box||box.rect.top<innerHeight&&box.rect.bottom>=0)continue;
+ for(const observer of __intersectionObservers){for(const target of observer.__targets.keys()){
+  try{if(__geometryStyle(target,"position")==="fixed")continue;var box=__geometryBox(target);if(!box.box)continue;
+   var scrollRoot=observer.root&&observer.root!==document?observer.root:null;for(var parent=target.parentElement;!scrollRoot&&parent;parent=parent.parentElement)if(/^(auto|scroll)$/.test(__geometryStyle(parent,"overflow-y")))scrollRoot=parent;
+   if(scrollRoot){var bounds=__geometryClientBox(scrollRoot);if(box.rect.top<bounds.bottom&&box.rect.bottom>=bounds.top)continue;var y=Math.max(0,Math.floor(scrollRoot.scrollTop+box.rect.top-bounds.top)),key="element:"+(scrollRoot.__styleId||(scrollRoot.__styleId=++__styleNodeId))+":"+y;if(__virtualVisited.has(key))continue;__virtualVisited.add(key);if(__virtualScrollSteps>=32){__virtualScrollLimited=true;return false;}var previous=scrollRoot.scrollTop;scrollRoot.scrollTo(scrollRoot.scrollLeft,y);if(scrollRoot.scrollTop!==previous){__virtualScrollSteps++;return true;}continue;}
+   if(box.rect.top<innerHeight&&box.rect.bottom>=0)continue;
    var y=Math.max(0,Math.floor(box.rect.top+__virtualScrollY)),key="0:"+y;if(__virtualVisited.has(key))continue;if(__virtualScrollSteps>=32){__virtualScrollLimited=true;return false;}__virtualVisited.add(key);__virtualScrollSteps++;scrollTo(0,y);return true;
   }catch(error){if(!String(error).includes("virtual geometry unavailable"))throw error;}
  }}return false;
