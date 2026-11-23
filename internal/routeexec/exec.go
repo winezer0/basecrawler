@@ -60,7 +60,9 @@ type ExecOptions struct {
 	// legacy environment; supplying it installs a bounded tree without HTTP.
 	DocumentHTML []byte
 	// Stylesheets contains observed CSS bodies. The VM never downloads styles.
-	Stylesheets map[string][]byte
+	Stylesheets          map[string][]byte
+	HTTPResponses        map[string]HTTPResponse
+	OnResponseDependency func(string)
 	// MediaEnvironment declares virtual media inputs; nil uses deterministic desktop defaults.
 	MediaEnvironment *MediaEnvironment
 	Modules          map[string][]byte

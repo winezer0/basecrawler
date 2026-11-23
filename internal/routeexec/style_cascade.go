@@ -1,8 +1,8 @@
 package routeexec
 
 const computedStyleSrc = `
-var __styleSignature=null,__styleRules=[],__styleReads=0,__styleRuleIndex=new Map(),__stylePreparedVersion=-1,__styleResolved=new WeakMap();
-var __styleInitial={"animation-name":"none","animation-duration":"0s","animation-delay":"0s","animation-fill-mode":"none","animation-direction":"normal","animation-play-state":"running","animation-timing-function":"ease","animation-iteration-count":"1",visibility:"visible",direction:"ltr",position:"static",opacity:"1","z-index":"auto",overflow:"visible","overflow-x":"visible","overflow-y":"visible",transform:"none","scrollbar-gutter":"auto","scroll-behavior":"auto"};
+var __styleSignature=null,__styleRules=[],__styleReads=0,__styleRuleIndex=new Map(),__stylePreparedVersion=-1,__styleResolved=new WeakMap(),__styleEvidenceMap=new WeakMap();
+var __styleInitial={"font-family":"serif","font-size":"16px","font-weight":"normal","font-style":"normal","line-height":"normal","white-space":"normal","font-kerning":"auto","font-variant-ligatures":"normal","letter-spacing":"normal","word-spacing":"normal","text-transform":"none","animation-name":"none","animation-duration":"0s","animation-delay":"0s","animation-fill-mode":"none","animation-direction":"normal","animation-play-state":"running","animation-timing-function":"ease","animation-iteration-count":"1",visibility:"visible",direction:"ltr",position:"static",opacity:"1","z-index":"auto",overflow:"visible","overflow-x":"visible","overflow-y":"visible",transform:"none","scrollbar-gutter":"auto","scroll-behavior":"auto"};
 function __styleName(name){return name.startsWith("--")?name:name.replace(/[A-Z]/g,c=>"-"+c.toLowerCase());}
 function __stylePrepare(){
  if(__stylePreparedVersion===__domMutations)return;
@@ -15,7 +15,7 @@ function __stylePrepare(){
  }
  signature=JSON.stringify(signature);if(signature===__styleSignature){__stylePreparedVersion=__domMutations;return;}
  __resetObservedStyles();var rules=[];
- for(const sheet of sheets)for(const rule of JSON.parse(__parseObservedStyle(sheet[0],sheet[1]))||[])rules.push(rule);
+ for(const sheet of sheets)for(const rule of JSON.parse(__parseObservedStyle(sheet[0],sheet[1]))||[]){rule.source=sheet[1]||"inline stylesheet";rules.push(rule);}
  for(var index=0;index<rules.length;index++){rules[index].compiled=null;rules[index].index=index;rules[index].matches=new WeakMap();}
  __styleRuleIndex=new Map();for(const rule of rules)for(const name of new Set(rule.declarations.map(d=>d.name))){if(!__styleRuleIndex.has(name))__styleRuleIndex.set(name,[]);__styleRuleIndex.get(name).push(rule);}
  __styleRules=rules;__styleSignature=signature;__stylePreparedVersion=__domMutations;
@@ -40,7 +40,7 @@ function __styleResolveUncached(node,name,trail,specified){
  var winner=null,order=0;
  function consider(declaration,rule,spec,inline){
   if(!__styleRelevant(declaration,name))return;
-  var candidate={value:declaration.value,declaration:declaration.name,important:declaration.important,layer:rule.layer,spec:spec,inline:inline,order:order++};
+  var candidate={value:declaration.value,declaration:declaration.name,important:declaration.important,layer:rule.layer,spec:spec,inline:inline,selector:inline?"style attribute":rule.selector,source:inline?"style attribute":rule.source,order:order++};
   if(__styleWins(candidate,winner))winner=candidate;
  }
  var selected=new Set();for(const property of __styleShorthands(name))for(const rule of __styleRuleIndex.get(property)||[])selected.add(rule);
@@ -54,10 +54,11 @@ function __styleResolveUncached(node,name,trail,specified){
   for(const declaration of rule.declarations)consider(declaration,rule,specificity,false);
  }
  for(const declaration of JSON.parse(__parseInlineStyle(node.getAttribute("style")||""))||[])consider(declaration,{},[0,0,0],true);
+ if(typeof __reportLayoutBlocker==="function"){var evidence=__styleEvidenceMap.get(node);if(!evidence||evidence.version!==__domMutations){evidence={version:__domMutations,values:new Map()};__styleEvidenceMap.set(node,evidence);}evidence.values.set(name,winner?{source:winner.source,selector:winner.selector,declaration:winner.declaration,authored_value:winner.value}:null);}
  var value=winner?winner.value:null;
  if(value!==null)value=__styleVariables(value,node,trail);
  if(value!==null&&!name.startsWith("--")&&/^(initial|inherit|unset|revert|revert-layer)$/i.test(value))value=value.toLowerCase();
- var inherited=name.startsWith("--")||name==="visibility"||name==="direction";
+ var inherited=name.startsWith("--")||name==="visibility"||name==="direction"||/^(font-|line-height$|white-space$|letter-spacing$|word-spacing$|text-transform$)/.test(name);
  if(value===null||value==="unset"||value==="inherit"){
   if((inherited||value==="inherit")&&node.parentElement)return __styleResolve(node.parentElement,name,trail,specified);
   value=null;

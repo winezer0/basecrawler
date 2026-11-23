@@ -63,6 +63,9 @@ type Crawler struct {
 	moduleReplayed          map[string]bool
 	moduleWaiting           map[string]map[string]bool
 	modulePendingErrors     map[string]error
+	runtimeResponses        map[string]routeexec2.HTTPResponse
+	runtimeResponseWaiting  map[string]map[string]bool
+	runtimeResponseBytes    int
 	moduleDependencyParents map[string]map[string]string
 	schedulePages           int
 	scheduleBranches        map[string]int
@@ -540,6 +543,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	}
 	c.emit(result)
 	c.rememberModule(res, t)
+	c.rememberRuntimeResponse(res, t)
 
 	nextDepth := t.depth + 1
 	reqs, doc, baseURL := c.extractAll(res)
@@ -763,7 +767,7 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 		execOptions.OnLimit = func(reason string) { c.noteCompletion("execution_"+reason, 1) }
 		execRes, err := routeexec2.ExtractByExec(body, execOptions)
 		if err != nil {
-			if errors.Is(err, routeexec2.ErrDependencyPending) {
+			if errors.Is(err, routeexec2.ErrDependencyPending) || errors.Is(err, routeexec2.ErrExecutionPending) && c.hasWaitingHTTPResponse(source) {
 				c.mu.Lock()
 				if c.modulePendingErrors == nil {
 					c.modulePendingErrors = map[string]error{}
@@ -861,7 +865,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			// us whether the application sends GET, POST, or any request at all.
 			r.Confidence = "clue"
 		}
-		if base.IsStaticAsset(r.Raw) && !sourceModuleLiteral {
+		if base.IsStaticAsset(r.Raw) && !sourceModuleLiteral && !observedFontRequest(r) {
 			continue
 		}
 		if c.deferSelfGeneratedPathRequest(r, baseURL, depth, referer) {

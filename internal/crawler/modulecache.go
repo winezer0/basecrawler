@@ -94,6 +94,7 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 			options.DocumentBase = t.documentBase.String()
 		}
 	}
+	c.attachRuntimeResponses(source, &options)
 	return options
 }
 
@@ -112,6 +113,12 @@ func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 		ready := !c.moduleReplayed[k]
 		for dependency := range c.moduleWaiting[k] {
 			if _, cached := c.moduleBodies[dependency]; cached {
+				ready = true
+				break
+			}
+		}
+		for dependency := range c.runtimeResponseWaiting[k] {
+			if _, cached := c.runtimeResponses[dependency]; cached {
 				ready = true
 				break
 			}

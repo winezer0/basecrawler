@@ -8,6 +8,7 @@ import (
 )
 
 var ErrExecutionPending = errors.New("execution has pending runtime input")
+var ErrResponsePending = errors.Join(ErrDependencyPending, ErrExecutionPending)
 var ErrReportedRuntime = errors.New("execution reported an uncaught runtime error")
 
 // Goja drains microtasks, but unhandled promise rejections otherwise do not
@@ -103,7 +104,7 @@ func executionAsyncError(vm *goja.Runtime) error {
 		}
 	}
 	if value := vm.Get("__pendingFetchReads"); value != nil && value.ToInteger() > 0 {
-		return fmt.Errorf("%w: %d fetch responses unavailable", ErrExecutionPending, value.ToInteger())
+		return fmt.Errorf("%w: %d fetch responses unavailable", ErrResponsePending, value.ToInteger())
 	}
 	return nil
 }

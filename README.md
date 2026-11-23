@@ -751,7 +751,7 @@ Ordinary links are not expanded into speculative `_rsc` prefetch tasks. Inline F
 
 Bounded execution captures reached fetch calls, XHR sends, history navigation, location assign/replace and navigation through explicit `next/navigation` or `next/router` imports. Captured RSC requests retain their headers and use the normal crawler queue. Execution evidence is not browser observation or HTTP confirmation. `BundleResult.Requests` is additive; `Empty()` now includes captured requests. CLI arguments are unchanged.
 
-Full React rendering, DOM interaction, response-driven execution, request-body replay and full Headers/Request object compatibility remain outside this execution subset.
+Full React rendering, full DOM interaction, request-body replay and full Headers/Request/Response compatibility remain outside this execution subset. Response-driven execution currently resumes complete GET responses through the normal crawler scheduler.
 
 ## Crawl completion report
 
@@ -762,3 +762,9 @@ The JSON report field completion.complete indicates whether actionable queue wor
 
 离线审计可通过 `--reference-entry` 区分同入口与不同页面的诊断。`tools/crawler_runtime_verify.py` 只核验实际捕获的同源 GET，默认生成计划，`--send` 才发送；用 `--previous` 复用已有上下文结果。普通链接、RSC 变体及响应证据分别记录，HTTP 200 不直接等同于有效 RSC 或冻结目标覆盖。
 离线诊断脚本可使用 `--exec-timeout 30` 调整 VM 超时；生产默认执行超时不变。
+
+已下载的完整 GET 响应可回填到真实 DOM 执行中的 fetch 等待链，支持状态、响应头、text/json/arrayBuffer 和有限的字节流读取。响应按页面上下文、方法、URL 和请求头隔离；仅缺失的输入到达后恢复对应入口。响应缓存最多 512 条、32 MiB；取消、截断正文及未取得的响应不会用成功占位内容继续执行。VM 本身不联网，仍沿用 scope、调度与请求去重；目前不支持请求体响应回放。
+
+布局新增有边界的隐式 auto Grid、min-content 和普通 fr 轨道计算。内在尺寸中的 auto margin 按 [CSS Sizing 规范](https://www.w3.org/TR/css-sizing-3/#intrinsic-sizes)处理；百分比循环、复杂分配、换行和未支持的盒模型仍明确 pending。layout_dependency 诊断包含节点路径、命中的样式来源及依赖链。
+
+字体度量使用 [golang.org/x/image/font/sfnt](https://pkg.go.dev/golang.org/x/image/font/sfnt) 读取实际下载的 TTF/OTF 字节，仅支持明确字体、简单 ASCII 文本、明确行高且禁用 kerning/连字的子集。CSS @font-face 中实际需要的字体通过普通队列获取；字体缺失、WOFF2、复杂塑形、条件字体及不确定换行均不替换为估算尺寸。

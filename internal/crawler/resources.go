@@ -9,7 +9,7 @@ func resourceRequest(r base.Request) bool {
 	if r.Method != "" && r.Method != "GET" || r.Confidence != "" && r.Confidence != "certain" {
 		return false
 	}
-	if mediaResourceRequest(r) {
+	if observedFontRequest(r) || mediaResourceRequest(r) {
 		return true
 	}
 	// Bundler dependency tables can expose concrete module files without a
@@ -41,4 +41,8 @@ func mediaResourceRequest(r base.Request) bool {
 		return true
 	}
 	return false
+}
+
+func observedFontRequest(r base.Request) bool {
+	return r.Kind == "font" && r.Source == "js-exec:font" && r.Evidence == "observed-font-source"
 }

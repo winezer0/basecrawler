@@ -32,7 +32,7 @@ class DOMRectReadOnly {
 class DOMRect extends DOMRectReadOnly {}
 globalThis.DOMRect=window.DOMRect=DOMRect;globalThis.DOMRectReadOnly=window.DOMRectReadOnly=DOMRectReadOnly;
 var __virtualScrollX=0,__virtualScrollY=0,__virtualScrollSteps=0,__virtualVisited=new Set();
-function __geometryUnknown(reason){var error=new TypeError("virtual geometry unavailable: "+reason);Object.defineProperty(error,"__basecrawlerGeometry",{value:true});throw error;}
+function __geometryUnknown(reason){__reportLayoutFailure(reason);var error=new TypeError("virtual geometry unavailable: "+reason);Object.defineProperty(error,"__basecrawlerGeometry",{value:true});throw error;}
 function __geometryStyle(node,name){try{var value=__styleResolve(node,name,[],true);if(/^overflow-[xy]$/.test(name)&&(value==="visible"||value==="clip")){var other=__styleResolve(node,name==="overflow-x"?"overflow-y":"overflow-x",[],true);if(other!=="visible"&&other!=="clip")value=value==="visible"?"auto":"hidden";}return value;}catch(error){if(String(error).includes("computed-style:")&&!String(error).includes("stylesheet dependency"))__geometryUnknown(String(error));throw error;}}
 function __geometryLength(value){if(!/^[-+]?(?:0(?:\.0+)?|(?:\d*\.)?\d+px)$/.test(value))__geometryUnknown("length "+value);return Number(value.replace(/px$/,""));}
 function __geometryBox(node){

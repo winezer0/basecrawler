@@ -8,6 +8,7 @@ require (
 	github.com/evanw/esbuild v0.28.2
 	github.com/odvcencio/gotreesitter v0.56.0
 	github.com/winezer0/requestfilter v0.1.3
+	golang.org/x/image v0.47.0
 	golang.org/x/net v0.62.0
 )
 

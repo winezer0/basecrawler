@@ -23,6 +23,9 @@ func installRequestContext(vm *goja.Runtime, opts ExecOptions) error {
 		}
 		return goja.Undefined()
 	})
+	if err := installHTTPResponses(vm, opts); err != nil {
+		return err
+	}
 	u, err := url.Parse(opts.DocumentURL)
 	if err != nil || u.Host == "" {
 		return nil
@@ -49,11 +52,13 @@ func installRequestContext(vm *goja.Runtime, opts ExecOptions) error {
 
 // Capture calls actually reached by bounded execution. No network is performed
 // in the VM and no response payload is fabricated to explore additional paths.
-const requestCaptureSrc = urlObjectsSrc + requestObjectsSrc + `
+const requestCaptureSrc = urlObjectsSrc + requestObjectsSrc + httpResponseSrc + `
 var __capturedRequests = [];
 var __captureRequestLimited=false;
 var __pendingFetchReads=0;
 function __observedFetchResult(record,signal){
+ var input=record&&typeof __lookupHTTPResponse==="function"?__lookupHTTPResponse(record.Method,record.Raw,record.Headers):null;
+ if(input)return Promise.resolve().then(()=>{if(signal&&signal.aborted)throw signal.reason;return __downloadedResponse(input,signal);});
  var state={waiting:false,aborted:false};
  class PendingFetch extends Promise {
   static get [Symbol.species](){return Promise;}
@@ -138,6 +143,9 @@ func capturedRequests(vm *goja.Runtime, opts ExecOptions) []base.Request {
 			continue
 		}
 		request.Source, request.Evidence = "js-exec:request", "executed-request-call"
+		if request.Kind == "font" {
+			request.Source, request.Evidence = "js-exec:font", "observed-font-source"
+		}
 		if request.Kind == "navigation" {
 			request.Source, request.Evidence = "js-exec:navigation", "executed-navigation-call"
 		}

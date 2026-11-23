@@ -20,6 +20,15 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 	if opts.OnEnvironmentGap != nil {
 		_ = vm.Set("__reportEnvironmentGap", opts.OnEnvironmentGap)
 	}
+	if opts.OnRuntimeDiagnostic != nil {
+		seen := map[string]bool{}
+		_ = vm.Set("__reportLayoutBlocker", func(message string) {
+			if len(seen) < 16 && len(message) <= 65536 && !seen[message] {
+				seen[message] = true
+				opts.OnRuntimeDiagnostic("layout_dependency", message)
+			}
+		})
+	}
 	reported := ""
 	reportedGeometry := false
 	_ = vm.Set("__executionReportedReason", func() string { return reported })

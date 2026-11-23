@@ -56,6 +56,7 @@ func installComputedStyle(vm *goja.Runtime, opts ExecOptions) error {
 		if err != nil {
 			panic(vm.NewTypeError(err.Error()))
 		}
+		parser.fontSource = source
 		before := len(parser.rules)
 		if err := parser.parse(body, "", nil, nil, nil, "", 0); err != nil {
 			panic(vm.NewTypeError(err.Error()))
@@ -81,6 +82,9 @@ func installComputedStyle(vm *goja.Runtime, opts ExecOptions) error {
 		encoded, _ := json.Marshal(declarations)
 		return string(encoded)
 	})
+	if err := installFontMetrics(vm, opts, func() []observedFontFace { return parser.fontFaces }); err != nil {
+		return err
+	}
 	_, err := vm.RunScript("basecrawler:computed-style", styleSelectorsSrc+computedStyleSrc)
 	if err != nil {
 		return fmt.Errorf("install computed style: %w", err)
