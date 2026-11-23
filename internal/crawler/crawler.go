@@ -804,7 +804,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			// useful evidence, but does not prove the browser requests that URL.
 			r.Confidence = "clue"
 		}
-		routeTemplate := isRouteTemplateCandidate(r.Raw, r.Kind)
+		routeTemplate := isRouteTemplateCandidate(r.Raw, r.Kind, r.Source)
 		sourceModuleLiteral := c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") &&
 			r.Evidence == "literal" && crawlpolicy.SourceModulePath(r.Raw)
 		apiPathLiteral := strings.HasPrefix(r.Source, "js-ast:") &&
@@ -1016,12 +1016,28 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 	return next
 }
 
-func isRouteTemplateCandidate(raw, kind string) bool {
+func isRouteTemplateCandidate(raw, kind, source string) bool {
 	u, err := url.Parse(raw)
 	if err != nil {
 		return false
 	}
-	return crawlpolicy.HasRouteParam(u.Path) || kind == "route" && strings.Contains(u.Path, "*")
+	if crawlpolicy.HasRouteParam(u.Path) {
+		return true
+	}
+	if kind == "route" && strings.Contains(u.Path, "*") {
+		return true
+	}
+	if source != "next-rsc:model" {
+		return false
+	}
+	// Next.js RSC models can carry route globs; only full-segment wildcards
+	// are templates, so an asterisk in a literal link or query remains usable.
+	for _, segment := range strings.Split(u.Path, "/") {
+		if segment == "*" || segment == "**" {
+			return true
+		}
+	}
+	return false
 }
 
 func isAPIPathLiteral(raw string) bool {

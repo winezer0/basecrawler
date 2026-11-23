@@ -135,8 +135,19 @@ func TestRouteTemplateFromAnySourceIsNotQueued(t *testing.T) {
 		t.Fatal("deferred route template should not reserve its frontier URL")
 	}
 
-	queryTask := c.toTasks([]base.Request{{Raw: "/search?filter=:name", Source: "json"}}, baseURL, 1, baseURL.String())
-	if len(queryTask) != 1 {
-		t.Fatalf("colon in an ordinary query value should not be treated as a route template: %+v", queryTask)
+	for _, raw := range []string{"/dashboard/*", "/**", "/post/**"} {
+		tasks := c.toTasks([]base.Request{{Raw: raw, Source: "next-rsc:model"}}, baseURL, 1, baseURL.String())
+		if len(tasks) != 0 {
+			t.Errorf("RSC wildcard route template should not be dispatched: %q => %+v", raw, tasks)
+		}
+	}
+
+	ordinary := c.toTasks([]base.Request{
+		{Raw: "/search?filter=:name", Source: "json"},
+		{Raw: "/search?pattern=*", Source: "next-rsc:model"},
+		{Raw: "/literal/*", Source: "a", Attribute: "href"},
+	}, baseURL, 1, baseURL.String())
+	if len(ordinary) != 3 {
+		t.Fatalf("query wildcards and explicit links should remain schedulable: %+v", ordinary)
 	}
 }
