@@ -142,6 +142,9 @@ func extractByExecESM(cjs []byte, opts ExecOptions, deadline time.Time) (Result,
 	if err := installNuxtContext(vm, opts); err != nil {
 		return Result{}, fmt.Errorf("prepare Nuxt context: %w", err)
 	}
+	if err := installMediaEnvironment(vm, opts); err != nil {
+		return Result{}, err
+	}
 	if err := installDocumentDOM(vm, opts); err != nil {
 		return Result{}, err
 	}
@@ -175,6 +178,9 @@ globalThis.__require = function (id) {
 		}
 		// Keep routes and imports initialized before a runtime exception.
 		moduleErr = fmt.Errorf("execute ESM module: %w", err)
+		if mediaErr := mediaExecutionError(vm); mediaErr != nil {
+			moduleErr = fmt.Errorf("%w: %v", mediaErr, err)
+		}
 	}
 	if moduleErr == nil {
 		moduleErr = drainExecutionTasks(vm)

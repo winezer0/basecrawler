@@ -81,6 +81,7 @@ func reportRuntimeState(vm *goja.Runtime, opts ExecOptions) {
 		"dom_event_listeners":  "typeof __domListenerCount==='function'?__domListenerCount():0",
 		"task_callbacks":       "typeof __timerCallbacks==='number'?__timerCallbacks:0",
 		"task_limit_reached":   "typeof __timerStopReason!=='undefined'&&__timerStopReason==='task_limit'?1:0",
+		"media_query_objects":  "typeof __mediaQueryCount==='number'?__mediaQueryCount:0",
 	} {
 		if value, err := vm.RunString(expression); err == nil {
 			state[key] = value.ToInteger()

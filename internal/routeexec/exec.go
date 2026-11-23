@@ -59,7 +59,9 @@ type ExecOptions struct {
 	// DocumentHTML is an observed, complete HTML snapshot. Nil retains the
 	// legacy environment; supplying it installs a bounded tree without HTTP.
 	DocumentHTML []byte
-	Modules      map[string][]byte
+	// MediaEnvironment declares virtual media inputs; nil leaves them unknown.
+	MediaEnvironment *MediaEnvironment
+	Modules          map[string][]byte
 	// NuxtContext installs the minimal SSR bootstrap object read by Nuxt asset helpers.
 	NuxtContext bool
 	// OnLimit reports bounded dependency traversal without turning an otherwise
@@ -371,6 +373,9 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 	}
 	if err := installNuxtContext(vm, opts); err != nil {
 		return Result{}, fmt.Errorf("prepare Nuxt context: %w", err)
+	}
+	if err := installMediaEnvironment(vm, opts); err != nil {
+		return Result{}, err
 	}
 	if err := installDocumentDOM(vm, opts); err != nil {
 		return Result{}, err

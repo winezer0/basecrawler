@@ -5,6 +5,7 @@ import (
 	"errors"
 	"os"
 	"strconv"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -27,6 +28,14 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 		}
 	}
 	opts := ExecOptions{SourceURL: os.Getenv("ROUTE_EXEC_SOURCE_URL"), DocumentURL: os.Getenv("ROUTE_EXEC_DOCUMENT_URL")}
+	if raw := os.Getenv("ROUTE_EXEC_MEDIA_ENVIRONMENT"); raw != "" {
+		opts.MediaEnvironment = &MediaEnvironment{}
+		decoder := json.NewDecoder(strings.NewReader(raw))
+		decoder.DisallowUnknownFields()
+		if err := decoder.Decode(opts.MediaEnvironment); err != nil {
+			t.Fatal(err)
+		}
+	}
 	if path := os.Getenv("ROUTE_EXEC_DOCUMENT_HTML"); path != "" {
 		opts.DocumentHTML, err = os.ReadFile(path)
 		if err != nil {
@@ -96,8 +105,10 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 	switch {
 	case errors.Is(err, ErrDependencyPending):
 		status = "blocked_dependency"
-	case errors.Is(err, ErrExecutionPending):
+	case errors.Is(err, ErrExecutionPending), errors.Is(err, ErrMediaContext):
 		status = "blocked_input"
+	case errors.Is(err, ErrMediaUnsupported):
+		status = "unsupported_environment"
 	case errors.Is(err, ErrSkipExec):
 		status = "unsupported_entry"
 	case errors.Is(err, ErrTimeLimit), errors.Is(err, ErrSourceLimit), len(limits) > 0:
@@ -126,6 +137,10 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 			stopReason = "waiting_dependency"
 		case errors.Is(err, ErrExecutionPending):
 			stopReason = "waiting_input"
+		case errors.Is(err, ErrMediaContext):
+			stopReason = "waiting_media_context"
+		case errors.Is(err, ErrMediaUnsupported):
+			stopReason = "unsupported_environment"
 		case errors.Is(err, ErrSkipExec):
 			stopReason = "unsupported_entry"
 		case err != nil:
@@ -149,7 +164,7 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 		if err != nil {
 			message = err.Error()
 		}
-		data, e := json.MarshalIndent(map[string]any{"status": status, "execution_stop_reason": stopReason, "captured_http_calls": httpCalls, "captured_navigation_calls": navigations, "error": message, "elapsed_seconds": time.Since(start).Seconds(), "dependencies": dependencies, "limits": limits, "environment_gaps": gaps, "runtime_diagnostics": diagnostics, "runtime_state": state, "pending_tasks": json.RawMessage(pendingTasks), "requests": got.Requests, "chunks": got.Chunks, "routes": got.Routes, "network_requests": 0, "coverage_accepted": false}, "", "  ")
+		data, e := json.MarshalIndent(map[string]any{"status": status, "media_environment": opts.MediaEnvironment, "execution_stop_reason": stopReason, "captured_http_calls": httpCalls, "captured_navigation_calls": navigations, "error": message, "elapsed_seconds": time.Since(start).Seconds(), "dependencies": dependencies, "limits": limits, "environment_gaps": gaps, "runtime_diagnostics": diagnostics, "runtime_state": state, "pending_tasks": json.RawMessage(pendingTasks), "requests": got.Requests, "chunks": got.Chunks, "routes": got.Routes, "network_requests": 0, "coverage_accepted": false}, "", "  ")
 		if e != nil {
 			t.Fatal(e)
 		}

@@ -93,6 +93,11 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 	if err == nil {
 		err = drainExecutionTasks(vm)
 	}
+	if err != nil {
+		if mediaErr := mediaExecutionError(vm); mediaErr != nil {
+			err = fmt.Errorf("%w: %v", mediaErr, err)
+		}
+	}
 	reportRuntimeState(vm, opts)
 	result := Result{Requests: capturedRequests(vm, opts), Chunks: requestedChunks}
 	if err != nil {

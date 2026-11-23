@@ -52,6 +52,36 @@ func installPromiseDiagnostics(vm *goja.Runtime) {
 }
 
 func executionAsyncError(vm *goja.Runtime) error {
+	if err := mediaExecutionError(vm); err != nil {
+		return err
+	}
+	return executionPromiseError(vm)
+}
+
+func mediaExecutionError(vm *goja.Runtime) error {
+	if fn, ok := goja.AssertFunction(vm.Get("__mediaExecutionError")); ok {
+		value, err := fn(goja.Undefined())
+		if err != nil {
+			return err
+		}
+		if value.String() != "" {
+			kind := ErrMediaUnsupported
+			if needs, ok := goja.AssertFunction(vm.Get("__mediaExecutionNeedsContext")); ok {
+				flag, err := needs(goja.Undefined())
+				if err != nil {
+					return err
+				}
+				if flag.ToBoolean() {
+					kind = ErrMediaContext
+				}
+			}
+			return fmt.Errorf("%w: %s", kind, value.String())
+		}
+	}
+	return nil
+}
+
+func executionPromiseError(vm *goja.Runtime) error {
 	if fn, ok := goja.AssertFunction(vm.Get("__executionReportedReason")); ok {
 		value, err := fn(goja.Undefined())
 		if err != nil {
