@@ -32,6 +32,48 @@ func TestOrderTasksKeepsAssetsFirst(t *testing.T) {
 	}
 }
 
+func TestOrderTasksReserveSlotsForNextRSCPageSegments(t *testing.T) {
+	var pending []task
+	for i := 0; i < 1000; i++ {
+		call := priorityTask(fmt.Sprintf("/api/data-%d", i), "js-ast:treesitter", false)
+		call.method = "GET"
+		call.evidence = "request-call"
+		call.confidence = "certain"
+		pending = append(pending, call)
+	}
+	for i := 0; i < 9; i++ {
+		segment := priorityTask(fmt.Sprintf("/docs/app/page-%d?_rsc=segment", i), "next-rsc:segment", false)
+		segment.kind = "rsc"
+		segment.depth = 2
+		pending = append(pending, segment)
+	}
+	for i := 0; i < 1000; i++ {
+		tree := priorityTask(fmt.Sprintf("/docs?_rsc=tree-%d", i), "next-rsc:prefetch", false)
+		tree.kind = "rsc"
+		tree.depth = 2
+		pending = append(pending, tree)
+	}
+
+	orders := []struct {
+		name string
+		fn   func([]task) []task
+	}{{"depth-first-layer", orderTasks}, {"stable-host-layer", orderTasksStable}}
+	for _, order := range orders {
+		t.Run(order.name, func(t *testing.T) {
+			ordered := order.fn(pending)
+			if len(ordered) != len(pending) {
+				t.Fatalf("scheduler lost tasks: got %d, want %d", len(ordered), len(pending))
+			}
+			for wave := 0; wave < 9; wave++ {
+				segmentSlot := wave * 5
+				if ordered[segmentSlot].source != "next-rsc:segment" {
+					t.Fatalf("wave %d did not reserve a segment slot: %+v", wave, ordered[segmentSlot])
+				}
+			}
+		})
+	}
+}
+
 func TestFairFrontierPrioritizesObservedFirstPartyScripts(t *testing.T) {
 	c, err := New(testNoProbeOptions())
 	if err != nil {

@@ -125,7 +125,8 @@ func hasRepeatedPathContext(path string) bool {
 // 也不会改变既有任务的相对次序。
 func orderTasks(in []task) []task {
 	primary, deferred := partitionTasks(in)
-	return append(balanceResources(primary), deferred...)
+	ordered := append(balanceResources(primary), deferred...)
+	return interleaveRSCPageSegments(ordered)
 }
 
 // orderTasksStable 在分区之后把每个分区的顺序确定下来。
@@ -140,7 +141,8 @@ func orderTasks(in []task) []task {
 // 分区语义不变：deferPage 仍然整体排在资源类之后。
 func orderTasksStable(in []task) []task {
 	primary, deferred := partitionTasks(in)
-	return append(balanceResources(interleaveHosts(primary)), interleaveHosts(deferred)...)
+	ordered := append(balanceResources(interleaveHosts(primary)), interleaveHosts(deferred)...)
+	return interleaveRSCPageSegments(ordered)
 }
 
 // A large chunk graph must not exhaust the entire URL budget before any page
