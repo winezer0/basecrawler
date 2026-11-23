@@ -48,7 +48,7 @@ func TestGeometryPendingPreservesRealErrors(t *testing.T) {
 }
 
 func TestFlowGeometryUnknownDoesNotFabricateBoxes(t *testing.T) {
-	for _, html := range []string{`<div id="target">Unmeasured text</div>`, `<div style="display:flex"><div id="target"></div></div>`, `<div style="display:grid;grid-template-columns:1fr 1fr"><div id="target">Unknown font</div></div>`, `<div style="height:20px;margin-top:10px"></div><div id="target"></div>`} {
+	for _, html := range []string{`<div id="target">Unmeasured text</div>`, `<div style="display:flex;flex-wrap:wrap"><div id="target"></div></div>`, `<div style="display:grid;grid-template-columns:1fr 1fr"><div id="target">Unknown font</div></div>`, `<div style="height:20px;margin-top:10px"></div><div id="target"></div>`} {
 		got, err := ExtractByExec([]byte(`export const routes=[];document.getElementById('target').getBoundingClientRect();fetch('/wrong');`), ExecOptions{DocumentHTML: []byte(`<style>body{margin:0}</style>` + html)})
 		if err == nil || !strings.Contains(err.Error(), "virtual geometry unavailable") || len(got.Requests) != 0 {
 			t.Fatalf("requests=%+v err=%v", got.Requests, err)

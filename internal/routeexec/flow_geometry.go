@@ -7,7 +7,7 @@ const flowGeometrySrc = `
 var __flowFrames=new Map(),__flowHeights=new Map(),__flowGrids=new Map(),__flowBusy=new Set(),__flowVersion=-1,__flowSteps=0;
 function __flowParent(node){var parent=node.parentElement;while(parent&&__geometryStyle(parent,"display")==="contents")parent=parent.parentElement;return parent;}
 function __flowDisplay(node){var mode=__geometryStyle(node,"display"),parent=__flowParent(node);if(parent&&/^(flex|inline-flex|grid|inline-grid)$/.test(__geometryStyle(parent,"display"))){if(mode==="inline-flex")return "flex";if(mode==="inline-grid")return "grid";if(mode==="inline"||mode==="inline-block")return "block";}return mode;}
-function __flowReset(){if(__flowVersion!==__domMutations){__flowFrames.clear();__flowHeights.clear();__flowGrids.clear();__flowBusy.clear();__flowVersion=__domMutations;__flowSteps=0;}}
+function __flowReset(){if(__flowVersion!==__domMutations){__flowFrames.clear();__flowHeights.clear();__flowGrids.clear();__flexLayouts.clear();__flowBusy.clear();__flowVersion=__domMutations;__flowSteps=0;}}
 function __flowGuard(key,callback,node,phase){if(++__flowSteps>10000)__geometryUnknown("layout dependency limit");if(__flowBusy.has(key))__geometryUnknown("cyclic layout dependency");__flowBusy.add(key);__flowStack.push({node:node||(key instanceof DOMElement?key:null),phase:phase||"frame"});try{return callback();}finally{__flowStack.pop();__flowBusy.delete(key);}}
 function __flowLength(value,reference){var match=value.match(/^([-+]?(?:\d*\.)?\d+)(%|vw|vh|rem)$/);if(!match)return __geometryLength(value);var number=Number(match[1]);if(match[2]==="%"){if(reference===undefined)__geometryUnknown("indefinite percentage");return number*reference/100;}if(match[2]==="vw")return number*innerWidth/100;if(match[2]==="vh")return number*innerHeight/100;var font=__geometryStyle(document.documentElement,"font-size"),root=font.match(/^([-+]?(?:\d*\.)?\d+)(px|%|rem|em)$/);if(!root)__geometryUnknown("root font size");return number*Number(root[1])*(root[2]==="px"?1:root[2]==="%"?.16:16);}
 function __flowClamp(node,axis,size,extra,reference){var sizing=__geometryStyle(node,"box-sizing");for(const prefix of ["max-","min-"]){var value=__geometryStyle(node,prefix+axis);if(value==="auto"||value==="none")continue;var bound=__flowLength(value,reference)+(sizing==="content-box"?extra:0);if(bound<0)__geometryUnknown("negative size constraint");size=prefix==="max-"?Math.min(size,bound):Math.max(size,bound);}return Math.max(size,extra);}
@@ -24,20 +24,17 @@ function __flowFrame(node){
   if(!/^(static|relative|sticky)$/.test(position))__geometryUnknown("flow position "+position);
   if(__geometryStyle(node,"float")!=="none"||__geometryStyle(node,"clear")!=="none"||__geometryStyle(node,"writing-mode")!=="horizontal-tb"||__geometryStyle(node,"direction")!=="ltr")__geometryUnknown("float, clearance or writing direction");
   var root=node===document.documentElement,parent=root?null:__flowParent(node),pf=root?{x:0,y:0,contentX:0,contentY:0,contentWidth:innerWidth}:__flowFrame(parent);
-  var margins={},autoMargins={};for(const side of ["top","right","bottom","left"]){var value=__geometryStyle(node,"margin-"+side);autoMargins[side]=value==="auto";margins[side]=value==="auto"?0:__flowLength(value,pf.contentWidth);if((side==="top"||side==="bottom")&&margins[side]!==0&&node.localName!=="body")__geometryUnknown("collapsing margins");}
+  var margins={},autoMargins={};for(const side of ["top","right","bottom","left"]){var value=__geometryStyle(node,"margin-"+side);autoMargins[side]=value==="auto";margins[side]=value==="auto"?0:__flowLength(value,pf.contentWidth);if((side==="top"||side==="bottom")&&margins[side]!==0&&node.localName!=="body"&&!(parent&&__flowDisplay(parent)==="flex"))__geometryUnknown("collapsing margins");}
   var edges=__flowEdges(node,pf.contentWidth),value=__geometryStyle(node,"width"),width=value==="auto"?pf.contentWidth-margins.left-margins.right:__flowLength(value,pf.contentWidth);
   var sizing=__geometryStyle(node,"box-sizing");if(value!=="auto"&&sizing==="content-box")width+=edges.left+edges.right;else if(sizing!=="content-box"&&sizing!=="border-box")__geometryUnknown("box sizing");
   if(width<0)__geometryUnknown("negative flow width");
   width=__flowClamp(node,"width",width,edges.left+edges.right,pf.contentWidth);
   var remaining=pf.contentWidth-width-margins.left-margins.right;if(remaining>0){var autos=Number(autoMargins.left)+Number(autoMargins.right);if(autoMargins.left)margins.left=remaining/autos;if(autoMargins.right)margins.right=remaining/autos;}
-  var x=pf.contentX+margins.left,y=pf.contentY+margins.top,gridHeight=null;
+  var x=pf.contentX+margins.left,y=pf.contentY+margins.top,gridHeight=null,flexHeight;
   if(parent){var mode=__flowDisplay(parent),children=__flowChildren(parent),index=children.indexOf(node);if(index<0)__geometryUnknown("not in normal flow");
    if(mode==="flex"){
-    var direction=__geometryStyle(parent,"flex-direction"),gap=__flowLength(__geometryStyle(parent,direction==="column"?"row-gap":"column-gap"),pf.contentWidth);
-    if(!/^(row|column)$/.test(direction)||__geometryStyle(parent,"flex-wrap")!=="nowrap"||!/^(normal|flex-start|start)$/.test(__geometryStyle(parent,"justify-content"))||!/^(flex-start|start)$/.test(__geometryStyle(parent,"align-items")))__geometryUnknown("flex distribution");
-    for(const child of children){if(__geometryStyle(child,"flex-grow")!=="0"||__geometryStyle(child,"flex-shrink")!=="0"||__geometryStyle(child,"flex-basis")!=="auto"||__geometryStyle(child,"order")!=="0")__geometryUnknown("flex sizing");for(const side of ["top","right","bottom","left"])if(__flowLength(__geometryStyle(child,"margin-"+side),pf.contentWidth)!==0)__geometryUnknown("flex margins");}
-    for(const previous of children.slice(0,index)){if(direction==="row")x+=__flowFrame(previous).width+gap;else y+=__flowHeight(previous)+gap;}
-    if(direction==="row"&&value==="auto")__geometryUnknown("intrinsic flex width");
+    var placement=__flexLayout(parent).placements.get(node);if(!placement)__geometryUnknown("flex item missing");
+    x=pf.contentX+placement.x;y=pf.contentY+placement.y;width=placement.width;flexHeight=placement.height;margins=placement.margins;edges=__flowEdges(node,pf.contentWidth);
    }else if(mode==="grid"){
     if(Object.values(autoMargins).some(Boolean))__geometryUnknown("grid auto margins");
     var grid=__flowGrid(parent),columns=grid.columns,rows=grid.rows,columnGap=grid.columnGap,rowGap=grid.rowGap,col=index%columns.length,row=Math.floor(index/columns.length);
@@ -48,7 +45,7 @@ function __flowFrame(node){
    }else __geometryUnknown("parent layout "+mode);
   }
   var offsetX=0,offsetY=0;if(position==="relative"){var left=__geometryStyle(node,"left"),right=__geometryStyle(node,"right"),top=__geometryStyle(node,"top"),bottom=__geometryStyle(node,"bottom");offsetX=left!=="auto"?__flowLength(left,pf.contentWidth):right!=="auto"?-__flowLength(right,pf.contentWidth):0;offsetY=top!=="auto"?__flowLength(top):bottom!=="auto"?-__flowLength(bottom):0;}
-  var frame={x:x+offsetX,y:y+offsetY,width,contentX:x+offsetX+edges.left,contentY:y+offsetY+edges.top,contentWidth:width-edges.left-edges.right,edges,margins,gridHeight};__flowFrames.set(node,frame);return frame;
+  var frame={x:x+offsetX,y:y+offsetY,width,contentX:x+offsetX+edges.left,contentY:y+offsetY+edges.top,contentWidth:width-edges.left-edges.right,edges,margins,gridHeight,flexHeight};__flowFrames.set(node,frame);return frame;
  });
 }
 function __flowTrackTokens(value){var tracks=__cssSplit(value.trim()," ").filter(Boolean),out=[];for(const track of tracks){var repeat=track.match(/^repeat\((\d+),\s*([\s\S]+)\)$/);if(repeat){var inner=__flowTrackTokens(repeat[2]),count=Number(repeat[1]);if(!count||count*inner.length>64)__geometryUnknown("grid repeat limit");for(var i=0;i<count;i++)out.push(...inner);}else out.push(track);}if(!out.length||out.length>64)__geometryUnknown("grid tracks");return out;}
@@ -67,8 +64,10 @@ function __flowHeight(node){
  if(__flowHeights.has(node))return __flowHeights.get(node);
  return __flowGuard("height:"+(node.__styleId||(node.__styleId=++__styleNodeId)),()=>{
   var frame=__flowFrame(node),value=__geometryStyle(node,"height"),height;
-  if(value!=="auto")height=__flowLength(value)+(__geometryStyle(node,"box-sizing")==="content-box"?frame.edges.top+frame.edges.bottom:0);
+  if(frame.flexHeight!==undefined)height=frame.flexHeight;
+  else if(value!=="auto")height=__flowLength(value)+(__geometryStyle(node,"box-sizing")==="content-box"?frame.edges.top+frame.edges.bottom:0);
   else if(frame.gridHeight!==null)height=frame.gridHeight;
+  else if(__flowDisplay(node)==="flex")height=__flexLayout(node).height+frame.edges.top+frame.edges.bottom;
   else if(__geometryStyle(node,"container-type")==="size")height=frame.edges.top+frame.edges.bottom;
   else if(node.childNodes.some(n=>n.nodeType===3&&n.data.trim())){var metrics=__intrinsicText(node);if(metrics.maximum>frame.contentWidth)__geometryUnknown("text line wrapping");height=metrics.lineHeight+frame.edges.top+frame.edges.bottom;}
   else {var children=__flowChildren(node),mode=__flowDisplay(node);if(mode==="flex"&&__geometryStyle(node,"flex-direction")==="row")height=children.reduce((max,child)=>Math.max(max,__flowHeight(child)),0)+frame.edges.top+frame.edges.bottom;

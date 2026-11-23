@@ -4,20 +4,33 @@ package routeexec
 // that frame already depends on the tracks being sized. Unsupported text/font,
 // percentage and replaced-element contributions remain pending, never zero.
 const intrinsicGeometrySrc = `
-function __intrinsicWidth(node,equalContributions=false){
- return __flowGuard("intrinsic:"+node.__styleId,()=>{
-  for(const side of ["left","right"])if(__geometryStyle(node,"margin-"+side).includes("%"))__geometryUnknown("intrinsic percentage margins");
+function __intrinsicClamp(node,size,extra,reference){
+ var sizing=__geometryStyle(node,"box-sizing");
+ for(const prefix of ["max-","min-"]){var value=__geometryStyle(node,prefix+"width");if(value==="auto"||value==="none")continue;if(reference===undefined&&value.includes("%")){if(prefix==="max-")continue;value="0px";}var bound=__flowLength(value,reference)+(sizing==="content-box"?extra:0);if(bound<0)__geometryUnknown("negative intrinsic constraint");size=prefix==="max-"?Math.min(size,bound):Math.max(size,bound);}
+ return Math.max(extra,size);
+}
+function __intrinsicWidth(node,equalContributions=false,reference,maxContent=false,ignorePreferred=false){
+ return __flowGuard("intrinsic:"+(node.__styleId||(node.__styleId=++__styleNodeId)),()=>{
+  var replaced=/^(img|video|canvas|svg|input|select|textarea|button)$/.test(node.localName);
   if(__geometryStyle(node,"overflow-x")!=="visible")__geometryUnknown("intrinsic scrollable minimum");
-  var value=__geometryStyle(node,"width"),edges=__flowEdges(node),extra=edges.left+edges.right,width;
-  if(value!=="auto"){if(value.includes("%"))__geometryUnknown("intrinsic percentage width");width=__flowLength(value)+(__geometryStyle(node,"box-sizing")==="content-box"?extra:0);}
+  var value=ignorePreferred?"auto":__geometryStyle(node,"width"),edges=__flowEdges(node,reference===undefined?0:reference),extra=edges.left+edges.right,width;
+  // Cyclic percentages of non-replaced preferred sizes behave as auto only
+  // during intrinsic contribution sizing. Final layout resolves them normally.
+  if(value.includes("%")&&reference===undefined){if(replaced)__geometryUnknown("intrinsic replaced percentage");value="auto";}
+  if(value!=="auto")width=__flowLength(value,reference)+(__geometryStyle(node,"box-sizing")==="content-box"?extra:0);
   else {
-   if(/^(img|video|canvas|svg|input|select|textarea|button)$/.test(node.localName))__geometryUnknown("intrinsic replaced element "+node.localName);
-   var mode=__flowDisplay(node);if(!/^(block|flow-root)$/.test(mode))__geometryUnknown("intrinsic layout "+mode);
-   if(__geometryStyle(node,"min-width")!=="auto")__geometryUnknown("intrinsic explicit minimum");
-   if(node.childNodes.some(n=>n.nodeType===3&&n.data.trim())){var text=__intrinsicText(node);if(equalContributions&&text.minimum!==text.maximum)__geometryUnknown("auto grid max-content growth");width=text.minimum+extra;}else {var children=__flowChildren(node);width=extra;for(const child of children)width=Math.max(width,__intrinsicWidth(child,equalContributions)+extra);}
+   if(replaced)__geometryUnknown("intrinsic replaced element "+node.localName);
+   var mode=__flowDisplay(node);if(!/^(block|flow-root|flex)$/.test(mode))__geometryUnknown("intrinsic layout "+mode);
+   if(node.childNodes.some(n=>n.nodeType===3&&n.data.trim())){var text=__intrinsicText(node);if(equalContributions&&text.minimum!==text.maximum)__geometryUnknown("auto grid max-content growth");width=(maxContent?text.maximum:text.minimum)+extra;}
+   else {var children=__flowChildren(node),flexRow=mode==="flex"&&__geometryStyle(node,"flex-direction")==="row";
+    if(mode==="flex"&&(__geometryStyle(node,"flex-wrap")!=="nowrap"||! /^(row|column)$/.test(__geometryStyle(node,"flex-direction"))))__geometryUnknown("intrinsic flex direction");
+    if(flexRow&&children.some(child=>__geometryStyle(child,"flex-grow")!=="0"||__geometryStyle(child,"flex-basis")!=="auto"))__geometryUnknown("intrinsic flex factors");
+    width=extra;for(const child of children){var contribution=__intrinsicWidth(child,equalContributions,undefined,maxContent);if(flexRow&&__geometryStyle(child,"flex-shrink")!=="0"&&__intrinsicWidth(child,false,undefined,!maxContent)!==contribution)__geometryUnknown("intrinsic flexible content range");width=flexRow?width+contribution:Math.max(width,contribution+extra);}
+    if(flexRow&&children.length>1)width+=(children.length-1)*__flowLength(__geometryStyle(node,"column-gap"),reference===undefined?0:reference);
+   }
   }
-  width=__flowClamp(node,"width",width,extra);
-  return width+["left","right"].reduce((sum,side)=>{var value=__geometryStyle(node,"margin-"+side);return sum+(value==="auto"?0:__flowLength(value));},0);
+  width=__intrinsicClamp(node,width,extra,reference);
+  return width+["left","right"].reduce((sum,side)=>{var value=__geometryStyle(node,"margin-"+side);return sum+(value==="auto"?0:__flowLength(value,reference===undefined?0:reference));},0);
  },node,"min-content width");
 }
 function __intrinsicColumns(node,children,value,reference,gap){

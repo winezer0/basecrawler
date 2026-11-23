@@ -765,6 +765,8 @@ The JSON report field completion.complete indicates whether actionable queue wor
 
 已下载的完整 GET 响应可回填到真实 DOM 执行中的 fetch 等待链，支持状态、响应头、text/json/arrayBuffer 和有限的字节流读取。响应按页面上下文、方法、URL 和请求头隔离；仅缺失的输入到达后恢复对应入口。响应缓存最多 512 条、32 MiB；取消、截断正文及未取得的响应不会用成功占位内容继续执行。VM 本身不联网，仍沿用 scope、调度与请求去重；目前不支持请求体响应回放。
 
-布局新增有边界的隐式 auto Grid、min-content 和普通 fr 轨道计算。内在尺寸中的 auto margin 按 [CSS Sizing 规范](https://www.w3.org/TR/css-sizing-3/#intrinsic-sizes)处理；百分比循环、复杂分配、换行和未支持的盒模型仍明确 pending。layout_dependency 诊断包含节点路径、命中的样式来源及依赖链。
+布局新增有边界的隐式 auto Grid、min-content 和普通 fr 轨道计算。内在尺寸中的 auto margin 按 [CSS Sizing 规范](https://www.w3.org/TR/css-sizing-3/#intrinsic-sizes)处理；未支持的百分比依赖、复杂分配、换行和盒模型仍明确 pending。layout_dependency 诊断包含节点路径、命中的样式来源及依赖链。
 
 字体度量使用 [golang.org/x/image/font/sfnt](https://pkg.go.dev/golang.org/x/image/font/sfnt) 读取实际下载的 TTF/OTF 字节，仅支持明确字体、简单 ASCII 文本、明确行高且禁用 kerning/连字的子集。CSS @font-face 中实际需要的字体通过普通队列获取；字体缺失、WOFF2、复杂塑形、条件字体及不确定换行均不替换为估算尺寸。
+
+单行 Flex 布局支持 row/column 的增长、加权收缩、min/max 冻结迭代、部分自动最小尺寸、主轴分配和交叉轴对齐、auto margin、order 及嵌套 stretch。循环百分比在内在贡献计算与最终布局中分别处理，依据 [CSS Sizing](https://www.w3.org/TR/css-sizing-3/#cyclic-percentage-contribution) 和 [Flexbox 布局算法](https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths)。wrap、反向布局、baseline、复杂内在分配、滚动内在尺寸及不能确定的字体/文本尺寸仍明确 pending；不代表实现了完整浏览器布局。

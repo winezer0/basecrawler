@@ -4,7 +4,7 @@ const layoutDiagnosticsSrc = `
 var __flowStack=[];
 function __reportLayoutFailure(reason){
  if(typeof __reportLayoutBlocker!=="function")return;
- var properties=["display","position","width","height","min-width","max-width","grid-template-columns","grid-template-rows","grid-auto-columns","grid-auto-rows","font-family","font-size","font-weight","white-space"],dependencies=[];
+ var properties=["display","position","width","height","min-width","max-width","grid-template-columns","grid-template-rows","grid-auto-columns","grid-auto-rows","font-family","font-size","font-weight","white-space","flex-direction","flex-wrap","flex-grow","flex-shrink","flex-basis","justify-content","align-items","align-self","order"],dependencies=[];
  for(const entry of __flowStack.slice(-16)){
   var node=entry.node;if(!node)continue;var cache=__styleResolved.get(node),evidence=__styleEvidenceMap.get(node),styles={};
   for(const name of properties){var key="specified:"+name;if(cache&&cache.version===__domMutations&&cache.values.has(key))styles[name]={value:cache.values.get(key),rule:evidence&&evidence.version===__domMutations?evidence.values.get(name)||null:null};}
