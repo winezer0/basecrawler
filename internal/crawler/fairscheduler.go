@@ -69,6 +69,14 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		if protocols[i].depth != protocols[j].depth {
 			return protocols[i].depth < protocols[j].depth
 		}
+		// A segment request is derived from an observed route tree and names an
+		// exact page payload. Prefer it to another broad link-prefetch tree at
+		// the same depth so a large _tree frontier cannot delay page segments.
+		iSegment := protocols[i].source == "next-rsc:segment"
+		jSegment := protocols[j].source == "next-rsc:segment"
+		if iSegment != jSegment {
+			return iSegment
+		}
 		// App Router pages contain global navigation as well as their own
 		// content navigation. Prefer the current document's subtree before
 		// spending its prefetch budget on unrelated sections.

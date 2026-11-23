@@ -195,6 +195,43 @@ func TestProtocolPrefersObservedDocumentSubtree(t *testing.T) {
 	}
 }
 
+func TestProtocolSchedulesDerivedSegmentsAheadOfTreeBurst(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var pending []task
+	for i := 0; i < 9; i++ {
+		segment := priorityTask(fmt.Sprintf("/docs/app/getting-started/page-%d?_rsc=segment", i), "next-rsc:segment", false)
+		segment.kind = "rsc"
+		segment.depth = 2
+		segment.headers = map[string]string{
+			"Next-Url":                       "/docs/app/api-reference",
+			"Next-Router-Segment-Prefetch": "/docs/app/getting-started/$page",
+		}
+		pending = append(pending, segment)
+	}
+	for i := 0; i < 1000; i++ {
+		tree := priorityTask(fmt.Sprintf("/docs/app/api-reference?_rsc=tree-%d", i), "next-rsc:prefetch", false)
+		tree.kind = "rsc"
+		tree.depth = 2
+		tree.headers = map[string]string{
+			"Next-Url":                       "/docs/app/api-reference",
+			"Next-Router-Segment-Prefetch": "/_tree",
+		}
+		pending = append(pending, tree)
+	}
+
+	ordered := c.fairFrontier(pending)
+	for i := 0; i < 9; i++ {
+		if i >= len(ordered) || ordered[i].source != "next-rsc:segment" {
+			t.Fatalf("derived segment %d was crowded out by tree prefetches: first=%+v", i, ordered[:min(len(ordered), 12)])
+		}
+	}
+}
+
 func TestObservedAnchorPrecedesInferredRouteAtEqualPriority(t *testing.T) {
 	c, err := New(testNoProbeOptions())
 	if err != nil {
