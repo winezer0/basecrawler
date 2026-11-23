@@ -2,10 +2,54 @@ package routeexec
 
 import (
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
 )
+
+func TestTurbopackDependencyLimitsCanBeRaisedForOfflineReplay(t *testing.T) {
+	modules := map[string][]byte{}
+	paths := []string{}
+	for i := 0; i < 17; i++ {
+		path := fmt.Sprintf("https://example.test/chunk-%d.js", i)
+		paths = append(paths, fmt.Sprintf("%q", path))
+		modules[path] = []byte(`globalThis.dependencyLoads=(globalThis.dependencyLoads||0)+1;`)
+	}
+	src := []byte(`globalThis.TURBOPACK=[["main",1,c=>{fetch("/loaded-"+globalThis.dependencyLoads)}]];TURBOPACK.push({otherChunks:[` + strings.Join(paths, ",") + `],runtimeModuleIds:[1]});`)
+	for _, test := range []struct {
+		name         string
+		count, bytes int
+		success      bool
+	}{
+		{"default", 0, 0, false}, {"raised", 17, 4 << 20, true}, {"byte-bound", 17, 10, false},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := ExtractByExec(src, ExecOptions{SourceURL: "https://example.test/main.js", Modules: modules, MaxDependencyModules: test.count, MaxDependencyBytes: test.bytes})
+			if test.success {
+				if err != nil || len(got.Requests) != 1 || got.Requests[0].Raw != "/loaded-17" {
+					t.Fatalf("%+v %v", got, err)
+				}
+			} else if err == nil || !strings.Contains(err.Error(), "dependency execution limit") {
+				t.Fatalf("expected bounded execution: %v", err)
+			}
+		})
+	}
+}
+
+func TestDocumentPlaceholderAccessIsReportedWithoutClaimingDOMSupport(t *testing.T) {
+	seen := map[string]string{}
+	src := []byte(`globalThis.TURBOPACK=[["main",1,c=>{document.nodeType;document.nodeType;document.querySelector("a");}]];TURBOPACK.push({otherChunks:[],runtimeModuleIds:[1]});`)
+	_, err := ExtractByExec(src, ExecOptions{OnEnvironmentGap: func(operation, stack string) {
+		if _, ok := seen[operation]; ok {
+			t.Errorf("duplicate %s", operation)
+		}
+		seen[operation] = stack
+	}})
+	if err != nil || len(seen) != 2 || !strings.Contains(seen["document.nodeType"], "__turboModule") {
+		t.Fatalf("gaps=%v err=%v", seen, err)
+	}
+}
 
 func TestTurbopackExecutesOnlyObservedEntryAndDependencies(t *testing.T) {
 	src := []byte(`(globalThis.TURBOPACK||(globalThis.TURBOPACK=[])).push(["static/chunks/main.js",

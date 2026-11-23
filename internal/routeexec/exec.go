@@ -46,6 +46,10 @@ type ExecOptions struct {
 	Timeout time.Duration
 	// MaxSourceBytes 超过这个体积不执行，默认 2MB。
 	MaxSourceBytes int
+	// Dependency limits bound observed Turbopack script loading. Zero keeps
+	// production defaults; offline replay may explicitly raise them.
+	MaxDependencyModules int
+	MaxDependencyBytes   int
 	// Modules contains already downloaded same-origin ESM dependencies. Execution
 	// never performs HTTP itself; a missing dependency keeps the existing stub.
 	SourceURL string
@@ -62,6 +66,9 @@ type ExecOptions struct {
 	// unavailable. The caller may resume this entry after normal downloading.
 	OnDependency     func(string)
 	OnDependencyFrom func(parent, dependency string)
+	// OnEnvironmentGap optionally reports use of the placeholder document.
+	// This diagnostic does not claim DOM or hydration support.
+	OnEnvironmentGap func(operation, stack string)
 }
 
 func (o ExecOptions) withDefaults() ExecOptions {
@@ -70,6 +77,12 @@ func (o ExecOptions) withDefaults() ExecOptions {
 	}
 	if o.MaxSourceBytes <= 0 {
 		o.MaxSourceBytes = 2 << 20
+	}
+	if o.MaxDependencyModules <= 0 {
+		o.MaxDependencyModules = 16
+	}
+	if o.MaxDependencyBytes <= 0 {
+		o.MaxDependencyBytes = 4 << 20
 	}
 	return o
 }
@@ -107,6 +120,15 @@ var __self = {
 globalThis.self = __self;
 globalThis.window = __self;
 globalThis.document = __stub;
+if(typeof __reportEnvironmentGap==="function") {
+  var __documentGapSeen=new Set();
+  globalThis.document=new Proxy(__stub,{get:function(target,key){
+    if(typeof key==="string"&&!__documentGapSeen.has(key)&&__documentGapSeen.size<128){
+      __documentGapSeen.add(key);__reportEnvironmentGap("document."+key,String(new Error().stack).slice(0,2048));
+    }
+    return Reflect.get(target,key);
+  }});
+}
 globalThis.location = __self.location;
 globalThis.navigator = __self.navigator;
 globalThis.XMLHttpRequest = __stub;
@@ -327,6 +349,9 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 	}
 
 	vm := newExecutionRuntime()
+	if opts.OnEnvironmentGap != nil {
+		_ = vm.Set("__reportEnvironmentGap", opts.OnEnvironmentGap)
+	}
 	var timedOut atomic.Bool
 	timer := time.AfterFunc(execRemaining(deadline), func() {
 		timedOut.Store(true)

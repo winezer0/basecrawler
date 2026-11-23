@@ -33,7 +33,13 @@ func installPromiseDiagnostics(vm *goja.Runtime) {
 		}
 		for _, promise := range order {
 			if pending[promise] {
-				reason := promise.Result().String()
+				value := promise.Result()
+				reason := value.String()
+				if object, ok := value.(*goja.Object); ok {
+					if stack := object.Get("stack"); stack != nil && !goja.IsUndefined(stack) && !goja.IsNull(stack) {
+						reason = stack.String()
+					}
+				}
 				if len(reason) > 2048 {
 					reason = reason[:2048]
 				}

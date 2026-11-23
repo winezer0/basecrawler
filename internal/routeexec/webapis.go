@@ -1,9 +1,8 @@
 package routeexec
 
 import (
+	"encoding/base64"
 	"github.com/dop251/goja"
-	"strings"
-	"unicode/utf8"
 )
 
 func newExecutionRuntime() *goja.Runtime {
@@ -20,22 +19,24 @@ func newExecutionRuntime() *goja.Runtime {
 		_ = console.Set(name, noConsoleOutput)
 	}
 	_ = vm.Set("console", console)
-	_ = vm.Set("__decodeUTF8", func(call goja.FunctionCall) goja.Value {
+	installTextDecoder(vm)
+	_ = vm.Set("__encodeBase64", func(call goja.FunctionCall) goja.Value {
 		raw, ok := call.Argument(0).Export().([]uint8)
-		if !ok {
-			panic(vm.NewTypeError("invalid byte buffer"))
+		if !ok || len(raw) > 4<<20 {
+			panic(vm.NewTypeError("invalid base64 input"))
 		}
-		if len(raw) > 4<<20 {
-			panic(vm.NewTypeError("TextDecoder input exceeds execution limit"))
+		return vm.ToValue(base64.StdEncoding.EncodeToString(raw))
+	})
+	_ = vm.Set("__decodeBase64", func(call goja.FunctionCall) goja.Value {
+		text := call.Argument(0).String()
+		if len(text) > 4<<20 {
+			panic(vm.NewTypeError("base64 input exceeds execution limit"))
 		}
-		if call.Argument(1).ToBoolean() && !utf8.Valid(raw) {
-			panic(vm.NewTypeError("invalid UTF-8"))
+		raw, err := base64.StdEncoding.DecodeString(text)
+		if err != nil {
+			panic(vm.NewTypeError("invalid base64 input"))
 		}
-		s := strings.ToValidUTF8(string(raw), "\uFFFD")
-		if !call.Argument(2).ToBoolean() {
-			s = strings.TrimPrefix(s, "\uFEFF")
-		}
-		return vm.ToValue(s)
+		return vm.ToValue(raw)
 	})
 	_ = vm.Set("__utf8Bytes", func(call goja.FunctionCall) goja.Value {
 		s := call.Argument(0).String()
@@ -50,6 +51,19 @@ func newExecutionRuntime() *goja.Runtime {
 // Bounded initialization APIs, not DOM rendering or a browser event loop.
 // Timers remain disabled by the existing execution prelude.
 const webAPIsSrc = `
+globalThis.btoa=function(value){
+  value=String(value);if(value.length>4194304)throw new RangeError("base64 input exceeds execution limit");
+  var bytes=new Uint8Array(value.length);
+  for(var i=0;i<value.length;i++){var code=value.charCodeAt(i);if(code>255)throw new TypeError("btoa requires a byte string");bytes[i]=code;}
+  return __encodeBase64(bytes);
+};
+globalThis.atob=function(value){
+  value=String(value).replace(/[\t\n\f\r ]/g,"");
+  if(value.length%4===0)value=value.replace(/={1,2}$/,"");
+  if(value.length%4===1||/[^A-Za-z0-9+/]/.test(value))throw new TypeError("invalid base64 input");
+  while(value.length%4)value+="=";
+  var bytes=__decodeBase64(value),out="";for(var i=0;i<bytes.length;i++)out+=String.fromCharCode(bytes[i]);return out;
+};
 // A bounded Performance subset used by application startup and router code.
 // Values are VM-local; marks never pretend to measure browser/network activity.
 var __performanceOrigin = Date.now(), __performanceLast = 0, __performanceEntries = [], __performanceMarks = Object.create(null);
@@ -97,17 +111,4 @@ globalThis.TextEncoder = class TextEncoder {
   get encoding() { return "utf-8"; }
   encode(input) { return new Uint8Array(__utf8Bytes(input===undefined?"":String(input))); }
 };
-globalThis.TextDecoder = class TextDecoder {
-  constructor(label,options) {
-    label=label===undefined?"utf-8":String(label).trim().toLowerCase();
-    if(!["utf-8","utf8","unicode-1-1-utf-8"].includes(label))throw new RangeError("unsupported encoding");
-    this.encoding="utf-8";this.fatal=!!(options&&options.fatal);this.ignoreBOM=!!(options&&options.ignoreBOM);
-  }
-  decode(input,options) {
-    if(options&&options.stream)throw new TypeError("streaming decode is unsupported");
-    var bytes=input===undefined?new Uint8Array(0):input instanceof ArrayBuffer?new Uint8Array(input):ArrayBuffer.isView(input)?new Uint8Array(input.buffer,input.byteOffset,input.byteLength):null;
-    if(!bytes)throw new TypeError("invalid byte buffer");
-    return __decodeUTF8(bytes,this.fatal,this.ignoreBOM);
-  }
-};
-`
+` + textDecoderSrc

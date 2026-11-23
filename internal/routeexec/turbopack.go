@@ -74,7 +74,7 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 		}
 		count++
 		size += len(body)
-		if count > 16 || size > 4<<20 || len(body) > opts.MaxSourceBytes {
+		if count > opts.MaxDependencyModules || size > opts.MaxDependencyBytes || len(body) > opts.MaxSourceBytes {
 			if opts.OnLimit != nil {
 				opts.OnLimit("module_dependency_limit")
 			}
