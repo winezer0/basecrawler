@@ -7,6 +7,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	parse2 "github.com/winezer0/basecrawler/parse"
 )
 
 func TestResourceGraphDoesNotHoldNextPageLayer(t *testing.T) {
@@ -248,6 +250,50 @@ func TestProtocolPrioritizesOneUnresolvedTreePerNextURLContext(t *testing.T) {
 	}
 	if ordered[21].source != "next-rsc:prefetch" || ordered[21].headers["Next-Url"] != "/blog" {
 		t.Fatalf("a second context's route tree did not receive its bounded slot: %+v", ordered[21])
+	}
+}
+
+func TestProtocolPromotesNextTreeOnlyAfterRouteGrowth(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	tree := func(token string) task {
+		t := priorityTask("/docs?_rsc="+token, "next-rsc:prefetch", false)
+		t.url.Scheme = "https"
+		t.url.Host = "example.test"
+		t.kind = "rsc"
+		t.headers = map[string]string{
+			"Next-Router-Segment-Prefetch": "/_tree",
+			"Next-Url":                     "/docs",
+		}
+		return t
+	}
+	pending := make([]task, 0, 33)
+	for i := 0; i < 30; i++ {
+		pending = append(pending, priorityTask(fmt.Sprintf("/docs/sibling-%02d", i), "a", false))
+	}
+	pending = append(pending, tree("first"), tree("second"), tree("third"))
+
+	first := c.prioritizeUnresolvedFlightTrees(pending)
+	if first[0].source != "next-rsc:prefetch" {
+		t.Fatalf("initial route tree was not prioritized: %+v", first[0])
+	}
+	remaining := first[1:] // The first tree has now been dispatched.
+	unchanged := c.prioritizeUnresolvedFlightTrees(remaining)
+	if unchanged[0].source == "next-rsc:prefetch" {
+		t.Fatalf("same-context tree was repeatedly promoted without route growth: %+v", unchanged[0])
+	}
+
+	key := "https://example.test\n/docs"
+	c.mu.Lock()
+	c.flightContexts[key].routes = []parse2.FlightRoute{{Segment: "/docs/__PAGE__"}}
+	c.mu.Unlock()
+	updated := c.prioritizeUnresolvedFlightTrees(unchanged)
+	if updated[0].source != "next-rsc:prefetch" {
+		t.Fatalf("next route tree was not promoted after route growth: %+v", updated[0])
 	}
 }
 

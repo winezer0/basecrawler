@@ -41,33 +41,34 @@ type Crawler struct {
 	// 与 frontier.seen（入队登记）独立：这里管「实际并发派发」。
 	dispatched map[string]struct{}
 
-	mu                 sync.Mutex
-	emitMu             sync.Mutex
-	fetched            int
-	routeExpanded      int
-	results            []Result
-	discoveries        map[string]struct{}
-	discoveryDropped   bool
-	completionMu       sync.Mutex
-	completionReasons  map[string]int
-	completionFinished bool
-	requestsAttempted  int
-	pendingRequests    map[string]PendingRequest
-	attemptedURLs      map[string]bool
-	requestAttempts    map[string]RequestAttempt
-	moduleBodies       map[string][]byte
-	moduleTasks        map[string]task
-	moduleBytes        int
-	schedulePages      int
-	scheduleBranches   map[string]int
-	protocolBranches   map[string]int
-	flightContexts     map[string]*flightContext
-	apiPending         []Result
-	apiContexts        map[string]string
-	routeContexts      []*url.URL
-	sveltePages        map[string]map[string]*url.URL
-	svelteManifests    map[string]*parse2.SvelteManifest
-	svelteIssued       map[string]bool
+	mu                  sync.Mutex
+	emitMu              sync.Mutex
+	fetched             int
+	routeExpanded       int
+	results             []Result
+	discoveries         map[string]struct{}
+	discoveryDropped    bool
+	completionMu        sync.Mutex
+	completionReasons   map[string]int
+	completionFinished  bool
+	requestsAttempted   int
+	pendingRequests     map[string]PendingRequest
+	attemptedURLs       map[string]bool
+	requestAttempts     map[string]RequestAttempt
+	moduleBodies        map[string][]byte
+	moduleTasks         map[string]task
+	moduleBytes         int
+	schedulePages       int
+	scheduleBranches    map[string]int
+	protocolBranches    map[string]int
+	flightContexts      map[string]*flightContext
+	flightRouteRevision uint64
+	apiPending          []Result
+	apiContexts         map[string]string
+	routeContexts       []*url.URL
+	sveltePages         map[string]map[string]*url.URL
+	svelteManifests     map[string]*parse2.SvelteManifest
+	svelteIssued        map[string]bool
 }
 
 // task 是一个待抓取项。来源字段会一路带到结果里，
@@ -377,7 +378,10 @@ func (c *Crawler) runLevelWithRSCContinuations(ctx context.Context, tasks []task
 	} else {
 		pending = orderTasks(pending)
 	}
-	pending = c.prioritizeUnresolvedFlightTrees(pending)
+	c.mu.Lock()
+	prioritizedRouteRevision := c.flightRouteRevision
+	c.mu.Unlock()
+	pending = interleaveRSCPageSegments(c.prioritizeUnresolvedFlightTrees(pending))
 
 	wave := 5 * c.opts.Concurrency
 	if wave > 40 {
@@ -422,10 +426,20 @@ func (c *Crawler) runLevelWithRSCContinuations(ctx context.Context, tasks []task
 			}
 			pending = append(segments, pending...)
 		}
+
+		c.mu.Lock()
+		routeRevision := c.flightRouteRevision
+		c.mu.Unlock()
+		if routeRevision != prioritizedRouteRevision {
+			pending = interleaveRSCPageSegments(c.prioritizeUnresolvedFlightTrees(pending))
+			prioritizedRouteRevision = routeRevision
+		}
 	}
 	return next
 }
 
+// reserveDispatch records a URL when it is actually handed to a fetch worker.
+// The seen frontier may be populated much earlier by parsers and queue merging.
 func (c *Crawler) reserveDispatch(u *url.URL) bool {
 	if u == nil {
 		return false

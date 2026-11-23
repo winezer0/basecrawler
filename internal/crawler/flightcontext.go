@@ -9,19 +9,21 @@ import (
 )
 
 type flightContext struct {
-	observed []base.Request
-	routes   []parse2.FlightRoute
-	seen     map[string]bool
-	issued   map[string]bool
+	observed          []base.Request
+	routes            []parse2.FlightRoute
+	seen              map[string]bool
+	issued            map[string]bool
+	treePrioritized   bool
+	treePriorityRoute int
 }
 
-// prioritizeUnresolvedFlightTrees moves one observed _tree request per
-// Next-Url context near the front of a breadth-first layer. Its response can
-// reveal exact page-segment requests, so a broad link frontier must not delay
-// all route-contract discovery until the next depth.
+// prioritizeUnresolvedFlightTrees promotes one _tree request per Next-Url
+// context initially, then promotes another only after a response adds routes.
+// Its response can reveal exact page-segment requests, so a broad link frontier
+// must not delay route-contract discovery until the next depth.
 func (c *Crawler) prioritizeUnresolvedFlightTrees(in []task) []task {
 	var trees, others []task
-	resolvedByContext := map[string]bool{}
+	promoteByContext := map[string]bool{}
 	knownContext := map[string]bool{}
 	prioritizedContext := map[string]bool{}
 	for _, t := range in {
@@ -32,12 +34,26 @@ func (c *Crawler) prioritizeUnresolvedFlightTrees(in []task) []task {
 		key := t.url.Scheme + "://" + t.url.Host + "\n" + t.headers["Next-Url"]
 		if !knownContext[key] {
 			c.mu.Lock()
+			if c.flightContexts == nil {
+				c.flightContexts = map[string]*flightContext{}
+			}
 			context := c.flightContexts[key]
-			resolvedByContext[key] = context != nil && len(context.routes) > 0
+			if context == nil && len(c.flightContexts) < 32 {
+				context = &flightContext{seen: map[string]bool{}, issued: map[string]bool{}}
+				c.flightContexts[key] = context
+			}
+			if context != nil {
+				routeCount := len(context.routes)
+				promoteByContext[key] = !context.treePrioritized || routeCount > context.treePriorityRoute
+				if promoteByContext[key] {
+					context.treePrioritized = true
+					context.treePriorityRoute = routeCount
+				}
+			}
 			c.mu.Unlock()
 			knownContext[key] = true
 		}
-		if !resolvedByContext[key] && !prioritizedContext[key] {
+		if promoteByContext[key] && !prioritizedContext[key] {
 			trees = append(trees, t)
 			prioritizedContext[key] = true
 		} else {
@@ -101,6 +117,7 @@ func (c *Crawler) captureFlightContext(reqs []base.Request, res *fetcher.Respons
 				}
 				if !found && len(context.routes) < 32 {
 					context.routes = append(context.routes, route)
+					c.flightRouteRevision++
 				}
 			}
 		}
