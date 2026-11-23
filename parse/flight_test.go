@@ -46,6 +46,27 @@ func TestFlightRecordsAndLengthPrefixedText(t *testing.T) {
 	}
 }
 
+func TestFlightSourceFilenamesAreCluesUnlessTheyAreURLFields(t *testing.T) {
+	body := []byte(`0:{"filename":"/app/page.tsx","source":"/app/lib/data.ts","href":"/linked/page.tsx","url":"/api/live","payload":"/api/from-payload"}`)
+	got := ParseFlight(body)
+	byURL := make(map[string]base.Request, len(got))
+	for _, request := range got {
+		byURL[request.Raw] = request
+	}
+	for _, raw := range []string{"/app/page.tsx", "/app/lib/data.ts"} {
+		request, ok := byURL[raw]
+		if !ok || request.Confidence != "clue" || request.Evidence != "source-file-metadata" {
+			t.Errorf("source-file field should remain a clue: %q got %+v", raw, request)
+		}
+	}
+	for _, raw := range []string{"/linked/page.tsx", "/api/live", "/api/from-payload"} {
+		request, ok := byURL[raw]
+		if !ok || request.Confidence != "" {
+			t.Errorf("URL field or ordinary payload URL should remain fetchable: %q got %+v", raw, request)
+		}
+	}
+}
+
 func TestFlightBinaryPayloadCannotForgeModelRecords(t *testing.T) {
 	for _, tag := range "AOobUSsLlGgMmV" {
 		payload := "\n3:{\"href\":\"/fake\"}\n"

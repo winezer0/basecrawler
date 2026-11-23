@@ -76,6 +76,18 @@ var dataAttrSkipped = map[string]bool{
 	"data-v-app":     true,
 }
 
+// dataAttrEvidence distinguishes filename metadata from request-shaped data.
+// A filename describes a source file; the browser does not fetch it because
+// the value appears in a data-* attribute.
+func dataAttrEvidence(key string) (string, string) {
+	normalized := strings.ReplaceAll(strings.ToLower(key), "-", "")
+	normalized = strings.ReplaceAll(normalized, "_", "")
+	if strings.Contains(normalized, "filename") {
+		return "clue", "filename-metadata"
+	}
+	return "", ""
+}
+
 // dataAttrRequests 收集 data-* 属性里形似地址的值。
 //
 // 与 tagAttrMap 里显式列出的 data-src / data-original 并存：
@@ -104,8 +116,10 @@ func dataAttrRequests(n *html.Node, tag string) []Request {
 		if !base.PathShaped(v) {
 			continue
 		}
+		confidence, evidence := dataAttrEvidence(key)
 		out = append(out, Request{
 			Raw: v, Method: http.MethodGet, Source: tag, Attribute: key, Tag: tag,
+			Confidence: confidence, Evidence: evidence,
 		})
 	}
 	return out

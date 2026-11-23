@@ -85,3 +85,58 @@ func TestIsAPIPathLiteral(t *testing.T) {
 		}
 	}
 }
+
+func TestUncalledASTExpressionIsClueButExplicitRequestStillRuns(t *testing.T) {
+	opts := testNoProbeOptions()
+	opts.NoiseFilter = true
+	var results []Result
+	opts.OnResult = func(r Result) { results = append(results, r) }
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	baseURL, _ := url.Parse("https://example.test/")
+	c.frontier.AddSeed(baseURL)
+	tasks := c.toTasks([]base.Request{
+		{Raw: "/api/maybe", Source: "js-ast:goja", Evidence: "expression", Confidence: "certain"},
+		{Raw: "/api/maybe", Source: "js-ast:goja", Evidence: "request-call", Confidence: "certain"},
+	}, baseURL, 1, baseURL.String())
+	if len(tasks) != 1 || tasks[0].evidence != "request-call" {
+		t.Fatalf("only the explicit request sink should be scheduled: %+v", tasks)
+	}
+	if len(results) != 1 || results[0].Confidence != "clue" || results[0].Evidence != "expression" {
+		t.Fatalf("unbound expression should remain visible as a clue: %+v", results)
+	}
+}
+
+func TestRouteTemplateFromAnySourceIsNotQueued(t *testing.T) {
+	opts := testNoProbeOptions()
+	opts.NoiseFilter = true
+	var results []Result
+	opts.OnResult = func(r Result) { results = append(results, r) }
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	baseURL, _ := url.Parse("https://example.test/")
+	c.frontier.AddSeed(baseURL)
+	tasks := c.toTasks([]base.Request{{Raw: "/conf/2024/:path*", Source: "json"}}, baseURL, 1, baseURL.String())
+	if len(tasks) != 0 {
+		t.Fatalf("route template should not be dispatched: %+v", tasks)
+	}
+	if len(results) != 1 || results[0].Kind != "route" || results[0].Confidence != "clue" {
+		t.Fatalf("route template should remain visible as a clue: %+v", results)
+	}
+	if _, ok := c.frontier.Push("/conf/2024/:path*", baseURL); !ok {
+		t.Fatal("deferred route template should not reserve its frontier URL")
+	}
+
+	queryTask := c.toTasks([]base.Request{{Raw: "/search?filter=:name", Source: "json"}}, baseURL, 1, baseURL.String())
+	if len(queryTask) != 1 {
+		t.Fatalf("colon in an ordinary query value should not be treated as a route template: %+v", queryTask)
+	}
+}

@@ -798,6 +798,13 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		}
 		// 复用解析器里的统一静态资源后缀表，在登记 frontier 之前过滤，
 		// 使 HTML/CSS/AST/source map 等来源遵循同一规则且不占 MaxSeen。
+		if c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") &&
+			r.Evidence == "expression" && r.Confidence != "template" {
+			// A reconstructed string with no recognized request/navigation sink is
+			// useful evidence, but does not prove the browser requests that URL.
+			r.Confidence = "clue"
+		}
+		routeTemplate := isRouteTemplateCandidate(r.Raw, r.Kind)
 		sourceModuleLiteral := c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") &&
 			r.Evidence == "literal" && crawlpolicy.SourceModulePath(r.Raw)
 		apiPathLiteral := strings.HasPrefix(r.Source, "js-ast:") &&
@@ -857,7 +864,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// POST/DELETE variants sharing a path with GET.
 		var u *url.URL
 		var ok bool
-		if r.Confidence == "template" || r.Method != "" && r.Method != "GET" {
+		if r.Confidence == "template" || r.Method != "" && r.Method != "GET" || routeTemplate {
 			u, ok = c.frontier.Resolve(r.Raw, baseURL)
 		} else {
 			u, ok = c.frontier.Push(r.Raw, baseURL)
@@ -900,7 +907,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// 带参数占位的前端路由（/user/:id、/files/*）只报告形状，不发请求：
 		// SPA 上它们会返回同一个 index.html，把首页重复抓 N 次；
 		// 传统站点上则是一串 404。两者都只是浪费配额。
-		if r.Kind == "route" && (strings.Contains(r.Raw, ":") || strings.Contains(r.Raw, "*")) {
+		if routeTemplate {
 			c.emit(Result{
 				URL:        u.String(),
 				Method:     r.Method,
@@ -914,7 +921,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			// 开关打开时用占位值展开一次。静态爬取拿不到参数取值，
 			// 但 `/user/1` 这类地址往往与真实记录走同一套模板，
 			// 从而把内页背后的接口调用暴露出来。配额由 MaxRouteExpand 限制。
-			if c.opts.RouteExpand && c.reserveRouteExpand() {
+			if r.Kind == "route" && c.opts.RouteExpand && c.reserveRouteExpand() {
 				if ep, ok := crawlpolicy.ExpandRoutePath(u.Path); ok {
 					if eu, ok := c.frontier.Push(ep, baseURL); ok {
 						next = append(next, task{
@@ -1007,6 +1014,14 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		})
 	}
 	return next
+}
+
+func isRouteTemplateCandidate(raw, kind string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	return crawlpolicy.HasRouteParam(u.Path) || kind == "route" && strings.Contains(u.Path, "*")
 }
 
 func isAPIPathLiteral(raw string) bool {

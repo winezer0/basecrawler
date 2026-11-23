@@ -59,6 +59,30 @@ func TestDataAttrCarriers(t *testing.T) {
 	}
 }
 
+func TestFilenameDataAttributeIsClueNotFetchableURL(t *testing.T) {
+	const body = `<div data-agent-filename="/app/page.tsx"></div>
+<div data-file-url="/downloads/report.csv"></div>`
+	got := FromHTML(parseHTML(t, body), DefaultOptions())
+	var filename, fileURL bool
+	for _, request := range got {
+		switch request.Attribute {
+		case "data-agent-filename":
+			filename = true
+			if request.Confidence != "clue" || request.Evidence != "filename-metadata" {
+				t.Errorf("filename metadata should remain evidence without being fetchable: %+v", request)
+			}
+		case "data-file-url":
+			fileURL = true
+			if request.Confidence != "" {
+				t.Errorf("URL-valued data attribute should remain fetchable: %+v", request)
+			}
+		}
+	}
+	if !filename || !fileURL {
+		t.Fatalf("expected to retain both data-attribute findings, got %+v", got)
+	}
+}
+
 func TestDataAPIAttributePairsBecomeEndpointCandidates(t *testing.T) {
 	const body = `<runtime-action data-api-root="api" data-api-name="shadow"></runtime-action>
 <button data-api-root="api" data-api-name="frame"></button>

@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/winezer0/basecrawler/base"
+	"github.com/winezer0/basecrawler/internal/jsext"
 	"golang.org/x/net/html"
 )
 
@@ -87,12 +88,63 @@ func NextFlightRequests(doc *html.Node, links []base.Request, current *url.URL, 
 func ParseFlight(body []byte) []base.Request {
 	var out []base.Request
 	visitFlightModels(body, func(_ string, line []byte) {
-		for _, r := range FromJSON(line) {
+		for _, r := range fromFlightModelJSON(line) {
 			r.Source = "next-rsc:model"
 			out = append(out, r)
 		}
 	})
 	return out
+}
+
+func fromFlightModelJSON(body []byte) []base.Request {
+	var value any
+	if len(body) == 0 || json.Unmarshal(body, &value) != nil {
+		return nil
+	}
+	var out []base.Request
+	walkFlightModelJSON(value, &out, 0, "")
+	return out
+}
+
+func walkFlightModelJSON(value any, out *[]base.Request, depth int, field string) {
+	if depth > 24 || len(*out) >= maxJSONURLs {
+		return
+	}
+	switch item := value.(type) {
+	case map[string]any:
+		for key, child := range item {
+			walkFlightModelJSON(child, out, depth+1, key)
+			if len(*out) >= maxJSONURLs {
+				return
+			}
+		}
+	case []any:
+		for _, child := range item {
+			walkFlightModelJSON(child, out, depth+1, field)
+			if len(*out) >= maxJSONURLs {
+				return
+			}
+		}
+	case string:
+		if !base.JSONURL(item) {
+			return
+		}
+		request := base.Request{Raw: item, Method: "GET"}
+		if jsext.IsSourceModulePath(item) && !flightURLField(field) {
+			request.Confidence = "clue"
+			request.Evidence = "source-file-metadata"
+		}
+		*out = append(*out, request)
+	}
+}
+
+func flightURLField(field string) bool {
+	switch strings.ToLower(field) {
+	case "action", "endpoint", "href", "link", "src", "uri", "url":
+		return true
+	default:
+		return false
+	}
 }
 
 func visitFlightModels(body []byte, visit func(string, []byte)) {
