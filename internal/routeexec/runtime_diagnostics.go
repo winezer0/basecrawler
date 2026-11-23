@@ -29,6 +29,17 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 			}
 		})
 	}
+	failures := []map[string]any{}
+	failureSeen := map[string]bool{}
+	_ = vm.Set("__executionReportedFailures", func() []map[string]any { return failures })
+	_ = vm.Set("__executionReportedFatalReason", func() string {
+		for _, failure := range failures {
+			if !failure["geometry_pending"].(bool) {
+				return failure["message"].(string)
+			}
+		}
+		return ""
+	})
 	reported := ""
 	reportedGeometry := false
 	_ = vm.Set("__executionReportedReason", func() string { return reported })
@@ -56,6 +67,20 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 			parts = append(parts, text)
 		}
 		message := strings.Join(parts, " ")
+		if kind == "reportError" && message != "" {
+			geometry := false
+			for _, value := range args {
+				geometry = geometry || isGeometryValue(value)
+			}
+			key := message
+			if geometry {
+				key = "geometry:" + key
+			}
+			if !failureSeen[key] && len(failures) < 32 {
+				failureSeen[key] = true
+				failures = append(failures, map[string]any{"kind": "reported_error", "message": message, "geometry_pending": geometry})
+			}
+		}
 		if kind == "reportError" && reported == "" {
 			reported = message
 			for _, value := range args {
@@ -84,6 +109,7 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 // Called after the loader's RunString returns and Goja drains its microtasks.
 // Pending timer work is evidence of incomplete execution, not an empty success.
 func reportRuntimeState(vm *goja.Runtime, opts ExecOptions) {
+	reportExecutionFailures(vm, opts)
 	if opts.OnRuntimeState == nil {
 		return
 	}

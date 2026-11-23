@@ -20,7 +20,7 @@ function __flowFrame(node){
  __flowReset();if(__flowFrames.has(node))return __flowFrames.get(node);
  return __flowGuard(node,()=>{
   var display=__flowDisplay(node),position=__geometryStyle(node,"position");
-  if(!/^(block|flow-root|flex|grid)$/.test(display))__geometryUnknown("layout mode "+display+" on "+node.localName+"."+node.className.slice(0,120));
+  if(!/^(block|flow-root|flex|grid)$/.test(display))__geometryUnknown("layout mode "+display+" on "+node.localName+"."+(node.getAttribute("class")||"").slice(0,120));
   if(!/^(static|relative|sticky)$/.test(position))__geometryUnknown("flow position "+position);
   if(__geometryStyle(node,"float")!=="none"||__geometryStyle(node,"clear")!=="none"||__geometryStyle(node,"writing-mode")!=="horizontal-tb"||__geometryStyle(node,"direction")!=="ltr")__geometryUnknown("float, clearance or writing direction");
   var root=node===document.documentElement,parent=root?null:__flowParent(node),pf=root?{x:0,y:0,contentX:0,contentY:0,contentWidth:innerWidth}:__flowFrame(parent);

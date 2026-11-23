@@ -143,13 +143,23 @@ func installFontMetrics(vm *goja.Runtime, opts ExecOptions, faces func() []obser
 }
 
 const intrinsicTextSrc = `
+function __textInputFailure(node,blockers,inputs){
+ __flowStack.push({node,phase:"text metrics"});
+ try{__geometryUnknown("text input: "+blockers.map(item=>item.code).join(", "),{operation:"text_measurement",inputs,blockers});}finally{__flowStack.pop();}
+}
 function __intrinsicText(node){
- var style=name=>__geometryStyle(node,name),text=node.childNodes.filter(n=>n.nodeType===3).map(n=>n.data).join("");
- if(node.children.length)__geometryUnknown("mixed inline formatting");
- if(style("white-space")!=="normal"||style("text-transform")!=="none"||style("letter-spacing")!=="normal"||style("word-spacing")!=="normal"||style("font-kerning")!=="none"||style("font-variant-ligatures")!=="none"||!/^(normal|400)$/.test(style("font-weight"))||style("font-style")!=="normal")__geometryUnknown("text shaping or spacing");
- text=text.replace(/[\t\n\f\r ]+/g," ").trim();var size=__flowLength(style("font-size")),maximum=0,total=0;
- for(const word of [text,...text.split(" ")]){var metrics=__measureObservedText(style("font-family"),word,size);if(metrics.dependency)__captureRequest("GET",metrics.dependency,undefined,"font");if(metrics.error)__geometryUnknown(metrics.error);if(word===text)total=metrics.width;else maximum=Math.max(maximum,metrics.width);}
- var line=style("line-height");if(line==="normal")__geometryUnknown("normal line-height font metrics");var lineHeight=/^[\d.]+$/.test(line)?Number(line)*size:__flowLength(line);if(lineHeight<0)__geometryUnknown("negative line height");
+ var names=["font-family","font-size","font-weight","font-style","font-kerning","font-variant-ligatures","white-space","text-transform","letter-spacing","word-spacing","line-height"],inputs={},blockers=[];
+ for(const name of names){try{inputs[name]=__geometryStyle(node,name);}catch(error){blockers.push({code:"computed_style",property:name,error:String(error).slice(0,300)});}}
+ var text=node.childNodes.filter(n=>n.nodeType===3).map(n=>n.data).join("");
+ if(node.children.length)blockers.push({code:"mixed_inline_formatting",children:node.children.length});
+ var supported={"white-space":["normal"],"text-transform":["none"],"letter-spacing":["normal"],"word-spacing":["normal"],"font-kerning":["none"],"font-variant-ligatures":["none"],"font-weight":["normal","400"],"font-style":["normal"]};
+ for(const name of Object.keys(supported))if(inputs[name]!==undefined&&!supported[name].includes(inputs[name]))blockers.push({code:name.replace(/-/g,"_"),property:name,value:inputs[name].slice(0,256),supported:supported[name]});
+ if(inputs["font-size"]!==undefined&&!/^(?:0|(?:\d*\.)?\d+(?:px|rem|vw|vh))$/.test(inputs["font-size"]))blockers.push({code:"font_size_unit",property:"font-size",value:inputs["font-size"]});
+ if(inputs["line-height"]==="normal")blockers.push({code:"normal_line_height",property:"line-height",value:"normal"});
+ if(blockers.length)__textInputFailure(node,blockers,inputs);
+ text=text.replace(/[\t\n\f\r ]+/g," ").trim();var size=__flowLength(inputs["font-size"]),maximum=0,total=0;
+ for(const word of [text,...text.split(" ")]){var metrics=__measureObservedText(inputs["font-family"],word,size);if(metrics.dependency)__captureRequest("GET",metrics.dependency,undefined,"font");if(metrics.error)__textInputFailure(node,[{code:metrics.dependency?"font_response":"font_metrics",error:metrics.error,dependency:metrics.dependency||null}],inputs);if(word===text)total=metrics.width;else maximum=Math.max(maximum,metrics.width);}
+ var line=inputs["line-height"],lineHeight=/^[\d.]+$/.test(line)?Number(line)*size:__flowLength(line);if(lineHeight<0)__textInputFailure(node,[{code:"negative_line_height",value:line}],inputs);
  return {minimum:Math.max(maximum,text.includes(" ")?0:total),maximum:total,lineHeight,text};
 }
 `

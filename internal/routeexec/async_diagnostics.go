@@ -29,6 +29,51 @@ func installPromiseDiagnostics(vm *goja.Runtime) {
 			delete(pending, promise)
 		}
 	})
+	_ = vm.Set("__executionUnhandledFailures", func() []map[string]any {
+		failures := []map[string]any{}
+		seen := map[string]bool{}
+		for _, promise := range order {
+			if !pending[promise] {
+				continue
+			}
+			reason := promise.Result().String()
+			if object, ok := promise.Result().(*goja.Object); ok {
+				if stack := object.Get("stack"); stack != nil && !goja.IsUndefined(stack) && !goja.IsNull(stack) {
+					reason = stack.String()
+				}
+			}
+			if len(reason) > 2048 {
+				reason = reason[:2048]
+			}
+			geometry := isGeometryValue(promise.Result())
+			key := reason
+			if geometry {
+				key = "geometry:" + key
+			}
+			if seen[key] {
+				continue
+			}
+			seen[key] = true
+			failures = append(failures, map[string]any{"kind": "unhandled_rejection", "message": reason, "geometry_pending": geometry})
+			if len(failures) >= 32 {
+				break
+			}
+		}
+		return failures
+	})
+	_ = vm.Set("__executionUnhandledFatalReason", func() string {
+		for _, promise := range order {
+			if pending[promise] && !isGeometryValue(promise.Result()) {
+				reason := promise.Result().String()
+				if len(reason) > 2048 {
+					reason = reason[:2048]
+				}
+				return reason
+			}
+		}
+		return ""
+	})
+
 	_ = vm.Set("__executionUnhandledReason", func() string {
 		if overflow {
 			return "promise diagnostics execution limit"
@@ -142,6 +187,18 @@ func executionEnvironmentError(vm *goja.Runtime) error {
 }
 
 func executionPromiseError(vm *goja.Runtime) error {
+	for _, name := range []string{"__executionReportedFatalReason", "__executionUnhandledFatalReason"} {
+		if fn, ok := goja.AssertFunction(vm.Get(name)); ok {
+			value, err := fn(goja.Undefined())
+			if err != nil {
+				return err
+			}
+			if value.String() != "" {
+				return fmt.Errorf("%w: %s", ErrReportedRuntime, value.String())
+			}
+		}
+	}
+
 	geometryPending := ""
 	if fn, ok := goja.AssertFunction(vm.Get("__executionReportedReason")); ok {
 		value, err := fn(goja.Undefined())

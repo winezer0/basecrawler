@@ -48,7 +48,7 @@ class DOMNode extends EventTarget {
   remove(){if(this.parentNode)this.parentNode.removeChild(this);}
   append(){for(const value of arguments)this.appendChild(value instanceof DOMNode?value:this.ownerDocument.createTextNode(String(value)));}
   cloneNode(deep){
-    var copy=this.nodeType===1?this.ownerDocument.createElementNS(this.namespaceURI,this.localName):this.nodeType===3?this.ownerDocument.createTextNode(this.data):this.nodeType===8?this.ownerDocument.createComment(this.data):this.nodeType===11?this.ownerDocument.createDocumentFragment():null;
+    var copy=this.nodeType===1?this.ownerDocument.createElementNS(this.namespaceURI,(this.prefix?this.prefix+":":"")+this.localName):this.nodeType===3?this.ownerDocument.createTextNode(this.data):this.nodeType===8?this.ownerDocument.createComment(this.data):this.nodeType===11?this.ownerDocument.createDocumentFragment():null;
     if(!copy)return __domUnsupported("cloneNode:"+this.nodeType);
     if(this.nodeType===1)for(const key of Object.keys(this.__attrs))copy.setAttribute(key,this.__attrs[key]);
     if(deep)for(const child of this.childNodes)copy.appendChild(child.cloneNode(true));return copy;

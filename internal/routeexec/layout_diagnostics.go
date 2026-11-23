@@ -2,16 +2,16 @@ package routeexec
 
 const layoutDiagnosticsSrc = `
 var __flowStack=[];
-function __reportLayoutFailure(reason){
+function __reportLayoutFailure(reason,details){
  if(typeof __reportLayoutBlocker!=="function")return;
- var properties=["display","position","width","height","min-width","max-width","grid-template-columns","grid-template-rows","grid-auto-columns","grid-auto-rows","font-family","font-size","font-weight","white-space","flex-direction","flex-wrap","flex-grow","flex-shrink","flex-basis","justify-content","align-items","align-self","order"],dependencies=[];
+ var properties=["display","position","width","height","min-width","max-width","grid-template-columns","grid-template-rows","grid-auto-columns","grid-auto-rows","font-family","font-size","font-weight","font-style","font-kerning","font-variant-ligatures","letter-spacing","word-spacing","text-transform","line-height","white-space","flex-direction","flex-wrap","flex-grow","flex-shrink","flex-basis","justify-content","align-items","align-self","order"],dependencies=[];
  for(const entry of __flowStack.slice(-16)){
   var node=entry.node;if(!node)continue;var cache=__styleResolved.get(node),evidence=__styleEvidenceMap.get(node),styles={};
   for(const name of properties){var key="specified:"+name;if(cache&&cache.version===__domMutations&&cache.values.has(key))styles[name]={value:cache.values.get(key),rule:evidence&&evidence.version===__domMutations?evidence.values.get(name)||null:null};}
   var path=[],parent=node;for(var i=0;parent&&i<8;i++,parent=parent.parentElement)path.push(parent.localName+(parent.id?"#"+parent.id:""));
-  dependencies.push({phase:entry.phase,node_id:node.__styleId||null,tag:node.localName,id:node.id,classes:node.className.slice(0,600),dom_path:path.reverse().join(" > "),styles});
+  dependencies.push({phase:entry.phase,node_id:node.__styleId||null,tag:node.localName,id:node.id,classes:(node.getAttribute("class")||"").slice(0,600),dom_path:path.reverse().join(" > "),styles});
  }
  var category=/cyclic/.test(reason)?"dependency_cycle":/font|text|shaping/.test(reason)?"font_or_text_input":/limit/.test(reason)?"execution_limit":"layout_algorithm";
- __reportLayoutBlocker(JSON.stringify({reason,category,dependencies}));
+ __reportLayoutBlocker(JSON.stringify({reason,category,details:details||null,dependencies}));
 }
 `

@@ -3,12 +3,12 @@ package routeexec
 const domElementsSrc = `
 class DOMElement extends DOMNode {
   constructor(name,owner,namespace){
-    namespace=namespace||"http://www.w3.org/1999/xhtml";name=String(name);
+    namespace=namespace===undefined?"http://www.w3.org/1999/xhtml":namespace;name=String(name);
     super(1,namespace==="http://www.w3.org/1999/xhtml"?name.toUpperCase():name,owner);
-    this.localName=namespace==="http://www.w3.org/1999/xhtml"?name.toLowerCase():name;this.tagName=this.nodeName;this.namespaceURI=namespace;this.__attrs=Object.create(null);
+    var parts=name.split(":");this.prefix=parts.length===2?parts[0]:null;this.localName=parts[parts.length-1];if(namespace==="http://www.w3.org/1999/xhtml")this.localName=this.localName.toLowerCase();this.tagName=this.nodeName;this.namespaceURI=namespace;this.__attrs=Object.create(null);
     this.__style=__createInlineStyle(this);
     var element=this;
-    this.classList={contains:function(token){return element.className.split(/\s+/).includes(String(token));},add:function(){var tokens=element.className.split(/\s+/).filter(Boolean);for(const token of arguments){if(!token||/\s/.test(token))throw new Error("InvalidCharacterError");if(!tokens.includes(String(token)))tokens.push(String(token));}element.className=tokens.join(" ");},remove:function(){var remove=Array.from(arguments).map(String);element.className=element.className.split(/\s+/).filter(token=>!remove.includes(token)).join(" ");},toggle:function(token,force){var exists=this.contains(token),add=force===undefined?!exists:!!force;if(add)this.add(token);else this.remove(token);return add;}};
+    this.classList={contains:function(token){return (element.getAttribute("class")||"").split(/\s+/).includes(String(token));},add:function(){var tokens=(element.getAttribute("class")||"").split(/\s+/).filter(Boolean);for(const token of arguments){if(!token||/\s/.test(token))throw new Error("InvalidCharacterError");if(!tokens.includes(String(token)))tokens.push(String(token));}element.setAttribute("class",tokens.join(" "));},remove:function(){var remove=Array.from(arguments).map(String);element.setAttribute("class",(element.getAttribute("class")||"").split(/\s+/).filter(token=>!remove.includes(token)).join(" "));},toggle:function(token,force){var exists=this.contains(token),add=force===undefined?!exists:!!force;if(add)this.add(token);else this.remove(token);return add;}};
   }
   __attributeName(name){name=String(name);return this.namespaceURI==="http://www.w3.org/1999/xhtml"?name.toLowerCase():name;}
   get style(){return this.__style;}set style(value){this.__style.cssText=value;}
@@ -61,7 +61,8 @@ class DOMElement extends DOMNode {
   set innerHTML(value){var records=JSON.parse(__parseDocumentFragment(value===null?"":String(value),this.localName,this.namespaceURI)),fragment=this.ownerDocument.createDocumentFragment();__domMaterialize(records,this.ownerDocument,fragment);this.textContent="";this.appendChild(fragment);}
   get outerHTML(){return __domSerialize(this);}
 }
-class DOMIFrameElement extends DOMElement {constructor(owner){super("iframe",owner,"http://www.w3.org/1999/xhtml");}}
+` + svgElementsSrc + `
+class DOMIFrameElement extends DOMHTMLElement {constructor(owner,name="iframe"){super(name,owner);}}
 class DOMShadowRoot extends DOMNode {
  constructor(host,mode){super(11,"#document-fragment",host.ownerDocument);this.host=host;this.mode=mode;}
  querySelector(selector){return __domQuery(this,selector,true);}
@@ -83,7 +84,7 @@ class DOMDocument extends DOMNode {
   get links(){return this.querySelectorAll("a[href],area[href]");}
   get currentScript(){return null;}
   createElement(name){name=String(name);if(!/^[A-Za-z][\w.-]*$/.test(name))throw new Error("InvalidCharacterError");return this.createElementNS("http://www.w3.org/1999/xhtml",name.toLowerCase());}
-  createElementNS(namespace,name){return namespace==="http://www.w3.org/1999/xhtml"&&name==="iframe"?new DOMIFrameElement(this):new DOMElement(name,this,namespace);}
+  createElementNS(namespace,name){return __createNamespacedElement(this,namespace,name);}
   createTextNode(data){return new DOMText(String(data),this);}
   createComment(data){return new DOMCharacterData(8,String(data),this);}
   createDocumentFragment(){return new DOMNode(11,"#document-fragment",this);}
@@ -100,8 +101,8 @@ function __domSerialize(node){
   if(node.nodeType===3)return node.parentElement&&/^(script|style)$/.test(node.parentElement.localName)?node.data:escape(node.data,false);
   if(node.nodeType===8)return "<!--"+node.data+"-->";if(node.nodeType===10)return "<!DOCTYPE "+node.nodeName+">";
   if(node.nodeType!==1)return node.childNodes.map(__domSerialize).join("");
-  var out="<"+node.localName;for(const name of node.getAttributeNames())out+=" "+name+'="'+escape(node.getAttribute(name),true)+'"';out+=">";
-  if(!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/.test(node.localName))out+=node.childNodes.map(__domSerialize).join("")+"</"+node.localName+">";return out;
+  var qualified=(node.prefix?node.prefix+":":"")+node.localName,out="<"+qualified;for(const name of node.getAttributeNames())out+=" "+name+'="'+escape(node.getAttribute(name),true)+'"';out+=">";
+  if(!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/.test(node.localName))out+=node.childNodes.map(__domSerialize).join("")+"</"+qualified+">";return out;
 }
 `
 
@@ -125,7 +126,8 @@ __domMaterialize(__snapshotRecords,__observedDOMDocument,__observedDOMDocument);
 __observedDOMDocument.__baseURI=__observedDocumentBase||__observedDOMDocument.URL;
 if(!__observedDocumentBase){var __baseElement=__observedDOMDocument.querySelector("base[href]");if(__baseElement)try{__observedDOMDocument.__baseURI=new URL(__baseElement.getAttribute("href"),__observedDOMDocument.URL).href;}catch(error){}}
 globalThis.document=window.document=self.document=__observedDOMDocument;
-globalThis.Node=window.Node=DOMNode;globalThis.Element=window.Element=DOMElement;globalThis.HTMLElement=window.HTMLElement=DOMElement;
+globalThis.Node=window.Node=DOMNode;globalThis.Element=window.Element=DOMElement;globalThis.HTMLElement=window.HTMLElement=DOMHTMLElement;
+globalThis.SVGElement=window.SVGElement=DOMSVGElement;globalThis.SVGGraphicsElement=window.SVGGraphicsElement=DOMSVGGraphicsElement;globalThis.SVGSVGElement=window.SVGSVGElement=DOMSVGSVGElement;globalThis.SVGAnimatedString=window.SVGAnimatedString=DOMSVGAnimatedString;
 globalThis.Document=window.Document=DOMDocument;globalThis.Text=window.Text=DOMText;
 globalThis.HTMLIFrameElement=window.HTMLIFrameElement=DOMIFrameElement;
 globalThis.ShadowRoot=window.ShadowRoot=DOMShadowRoot;

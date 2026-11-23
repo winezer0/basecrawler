@@ -75,7 +75,7 @@ func TestRuntimeDiagnosticsExposeCaughtHydrationFailureAndPendingTasks(t *testin
 	messages := []string{}
 	state := map[string]int64{}
 	got, err := ExtractByExec(src, ExecOptions{OnRuntimeDiagnostic: func(kind, message string) { messages = append(messages, kind+":"+message) }, OnRuntimeState: func(value map[string]int64) { state = value }})
-	if !errors.Is(err, ErrReportedRuntime) || len(got.Requests) != 0 || len(messages) != 2 || !strings.Contains(messages[0], "caught-hydration-failure") || !strings.Contains(messages[1], `"origin":"Error\n\tat`) || state["pending_timers"] != 1 {
+	if !errors.Is(err, ErrReportedRuntime) || len(got.Requests) != 0 || len(messages) != 3 || !strings.Contains(messages[0], "caught-hydration-failure") || !strings.HasPrefix(messages[1], "runtime_failures:") || !strings.Contains(messages[2], `"origin":"Error\n\tat`) || state["pending_timers"] != 1 {
 		t.Fatalf("messages=%v state=%v result=%+v err=%v", messages, state, got, err)
 	}
 }
