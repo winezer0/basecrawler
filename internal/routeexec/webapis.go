@@ -85,9 +85,11 @@ globalThis.queueMicrotask = function (callback) {
   Promise.resolve().then(callback);
 };
 globalThis.Event = class Event {
-  constructor(type, options) { this.type=String(type);this.cancelable=!!(options&&options.cancelable);this.defaultPrevented=false; }
+  constructor(type, options) { this.type=String(type);this.cancelable=!!(options&&options.cancelable);this.bubbles=!!(options&&options.bubbles);this.composed=!!(options&&options.composed);this.defaultPrevented=false; }
   preventDefault() { if(this.cancelable)this.defaultPrevented=true; }
 };
+globalThis.CustomEvent=class CustomEvent extends Event {constructor(type,options){super(type,options);this.detail=options&&options.detail!==undefined?options.detail:null;}};
+window.CustomEvent=CustomEvent;
 globalThis.EventTarget = class EventTarget {
   constructor() { this.__listeners=Object.create(null); }
   addEventListener(type,callback,options) {
@@ -111,4 +113,13 @@ globalThis.TextEncoder = class TextEncoder {
   get encoding() { return "utf-8"; }
   encode(input) { return new Uint8Array(__utf8Bytes(input===undefined?"":String(input))); }
 };
+// Window is an EventTarget with its own listeners, never a no-op event sink.
+window.__listeners=Object.create(null);
+for(const method of ["addEventListener","removeEventListener","dispatchEvent"]){window[method]=EventTarget.prototype[method];globalThis[method]=EventTarget.prototype[method].bind(window);}
+window.Event=Event;window.EventTarget=EventTarget;
+function __memoryStorage(){
+ var values=new Map(),bytes=0;
+ return {get length(){return values.size;},key:function(index){return Array.from(values.keys())[Number(index)]??null;},getItem:function(key){key=String(key);return values.has(key)?values.get(key):null;},setItem:function(key,value){key=String(key);value=String(value);var next=bytes+(values.has(key)?0:key.length)+value.length-(values.get(key)||"").length;if(next>1048576)throw new RangeError("storage quota exceeded");values.set(key,value);bytes=next;},removeItem:function(key){key=String(key);if(values.has(key)){bytes-=key.length+values.get(key).length;values.delete(key);}},clear:function(){values.clear();bytes=0;}};
+}
+globalThis.localStorage=window.localStorage=__memoryStorage();globalThis.sessionStorage=window.sessionStorage=__memoryStorage();
 ` + textDecoderSrc

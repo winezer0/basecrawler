@@ -743,6 +743,10 @@ python -m unittest discover -s tools -p 'test_*.py' -v   # 基线工具纯函数
 
 无浏览器 JS 执行默认使用固定虚拟媒体环境：1280×720、DPR 1、screen、明亮配色、不减少动画、精细指针并支持悬停，无需真实屏幕。新增可选参数 `--media-environment`，接受 JSON 对象并覆盖指定字段，例如 `{"width":390,"height":844,"color_scheme":"dark"}`；未指定字段保留默认值。Go 调用方可用 `DefaultMediaEnvironment()` 创建独立配置，修改后赋给 `Options.MediaEnvironment`。不增加报告标记。不支持的媒体查询仍显式报错，不统一返回 false；这些参数不代表 CSS 布局或完整浏览器能力。
 
+对于已有真实 HTML 快照的执行入口，`getComputedStyle` 可读取内联样式和已下载的 CSS，支持有限的选择器、嵌套规则、层级、`!important`、媒体条件、未注册变量继承及动画简写。样式属性修改与 `style` 特性保持同步；读取时重新核对相关规则。CSS 与 JS 分开使用，但共享资源缓存上限；缺失样式依赖进入普通调度队列，VM 不自行联网。容器查询、注册变量、未支持的条件、布局和矩阵计算等仍明确报出缺口，不能视为完整 CSSOM 或浏览器渲染。
+
+离线重放工具 `tools/crawler_runtime_replay.py` 可在显式 `--download` 时保存 HTML 中同源 stylesheet 链接，之后校验哈希并复用缓存；仅预加载链接或正文中的文件名不会触发下载。可选 `--frozen-effective <effective.json>` 会逐条对照既有缺失 GET 目标，生成 `frozen-missing-audit.json`，区分精确 URL 调用与同路径的不同 RSC 变体。离线调用不代表已发送或响应成功，不修改冻结基线。
+
 Ordinary links are not expanded into speculative `_rsc` prefetch tasks. Inline Flight transport chunks are joined in source order and model records are parsed structurally. Unresolved dynamic routes remain clues. A URL object's `pathname` is bound only to its own `query`; no cross-record parameter combinations are generated.
 
 Bounded execution captures reached fetch calls, XHR sends, history navigation, location assign/replace and navigation through explicit `next/navigation` or `next/router` imports. Captured RSC requests retain their headers and use the normal crawler queue. Execution evidence is not browser observation or HTTP confirmation. `BundleResult.Requests` is additive; `Empty()` now includes captured requests. CLI arguments are unchanged.

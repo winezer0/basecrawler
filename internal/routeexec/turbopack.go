@@ -94,7 +94,7 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 		err = drainExecutionTasks(vm)
 	}
 	if err != nil {
-		if mediaErr := mediaExecutionError(vm); mediaErr != nil {
+		if mediaErr := executionEnvironmentError(vm); mediaErr != nil {
 			err = fmt.Errorf("%w: %v", mediaErr, err)
 		}
 	}

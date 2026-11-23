@@ -178,7 +178,7 @@ globalThis.__require = function (id) {
 		}
 		// Keep routes and imports initialized before a runtime exception.
 		moduleErr = fmt.Errorf("execute ESM module: %w", err)
-		if mediaErr := mediaExecutionError(vm); mediaErr != nil {
+		if mediaErr := executionEnvironmentError(vm); mediaErr != nil {
 			moduleErr = fmt.Errorf("%w: %v", mediaErr, err)
 		}
 	}

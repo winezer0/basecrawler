@@ -29,6 +29,24 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 		}
 	}
 	opts := ExecOptions{SourceURL: os.Getenv("ROUTE_EXEC_SOURCE_URL"), DocumentURL: os.Getenv("ROUTE_EXEC_DOCUMENT_URL")}
+	if manifest := os.Getenv("ROUTE_EXEC_STYLESHEET_MANIFEST"); manifest != "" {
+		data, e := os.ReadFile(manifest)
+		if e != nil {
+			t.Fatal(e)
+		}
+		var files map[string]string
+		if e = json.Unmarshal(data, &files); e != nil {
+			t.Fatal(e)
+		}
+		opts.Stylesheets = map[string][]byte{}
+		for url, path := range files {
+			body, e := os.ReadFile(path)
+			if e != nil {
+				t.Fatal(e)
+			}
+			opts.Stylesheets[url] = body
+		}
+	}
 	if raw := os.Getenv("ROUTE_EXEC_MEDIA_ENVIRONMENT"); raw != "" {
 		environment := base.DefaultMediaEnvironment()
 		opts.MediaEnvironment = &environment
@@ -93,10 +111,16 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 		defer diagnosticMu.Unlock()
 		gaps = append(gaps, map[string]string{"operation": operation, "stack": stack})
 	}
+	styleDependencies := map[string]bool{}
+	opts.OnStylesheetDependency = func(url string) { diagnosticMu.Lock(); defer diagnosticMu.Unlock(); styleDependencies[url] = true }
 	opts.OnDependencyFrom = func(parent, dependency string) {
 		diagnosticMu.Lock()
 		defer diagnosticMu.Unlock()
-		dependencies = append(dependencies, map[string]string{"parent": parent, "url": dependency})
+		kind := "javascript"
+		if styleDependencies[dependency] {
+			kind = "css"
+		}
+		dependencies = append(dependencies, map[string]string{"parent": parent, "url": dependency, "kind": kind})
 	}
 	opts.OnLimit = func(reason string) { diagnosticMu.Lock(); defer diagnosticMu.Unlock(); limits = append(limits, reason) }
 	start := time.Now()

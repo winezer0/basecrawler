@@ -59,6 +59,8 @@ type ExecOptions struct {
 	// DocumentHTML is an observed, complete HTML snapshot. Nil retains the
 	// legacy environment; supplying it installs a bounded tree without HTTP.
 	DocumentHTML []byte
+	// Stylesheets contains observed CSS bodies. The VM never downloads styles.
+	Stylesheets map[string][]byte
 	// MediaEnvironment declares virtual media inputs; nil uses deterministic desktop defaults.
 	MediaEnvironment *MediaEnvironment
 	Modules          map[string][]byte
@@ -69,8 +71,9 @@ type ExecOptions struct {
 	OnLimit func(string)
 	// OnDependency reports an observed same-origin module URL whose body is
 	// unavailable. The caller may resume this entry after normal downloading.
-	OnDependency     func(string)
-	OnDependencyFrom func(parent, dependency string)
+	OnDependency           func(string)
+	OnDependencyFrom       func(parent, dependency string)
+	OnStylesheetDependency func(string)
 	// OnEnvironmentGap optionally reports use of the placeholder document.
 	// This diagnostic does not claim DOM or hydration support.
 	OnEnvironmentGap    func(operation, stack string)

@@ -52,13 +52,22 @@ func installPromiseDiagnostics(vm *goja.Runtime) {
 }
 
 func executionAsyncError(vm *goja.Runtime) error {
-	if err := mediaExecutionError(vm); err != nil {
+	if err := executionEnvironmentError(vm); err != nil {
 		return err
 	}
 	return executionPromiseError(vm)
 }
 
-func mediaExecutionError(vm *goja.Runtime) error {
+func executionEnvironmentError(vm *goja.Runtime) error {
+	if fn, ok := goja.AssertFunction(vm.Get("__stylesheetDependencyPending")); ok {
+		value, err := fn(goja.Undefined())
+		if err != nil {
+			return err
+		}
+		if value.ToBoolean() {
+			return fmt.Errorf("%w: stylesheet dependency unavailable", ErrDependencyPending)
+		}
+	}
 	if fn, ok := goja.AssertFunction(vm.Get("__mediaExecutionError")); ok {
 		value, err := fn(goja.Undefined())
 		if err != nil {

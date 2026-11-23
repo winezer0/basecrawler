@@ -11,6 +11,7 @@ function __domMutation(){if(++__domMutations>40000)throw new RangeError("DOM mut
 function __domListenerCount(){var count=0,stack=[document];while(stack.length){var node=stack.pop();for(const type of Object.keys(node.__listeners||{}))count+=node.__listeners[type].length;for(const child of node.childNodes)stack.push(child);}return count;}
 class DOMNode extends EventTarget {
   constructor(type,name,owner){super();if(++__domNodeCount>20000)throw new RangeError("DOM node limit");this.nodeType=type;this.nodeName=name;this.ownerDocument=owner||null;this.parentNode=null;this.childNodes=__domList([]);}
+  prepend(){var reference=this.firstChild;for(const node of arguments)this.insertBefore(node instanceof DOMNode?node:(this.ownerDocument||this).createTextNode(String(node)),reference);}
   get parentElement(){return this.parentNode&&this.parentNode.nodeType===1?this.parentNode:null;}
   get firstChild(){return this.childNodes[0]||null;}
   get lastChild(){return this.childNodes[this.childNodes.length-1]||null;}
@@ -22,18 +23,19 @@ class DOMNode extends EventTarget {
   get childElementCount(){return this.children.length;}
   get nextElementSibling(){var n=this.nextSibling;while(n&&n.nodeType!==1)n=n.nextSibling;return n;}
   get previousElementSibling(){var n=this.previousSibling;while(n&&n.nodeType!==1)n=n.previousSibling;return n;}
-  get isConnected(){return this.getRootNode().nodeType===9;}
+  get isConnected(){return this.getRootNode({composed:true}).nodeType===9;}
   get baseURI(){return this.nodeType===9?this.__baseURI:(this.ownerDocument?this.ownerDocument.baseURI:"");}
   get nodeValue(){return null;}
   set nodeValue(value){}
   get textContent(){if(this.nodeType===9||this.nodeType===10)return null;return this.childNodes.filter(n=>n.nodeType!==8).map(n=>n.textContent||"").join("");}
   set textContent(value){if(this.nodeType===9||this.nodeType===10)return;for(const n of this.childNodes)n.parentNode=null;this.childNodes.splice(0);value=value==null?"":String(value);if(value)this.appendChild(this.ownerDocument.createTextNode(value));}
   hasChildNodes(){return this.childNodes.length>0;}
-  getRootNode(){var n=this;while(n.parentNode)n=n.parentNode;return n;}
+  getRootNode(options){var n=this;while(n.parentNode)n=n.parentNode;if(options&&options.composed&&n.host)return n.host.getRootNode(options);return n;}
   contains(other){for(var n=other;n;n=n.parentNode)if(n===this)return true;return false;}
   appendChild(node){return this.insertBefore(node,null);}
   insertBefore(node,reference){
     __domMutation();if(!(node instanceof DOMNode)||node.nodeType===9||node.contains(this))throw new Error("HierarchyRequestError");
+    if(node instanceof DOMShadowRoot)throw new Error("HierarchyRequestError");for(var ancestor=this;ancestor;ancestor=ancestor.parentNode||ancestor.host)if(ancestor===node)throw new Error("HierarchyRequestError");
     if(reference!==null&&reference.parentNode!==this)throw new Error("NotFoundError");if(node===reference)return node;
     if(node.nodeType===11){for(const child of node.childNodes.slice())this.insertBefore(child,reference);return node;}
     if(node.parentNode)node.parentNode.removeChild(node);

@@ -56,6 +56,7 @@ type Crawler struct {
 	attemptedURLs           map[string]bool
 	requestAttempts         map[string]RequestAttempt
 	moduleBodies            map[string][]byte
+	moduleStyles            map[string]bool
 	moduleTasks             map[string]task
 	moduleBytes             int
 	moduleRevision          uint64
@@ -753,6 +754,12 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 	// 门槛是双签名粗筛（bundle + 运行时/路由构造特征），普通 JS 不进 VM。
 	if c.opts.RouteExec && routeexec2.LooksExecutable(body) {
 		execOptions := c.moduleExecOptions(source)
+		var styleDependencies []string
+		dependencyCallback := execOptions.OnDependency
+		execOptions.OnDependency = func(dependency string) {
+			dependencyCallback(dependency)
+			styleDependencies = append(styleDependencies, dependency)
+		}
 		execOptions.OnLimit = func(reason string) { c.noteCompletion("execution_"+reason, 1) }
 		execRes, err := routeexec2.ExtractByExec(body, execOptions)
 		if err != nil {
@@ -781,6 +788,22 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 		}
 		// Preserve any routes or imports collected before execution failed.
 		mergeExecResult(&res, execRes)
+		// Observed missing dependencies still enter the ordinary scoped resource
+		// queue. Frontier deduplication handles overlap with static HTML links.
+		dependencySeen := map[string]bool{}
+		for _, request := range res.Requests {
+			dependencySeen[request.Raw] = true
+		}
+		for _, chunk := range res.Chunks {
+			dependencySeen[chunk.Path] = true
+		}
+		for _, dependency := range styleDependencies {
+			if dependencySeen[dependency] {
+				continue
+			}
+			dependencySeen[dependency] = true
+			res.Requests = append(res.Requests, base.Request{Raw: dependency, Method: "GET", Source: "js-exec:dependency", Kind: "chunk", Evidence: "executed-dependency-load"})
+		}
 	}
 
 	out := append([]base.Request(nil), res.Requests...)

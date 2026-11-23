@@ -92,6 +92,68 @@ func TestDocumentSnapshotSharesModuleCacheBudget(t *testing.T) {
 	}
 }
 
+func TestObservedBootstrapComputesStylesAndSendsOnce(t *testing.T) {
+	for _, prefix := range []string{"/styled/", "/another/"} {
+		t.Run(prefix, func(t *testing.T) {
+			var mu sync.Mutex
+			counts := map[string]int{}
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				counts[r.URL.Path]++
+				mu.Unlock()
+				switch r.URL.Path {
+				case prefix:
+					w.Header().Set("Content-Type", "text/html")
+					fmt.Fprint(w, `<link rel="stylesheet" href="theme"><main id="box" class="chosen"></main><script src="entry.js"></script><script>globalThis.TURBOPACK=[];TURBOPACK.push({otherChunks:["./entry.js"],runtimeModuleIds:[1]});</script>`)
+				case prefix + "theme":
+					w.Header().Set("Content-Type", "text/css")
+					fmt.Fprint(w, `.chosen{--motion:computed 100ms both;animation:var(--motion)}`)
+				case prefix + "entry.js":
+					w.Header().Set("Content-Type", "application/javascript")
+					fmt.Fprint(w, `TURBOPACK.push(["entry.js",1,c=>{setTimeout(()=>{const style=getComputedStyle(document.getElementById("box"));fetch(new URL(style.animationName+"-"+style.animationFillMode,document.baseURI));},0);}]);`)
+				case prefix + "computed-both":
+					fmt.Fprint(w, "ok")
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			opts := testNoProbeOptions()
+			opts.FollowRobots = false
+			opts.FollowSitemap = false
+			opts.FollowLLMS = false
+			opts.Concurrency = 1
+			opts.MaxDepth = 3
+			c, err := New(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			start := time.Now()
+			if _, err := c.Crawl(ctx, server.URL+prefix); err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(counts) != 4 || counts[prefix+"computed-both"] != 1 {
+				t.Fatalf("requests=%v", counts)
+			}
+			for path, count := range counts {
+				if count != 1 {
+					t.Errorf("duplicate %s=%d", path, count)
+				}
+			}
+			options := c.moduleExecOptions(server.URL + prefix + "#basecrawler-turbopack-bootstrap")
+			if len(options.Stylesheets) != 1 || options.Modules[server.URL+prefix+"theme"] != nil {
+				t.Fatal("stylesheet treated as JavaScript")
+			}
+			t.Logf("requests=%d elapsed=%s", len(counts), time.Since(start))
+		})
+	}
+}
+
 func TestSharedScriptReplaysAgainstEachPagesOwnHTML(t *testing.T) {
 	c, err := New(testNoProbeOptions())
 	if err != nil {

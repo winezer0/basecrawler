@@ -14,16 +14,20 @@ const (
 	maxCachedModuleBytes = 32 << 20
 )
 
-// Only successfully downloaded scripts are eligible. This cache neither
+// Only successfully downloaded scripts and styles are eligible. This cache neither
 // bypasses the fetch budget/scope nor recursively downloads dependencies.
 func (c *Crawler) rememberModule(res *fetcher.Response, t task) {
-	if !c.opts.RouteExec || res.Truncated || res.StatusCode < 200 || res.StatusCode >= 300 || !parse.LooksLikeJS(res.ContentType, res.URL.Path) {
+	if !c.opts.RouteExec || res.Truncated || res.StatusCode < 200 || res.StatusCode >= 300 || !(parse.LooksLikeJS(res.ContentType, res.URL.Path) || parse.LooksLikeCSS(res.ContentType, res.URL.Path)) {
 		return
 	}
-	c.rememberModuleBody(res.URL.String(), res.Body, t)
+	c.rememberModuleContent(res.URL.String(), res.Body, t, parse.LooksLikeCSS(res.ContentType, res.URL.Path))
 }
 
 func (c *Crawler) rememberModuleBody(key string, body []byte, t task) {
+	c.rememberModuleContent(key, body, t, false)
+}
+
+func (c *Crawler) rememberModuleContent(key string, body []byte, t task, style bool) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	if c.moduleBodies == nil {
@@ -39,6 +43,12 @@ func (c *Crawler) rememberModuleBody(key string, body []byte, t task) {
 	}
 	c.moduleBytes += len(body) + len(t.documentHTML)
 	c.moduleBodies[key] = body
+	if style {
+		if c.moduleStyles == nil {
+			c.moduleStyles = map[string]bool{}
+		}
+		c.moduleStyles[key] = true
+	}
 	c.moduleTasks[key] = t
 	c.moduleRevision++
 }
@@ -47,10 +57,15 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	modules := make(map[string][]byte, len(c.moduleBodies))
+	styles := map[string][]byte{}
 	for k, body := range c.moduleBodies {
+		if c.moduleStyles[k] {
+			styles[k] = body
+			continue
+		}
 		modules[k] = body
 	}
-	options := routeexec.ExecOptions{SourceURL: source, Modules: modules, MediaEnvironment: c.opts.MediaEnvironment}
+	options := routeexec.ExecOptions{SourceURL: source, Modules: modules, Stylesheets: styles, MediaEnvironment: c.opts.MediaEnvironment}
 	if c.moduleWaiting == nil {
 		c.moduleWaiting = map[string]map[string]bool{}
 	}
@@ -91,6 +106,9 @@ func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 	}
 	keys := make([]string, 0, len(c.moduleBodies))
 	for k, body := range c.moduleBodies {
+		if c.moduleStyles[k] {
+			continue
+		}
 		ready := !c.moduleReplayed[k]
 		for dependency := range c.moduleWaiting[k] {
 			if _, cached := c.moduleBodies[dependency]; cached {

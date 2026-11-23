@@ -6,13 +6,17 @@ class DOMElement extends DOMNode {
     namespace=namespace||"http://www.w3.org/1999/xhtml";name=String(name);
     super(1,namespace==="http://www.w3.org/1999/xhtml"?name.toUpperCase():name,owner);
     this.localName=namespace==="http://www.w3.org/1999/xhtml"?name.toLowerCase():name;this.tagName=this.nodeName;this.namespaceURI=namespace;this.__attrs=Object.create(null);
-    this.style={setProperty:function(name,value){this[name]=String(value);},getPropertyValue:function(name){return typeof this[name]==="string"?this[name]:"";},removeProperty:function(name){var old=this.getPropertyValue(name);delete this[name];return old;}};
+    this.__style=__createInlineStyle(this);
     var element=this;
     this.classList={contains:function(token){return element.className.split(/\s+/).includes(String(token));},add:function(){var tokens=element.className.split(/\s+/).filter(Boolean);for(const token of arguments){if(!token||/\s/.test(token))throw new Error("InvalidCharacterError");if(!tokens.includes(String(token)))tokens.push(String(token));}element.className=tokens.join(" ");},remove:function(){var remove=Array.from(arguments).map(String);element.className=element.className.split(/\s+/).filter(token=>!remove.includes(token)).join(" ");},toggle:function(token,force){var exists=this.contains(token),add=force===undefined?!exists:!!force;if(add)this.add(token);else this.remove(token);return add;}};
   }
   __attributeName(name){name=String(name);return this.namespaceURI==="http://www.w3.org/1999/xhtml"?name.toLowerCase():name;}
+  get style(){return this.__style;}set style(value){this.__style.cssText=value;}
+  get shadowRoot(){return this.__shadowRoot&&this.__shadowRoot.mode==="open"?this.__shadowRoot:null;}
+  attachShadow(options){if(!options||!['open','closed'].includes(options.mode))throw new TypeError("invalid shadow mode");if(this.__shadowRoot)throw new Error("NotSupportedError");if(this.namespaceURI!=="http://www.w3.org/1999/xhtml"||!this.localName.includes("-")&&!/^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/.test(this.localName))throw new Error("NotSupportedError");__domMutation();this.__shadowRoot=new DOMShadowRoot(this,options.mode);return this.__shadowRoot;}
   getAttribute(name){name=this.__attributeName(name);return Object.prototype.hasOwnProperty.call(this.__attrs,name)?this.__attrs[name]:null;}
   hasAttribute(name){return this.getAttribute(name)!==null;}
+  toggleAttribute(name,force){name=this.__attributeName(name);if(!/^[A-Za-z_:][\w.:-]*$/.test(name))throw new Error("InvalidCharacterError");var present=this.hasAttribute(name),desired=arguments.length<2?!present:!!force;if(desired&&!present)this.setAttribute(name,"");if(!desired&&present)this.removeAttribute(name);return desired;}
   setAttribute(name,value){__domMutation();this.__attrs[this.__attributeName(name)]=String(value);}
   removeAttribute(name){__domMutation();name=this.__attributeName(name);if(this.__attributeNodes&&this.__attributeNodes[name]){this.__attributeNodes[name].__value=this.__attrs[name];this.__attributeNodes[name].ownerElement=null;delete this.__attributeNodes[name];}delete this.__attrs[name];}
   getAttributeNames(){return Object.keys(this.__attrs);}
@@ -58,6 +62,13 @@ class DOMElement extends DOMNode {
   get outerHTML(){return __domSerialize(this);}
 }
 class DOMIFrameElement extends DOMElement {constructor(owner){super("iframe",owner,"http://www.w3.org/1999/xhtml");}}
+class DOMShadowRoot extends DOMNode {
+ constructor(host,mode){super(11,"#document-fragment",host.ownerDocument);this.host=host;this.mode=mode;}
+ querySelector(selector){return __domQuery(this,selector,true);}
+ querySelectorAll(selector){return __domQuery(this,selector,false);}
+ get innerHTML(){return this.childNodes.map(__domSerialize).join("");}
+ set innerHTML(value){var records=JSON.parse(__parseDocumentFragment(value===null?"":String(value),this.host.localName,this.host.namespaceURI)),fragment=this.ownerDocument.createDocumentFragment();__domMaterialize(records,this.ownerDocument,fragment);this.textContent="";this.appendChild(fragment);}
+}
 class DOMDocument extends DOMNode {
   constructor(){super(9,"#document",null);this.__baseURI="";this.URL="";this.documentURI="";this.readyState="complete";this.contentType="text/html";this.compatMode="CSS1Compat";this.characterSet="UTF-8";}
   get documentElement(){return this.children.find(n=>n.localName==="html")||null;}
@@ -77,6 +88,7 @@ class DOMDocument extends DOMNode {
   createComment(data){return new DOMCharacterData(8,String(data),this);}
   createDocumentFragment(){return new DOMNode(11,"#document-fragment",this);}
   getElementById(id){id=String(id);var stack=this.childNodes.slice();while(stack.length){var n=stack.shift();if(n.nodeType===1&&n.id===id)return n;stack.unshift.apply(stack,n.childNodes);}return null;}
+  getElementsByName(name){name=String(name);var out=[],stack=this.childNodes.slice();while(stack.length){var n=stack.shift();if(n.nodeType===1&&n.getAttribute("name")===name)out.push(n);stack.unshift.apply(stack,n.childNodes);}return __domList(out);}
   querySelector(selector){return __domQuery(this,selector,true);}
   querySelectorAll(selector){return __domQuery(this,selector,false);}
   getElementsByTagName(tag){return __domQuery(this,String(tag),false);}
@@ -116,6 +128,7 @@ globalThis.document=window.document=self.document=__observedDOMDocument;
 globalThis.Node=window.Node=DOMNode;globalThis.Element=window.Element=DOMElement;globalThis.HTMLElement=window.HTMLElement=DOMElement;
 globalThis.Document=window.Document=DOMDocument;globalThis.Text=window.Text=DOMText;
 globalThis.HTMLIFrameElement=window.HTMLIFrameElement=DOMIFrameElement;
+globalThis.ShadowRoot=window.ShadowRoot=DOMShadowRoot;
 Object.assign(DOMNode,{ELEMENT_NODE:1,TEXT_NODE:3,COMMENT_NODE:8,DOCUMENT_NODE:9,DOCUMENT_TYPE_NODE:10,DOCUMENT_FRAGMENT_NODE:11});
 __snapshotRecords=null;__documentSnapshotJSON=null;
 `
