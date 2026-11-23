@@ -208,7 +208,7 @@ func TestProtocolSchedulesDerivedSegmentsAheadOfTreeBurst(t *testing.T) {
 		segment.kind = "rsc"
 		segment.depth = 2
 		segment.headers = map[string]string{
-			"Next-Url":                       "/docs/app/api-reference",
+			"Next-Url":                     "/docs/app/api-reference",
 			"Next-Router-Segment-Prefetch": "/docs/app/getting-started/$page",
 		}
 		pending = append(pending, segment)
@@ -218,16 +218,63 @@ func TestProtocolSchedulesDerivedSegmentsAheadOfTreeBurst(t *testing.T) {
 		tree.kind = "rsc"
 		tree.depth = 2
 		tree.headers = map[string]string{
-			"Next-Url":                       "/docs/app/api-reference",
+			"Next-Url":                     "/docs/app/api-reference",
 			"Next-Router-Segment-Prefetch": "/_tree",
 		}
 		pending = append(pending, tree)
 	}
 
 	ordered := c.fairFrontier(pending)
+	for wave := 0; wave < 9; wave++ {
+		segmentSlot := wave * 5
+		if segmentSlot >= len(ordered) || ordered[segmentSlot].source != "next-rsc:segment" {
+			t.Fatalf("derived segment did not receive wave %d slot: first=%+v", wave, ordered[:min(len(ordered), 15)])
+		}
+	}
+}
+
+func TestProtocolSegmentsReserveSlotsAheadOfDirectJSAndTreeBursts(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	var pending []task
+	for i := 0; i < 1000; i++ {
+		call := priorityTask(fmt.Sprintf("/api/data-%d", i), "js-ast:treesitter", false)
+		call.method = "GET"
+		call.evidence = "request-call"
+		call.confidence = "certain"
+		pending = append(pending, call)
+	}
 	for i := 0; i < 9; i++ {
-		if i >= len(ordered) || ordered[i].source != "next-rsc:segment" {
-			t.Fatalf("derived segment %d was crowded out by tree prefetches: first=%+v", i, ordered[:min(len(ordered), 12)])
+		segment := priorityTask(fmt.Sprintf("/docs/app/page-%d?_rsc=segment", i), "next-rsc:segment", false)
+		segment.kind = "rsc"
+		segment.depth = 2
+		pending = append(pending, segment)
+	}
+	for i := 0; i < 1000; i++ {
+		tree := priorityTask(fmt.Sprintf("/docs?_rsc=tree-%d", i), "next-rsc:prefetch", false)
+		tree.kind = "rsc"
+		tree.depth = 2
+		tree.headers = map[string]string{"Next-Router-Segment-Prefetch": "/_tree"}
+		pending = append(pending, tree)
+	}
+
+	ordered := c.fairFrontier(pending)
+	if len(ordered) != len(pending) {
+		t.Fatalf("scheduler lost tasks: got %d, want %d", len(ordered), len(pending))
+	}
+	for wave := 0; wave < 9; wave++ {
+		base := wave * 5
+		if ordered[base].source != "next-rsc:segment" {
+			t.Fatalf("wave %d did not reserve its first slot for a page segment: %+v", wave, ordered[base])
+		}
+		for offset := 1; offset < 5; offset++ {
+			if ordered[base+offset].source != "js-ast:treesitter" {
+				t.Fatalf("wave %d direct-JS slot %d was displaced: %+v", wave, offset, ordered[base+offset])
+			}
 		}
 	}
 }

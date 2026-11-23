@@ -229,7 +229,40 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		}
 	}
 	out = append(out, hydration[h:]...)
-	return append(out, deferred...)
+	out = append(out, deferred...)
+	return interleaveRSCPageSegments(out)
+}
+
+// interleaveRSCPageSegments reserves one of every five dispatch slots for an
+// exact App Router page payload derived from an observed route tree. This keeps
+// segment requests moving even when a large explicit-JS or broad _tree frontier
+// would otherwise occupy the front of the queue.
+func interleaveRSCPageSegments(in []task) []task {
+	var segments, others []task
+	for _, t := range in {
+		if t.source == "next-rsc:segment" {
+			segments = append(segments, t)
+		} else {
+			others = append(others, t)
+		}
+	}
+	if len(segments) == 0 {
+		return in
+	}
+
+	out := make([]task, 0, len(in))
+	segmentIndex, otherIndex := 0, 0
+	for segmentIndex < len(segments) {
+		out = append(out, segments[segmentIndex])
+		segmentIndex++
+		end := otherIndex + 4
+		if end > len(others) {
+			end = len(others)
+		}
+		out = append(out, others[otherIndex:end]...)
+		otherIndex = end
+	}
+	return append(out, others[otherIndex:]...)
 }
 
 func curatedPageIndex(t task) bool {
