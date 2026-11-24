@@ -140,7 +140,7 @@ func installDocumentDOM(vm *goja.Runtime, opts ExecOptions) error {
 	if err := installComputedStyle(vm, opts); err != nil {
 		return err
 	}
-	_, err = vm.RunScript("basecrawler:intersection", "var __observedDocumentFetch=true;"+layoutDiagnosticsSrc+intrinsicTextSrc+intrinsicGeometrySrc+flexGeometrySrc+virtualGeometrySrc+flowGeometrySrc+containerGeometrySrc+scrollGeometrySrc+intersectionObserverSrc+resizeObserverSrc+mutationObserverSrc)
+	_, err = vm.RunScript("basecrawler:intersection", "var __observedDocumentFetch=true;"+layoutDiagnosticsSrc+virtualGeometrySrc+scrollGeometrySrc+intersectionObserverSrc+mutationObserverSrc)
 	if err == nil && opts.ExploreInteractions {
 		_, err = vm.RunScript("basecrawler:interactions", interactionSrc)
 	}

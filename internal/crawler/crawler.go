@@ -880,7 +880,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			// us whether the application sends GET, POST, or any request at all.
 			r.Confidence = "clue"
 		}
-		if base.IsStaticAsset(r.Raw) && !sourceModuleLiteral && !observedFontRequest(r) {
+		if base.IsStaticAsset(r.Raw) && !sourceModuleLiteral {
 			continue
 		}
 		if c.deferSelfGeneratedPathRequest(r, baseURL, depth, referer) {

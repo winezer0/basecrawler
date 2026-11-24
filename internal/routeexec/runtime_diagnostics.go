@@ -22,13 +22,6 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 	}
 	if opts.OnRuntimeDiagnostic != nil {
 		geometryEvents := 0
-		resizeEvents := 0
-		_ = vm.Set("__reportResizeEvent", func(message string) {
-			if resizeEvents < 64 && len(message) <= 8192 {
-				resizeEvents++
-				opts.OnRuntimeDiagnostic("resize_observation", message)
-			}
-		})
 		_ = vm.Set("__reportGeometryEvent", func(message string) {
 			if geometryEvents < 64 && len(message) <= 8192 {
 				geometryEvents++
@@ -37,7 +30,7 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 		})
 		seen := map[string]bool{}
 		_ = vm.Set("__reportLayoutBlocker", func(message string) {
-			if len(seen) < 16 && len(message) <= 65536 && !seen[message] {
+			if len(seen) < 8 && len(message) <= 2048 && !seen[message] {
 				seen[message] = true
 				opts.OnRuntimeDiagnostic("layout_dependency", message)
 			}
@@ -144,8 +137,6 @@ func reportRuntimeState(vm *goja.Runtime, opts ExecOptions) {
 		"task_limit_reached":           "typeof __timerStopReason!=='undefined'&&__timerStopReason==='task_limit'?1:0",
 		"media_query_objects":          "typeof __mediaQueryCount==='number'?__mediaQueryCount:0",
 		"intersection_targets":         "typeof __intersectionRegistrations==='number'?__intersectionRegistrations:0",
-		"resize_targets":               "typeof __resizeRegistrations==='number'?__resizeRegistrations:0",
-		"pending_resize_targets":       "typeof __resizePending==='function'?__resizePending():0",
 		"pending_intersection_targets": "typeof __intersectionPending==='function'?__intersectionPending():0",
 		"virtual_scroll_steps":         "typeof __virtualScrollSteps==='number'?__virtualScrollSteps:0",
 	} {

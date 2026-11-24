@@ -1,7 +1,7 @@
 package routeexec
 
 const computedStyleSrc = `
-var __styleSignature=null,__styleRules=[],__styleReads=0,__styleRuleIndex=new Map(),__stylePreparedVersion=-1,__styleResolved=new WeakMap(),__styleEvidenceMap=new WeakMap();
+var __styleSignature=null,__styleRules=[],__styleReads=0,__styleRuleIndex=new Map(),__stylePreparedVersion=-1,__styleResolved=new WeakMap();
 var __styleInitial={"font-family":"serif","font-size":"16px","font-weight":"normal","font-style":"normal","line-height":"normal","white-space":"normal","font-kerning":"auto","font-variant-ligatures":"normal","letter-spacing":"normal","word-spacing":"normal","text-transform":"none","animation-name":"none","animation-duration":"0s","animation-delay":"0s","animation-fill-mode":"none","animation-direction":"normal","animation-play-state":"running","animation-timing-function":"ease","animation-iteration-count":"1",visibility:"visible","pointer-events":"auto",direction:"ltr",position:"static",opacity:"1","z-index":"auto",overflow:"visible","overflow-x":"visible","overflow-y":"visible",transform:"none","scrollbar-gutter":"auto","scroll-behavior":"auto"};
 function __styleName(name){return name.startsWith("--")?name:name.replace(/[A-Z]/g,c=>"-"+c.toLowerCase());}
 function __stylePrepare(){
@@ -15,7 +15,7 @@ function __stylePrepare(){
  }
  signature=JSON.stringify(signature);if(signature===__styleSignature){__stylePreparedVersion=__domMutations;return;}
  __resetObservedStyles();var rules=[];
- for(const sheet of sheets)for(const rule of JSON.parse(__parseObservedStyle(sheet[0],sheet[1]))||[]){rule.source=sheet[1]||"inline stylesheet";rules.push(rule);}
+ for(const sheet of sheets)for(const rule of JSON.parse(__parseObservedStyle(sheet[0],sheet[1]))||[]){rules.push(rule);}
  for(var index=0;index<rules.length;index++){rules[index].compiled=null;rules[index].index=index;rules[index].matches=new WeakMap();}
  __styleRuleIndex=new Map();for(const rule of rules)for(const name of new Set(rule.declarations.map(d=>d.name))){if(!__styleRuleIndex.has(name))__styleRuleIndex.set(name,[]);__styleRuleIndex.get(name).push(rule);}
  __styleRules=rules;__styleSignature=signature;__stylePreparedVersion=__domMutations;
@@ -40,21 +40,20 @@ function __styleResolveUncached(node,name,trail,specified){
  var winner=null,order=0;
  function consider(declaration,rule,spec,inline){
   if(!__styleRelevant(declaration,name))return;
-  var candidate={value:declaration.value,declaration:declaration.name,important:declaration.important,layer:rule.layer,spec:spec,inline:inline,selector:inline?"style attribute":rule.selector,source:inline?"style attribute":rule.source,order:order++};
+  var candidate={value:declaration.value,declaration:declaration.name,important:declaration.important,layer:rule.layer,spec:spec,inline:inline,order:order++};
   if(__styleWins(candidate,winner))winner=candidate;
  }
  var selected=new Set();for(const property of __styleShorthands(name))for(const rule of __styleRuleIndex.get(property)||[])selected.add(rule);
- ruleLoop: for(const rule of Array.from(selected).sort((a,b)=>a.index-b.index)){
+ for(const rule of Array.from(selected).sort((a,b)=>a.index-b.index)){
   if(!rule.declarations.some(d=>__styleRelevant(d,name)))continue;
   var conditions=(rule.media||[]).map(query=>__styleMediaCondition(query));if(conditions.some(condition=>condition.known&&!condition.matches))continue;
   if(!rule.compiled)rule.compiled=__cssSelector(rule.selector);
   var cached=rule.matches.get(node),specificity;if(cached&&cached.version===__domMutations)specificity=cached.specificity;else{specificity=rule.compiled.matchingSpec(node);rule.matches.set(node,{version:__domMutations,specificity});}if(!specificity)continue;
   for(const condition of conditions)if(!condition.known)__cssFail(condition.error);
-  for(const condition of rule.unsupported||[]){if(condition.startsWith("@container ")){if(!__styleContainerCondition(node,condition))continue ruleLoop;}else __cssFail("condition "+condition);}
+  for(const condition of rule.unsupported||[]){if(condition.startsWith("@container ")){__cssFail("container query layout unsupported");}else __cssFail("condition "+condition);}
   for(const declaration of rule.declarations)consider(declaration,rule,specificity,false);
  }
  for(const declaration of JSON.parse(__parseInlineStyle(node.getAttribute("style")||""))||[])consider(declaration,{},[0,0,0],true);
- if(typeof __reportLayoutBlocker==="function"){var evidence=__styleEvidenceMap.get(node);if(!evidence||evidence.version!==__domMutations){evidence={version:__domMutations,values:new Map()};__styleEvidenceMap.set(node,evidence);}evidence.values.set(name,winner?{source:winner.source,selector:winner.selector,declaration:winner.declaration,authored_value:winner.value}:null);}
  var value=winner?winner.value:null;
  if(value!==null)value=__styleVariables(value,node,trail);
  if(value!==null&&!name.startsWith("--")&&/^(initial|inherit|unset|revert|revert-layer)$/i.test(value))value=value.toLowerCase();

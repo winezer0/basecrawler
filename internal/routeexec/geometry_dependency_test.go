@@ -3,7 +3,6 @@ package routeexec
 import (
 	"encoding/json"
 	"errors"
-	"strings"
 	"testing"
 )
 
@@ -12,7 +11,7 @@ func TestGeometryReadsPreserveOnlyActualTextDependencies(t *testing.T) {
 		name, html string
 		pending    bool
 	}{
-		{"later-text-independent", `<div id="target" style="width:100px;height:20px"></div><div>Unmeasured text</div>`, false},
+		{"normal-flow-unsupported", `<div id="target" style="width:100px;height:20px"></div><div>Unmeasured text</div>`, true},
 		{"fixed-target-independent", `<div>Unmeasured text</div><div id="target" style="position:fixed;left:0px;top:0px;width:100px;height:20px"></div>`, false},
 		{"preceding-text-required", `<div>Unmeasured text</div><div id="target" style="width:100px;height:20px"></div>`, true},
 	} {
@@ -33,7 +32,7 @@ func TestGeometryReadsPreserveOnlyActualTextDependencies(t *testing.T) {
 					t.Fatalf("err=%v requests=%v diagnostics=%v", err, got.Requests, diagnostics)
 				}
 				read := diagnostics[len(diagnostics)-1]["geometry_read"].(map[string]any)
-				if read["target"].(map[string]any)["id"] != "target" || !strings.Contains(read["stack"].(string), "basecrawler:intersection") {
+				if read["target"].(map[string]any)["id"] != "target" || read["stack"] != nil || diagnostics[len(diagnostics)-1]["dependencies"] != nil || diagnostics[len(diagnostics)-1]["call_stack"] != nil {
 					t.Fatalf("missing direct read context: %v", read)
 				}
 			} else if err != nil || len(got.Requests) != 1 || len(diagnostics) != 0 {

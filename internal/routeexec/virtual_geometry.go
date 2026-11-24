@@ -1,7 +1,7 @@
 package routeexec
 
-// Resolve positioned boxes and delegate determinate flow boxes to the layout
-// solver. Unknown geometry and missing text metrics must not trigger prefetches.
+// Resolve explicit pixel positioned boxes only. Unsupported layout must not
+// fabricate geometry or trigger prefetches.
 const virtualGeometrySrc = `
 function __virtualInitialStyle(node,name){
  if(name==="clip-path"||name==="mask-image")return "none";
@@ -36,16 +36,17 @@ var __virtualScrollX=0,__virtualScrollY=0,__virtualScrollSteps=0,__virtualVisite
 function __geometryUnknown(reason,details){__reportLayoutFailure(reason,details);var error=new TypeError("virtual geometry unavailable: "+reason);Object.defineProperty(error,"__basecrawlerGeometry",{value:true});throw error;}
 function __geometryStyle(node,name){try{var value=__styleResolve(node,name,[],true);if(/^overflow-[xy]$/.test(name)&&(value==="visible"||value==="clip")){var other=__styleResolve(node,name==="overflow-x"?"overflow-y":"overflow-x",[],true);if(other!=="visible"&&other!=="clip")value=value==="visible"?"auto":"hidden";}return value;}catch(error){if(String(error).includes("computed-style:")&&!String(error).includes("stylesheet dependency"))__geometryUnknown(String(error));throw error;}}
 function __geometryLength(value){if(!/^[-+]?(?:0(?:\.0+)?|(?:\d*\.)?\d+px)$/.test(value))__geometryUnknown("length "+value);return Number(value.replace(/px$/,""));}
+function __geometryClamp(node,axis,size,extra){for(const kind of ["max","min"]){var value=__geometryStyle(node,kind+"-"+axis);if(value==="none"||value==="auto")continue;var limit=__geometryLength(value);if(limit<0)__geometryUnknown("negative size limit");if(__geometryStyle(node,"box-sizing")==="content-box")limit+=extra;size=kind==="max"?Math.min(size,limit):Math.max(size,limit);}return Math.max(size,extra);}
 function __geometryBox(node){
  var previous=__geometryRead;
- if(!previous && typeof __reportLayoutBlocker==="function")__geometryRead={target:__geometryOrigin(node),stack:String(new Error().stack||"").slice(0,6000)};
+ if(!previous && typeof __reportLayoutBlocker==="function")__geometryRead={target:__geometryOrigin(node)};
  try{return __geometryBoxImpl(node);}finally{__geometryRead=previous;}
 }
 function __geometryBoxImpl(node){
  __stylePrepare();if(!node.isConnected)return {rect:new DOMRect(),box:false};
  if(__geometryStyle(node,"display")==="contents")return {rect:new DOMRect(),box:false};
  for(var n=node;n;n=n.parentElement){if(__geometryStyle(n,"display")==="none")return {rect:new DOMRect(),box:false};for(const property of ["transform","translate","rotate","scale"]){if(__geometryStyle(n,property)!=="none")__geometryUnknown("transformed ancestor");}if(!/^(1|normal|100%)$/.test(__geometryStyle(n,"zoom")))__geometryUnknown("zoom");if(__geometryStyle(n,"content-visibility")!=="visible"||__geometryStyle(n,"contain")!=="none")__geometryUnknown("containment layout");if(__geometryStyle(n,"clip-path")!=="none"||__geometryStyle(n,"mask-image")!=="none")__geometryUnknown("clip path or mask");}
- var position=__geometryStyle(node,"position");if(position==="static"||position==="relative"||position==="sticky")return __flowBox(node);if(position!=="fixed"&&position!=="absolute")__geometryUnknown("normal-flow or containing-block layout");
+ var position=__geometryStyle(node,"position");if(position==="static"||position==="relative"||position==="sticky")__geometryUnknown("normal-flow, flex and grid layout unsupported");if(position!=="fixed"&&position!=="absolute")__geometryUnknown("normal-flow or containing-block layout");
  // A fixed box can use the viewport only when no ancestor changes its containing block.
  for(var n=node.parentElement;n;n=n.parentElement){if(position==="absolute"&&__geometryStyle(n,"position")!=="static")__geometryUnknown("positioned containing block");for(const property of ["filter","perspective","contain","will-change","content-visibility"]){var raw=__geometryStyle(n,property);if(raw!=="none"&&raw!=="auto"&&raw!=="visible")__geometryUnknown("containing block "+property);}}
  var width=__geometryLength(__geometryStyle(node,"width")),height=__geometryLength(__geometryStyle(node,"height"));
@@ -53,7 +54,7 @@ function __geometryBoxImpl(node){
  for(const side of ["top","right","bottom","left"]){if(__geometryLength(__geometryStyle(node,"margin-"+side))!==0)__geometryUnknown("fixed margins");}
  var extraX=0,extraY=0;for(const side of ["top","right","bottom","left"]){var padding=__geometryLength(__geometryStyle(node,"padding-"+side)),border=0;if(!/^(none|hidden)$/.test(__geometryStyle(node,"border-"+side+"-style")))border=__geometryLength(__geometryStyle(node,"border-"+side+"-width"));if(side==="top"||side==="bottom")extraY+=padding+border;else extraX+=padding+border;}
  var sizing=__geometryStyle(node,"box-sizing");if(sizing==="content-box"){width+=extraX;height+=extraY;}else if(sizing!=="border-box")__geometryUnknown("box sizing");
- width=__flowClamp(node,"width",width,extraX,innerWidth);height=__flowClamp(node,"height",height,extraY,innerHeight);
+ width=__geometryClamp(node,"width",width,extraX);height=__geometryClamp(node,"height",height,extraY);
  var left=__geometryStyle(node,"left"),top=__geometryStyle(node,"top");
  var x=left==="auto"?innerWidth-__geometryLength(__geometryStyle(node,"right"))-width:__geometryLength(left);
  var y=top==="auto"?innerHeight-__geometryLength(__geometryStyle(node,"bottom"))-height:__geometryLength(top);

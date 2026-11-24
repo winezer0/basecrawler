@@ -143,9 +143,6 @@ func capturedRequests(vm *goja.Runtime, opts ExecOptions) []base.Request {
 			continue
 		}
 		request.Source, request.Evidence = "js-exec:request", "executed-request-call"
-		if request.Kind == "font" {
-			request.Source, request.Evidence = "js-exec:font", "observed-font-source"
-		}
 		if request.Kind == "navigation" {
 			request.Source, request.Evidence = "js-exec:navigation", "executed-navigation-call"
 		}

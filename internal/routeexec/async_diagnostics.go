@@ -152,15 +152,6 @@ func executionAsyncErrorWithReported(vm *goja.Runtime, includeReported bool) err
 			return fmt.Errorf("%w: %d intersection targets require layout", ErrExecutionPending, value.ToInteger())
 		}
 	}
-	if fn, ok := goja.AssertFunction(vm.Get("__resizePending")); ok {
-		value, err := fn(goja.Undefined())
-		if err != nil {
-			return err
-		}
-		if value.ToInteger() > 0 {
-			return fmt.Errorf("%w: %d resize targets require layout", ErrExecutionPending, value.ToInteger())
-		}
-	}
 	if value := vm.Get("__pendingFetchReads"); value != nil && value.ToInteger() > 0 {
 		return fmt.Errorf("%w: %d fetch responses unavailable", ErrResponsePending, value.ToInteger())
 	}

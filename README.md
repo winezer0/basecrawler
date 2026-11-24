@@ -322,7 +322,7 @@ CLI 的 `-h` 把这些开关统一收在 `Active actions` 分组下。
 | Pages Router 构建数据与清单 | 部分支持 | 依赖实际 build ID、路由和构建标记，不保证所有部署或业务响应 |
 | App Router 已下载 Flight/RSC 正文解析 | 部分支持 | 只采用实际输入证据；不枚举路由与 RSC 哈希的组合 |
 | Turbopack bootstrap、实际依赖、资源导出 q | 有界支持 | q 导出实际资源值及部署后缀，不自动请求资源；不代表完整 Next.js 水合 |
-| 简单 DOM、事件、可确定布局和响应驱动 JS 请求 | 有界支持 | 通用独立 URL 发现用例通过；未知布局/字体/响应保持 pending |
+| 简单 DOM、事件、固定像素定位和响应驱动 JS 请求 | 有界支持 | 保留明确定位盒与 IntersectionObserver；普通流/Flex/Grid、字体测量、ResizeObserver 已移除 |
 | 依赖完整布局、水合及复杂交互的 RSC 预取链 | **无浏览器模式难以完整实现，当前未通过验收** | **建议使用 Browcrawler 浏览器方案补充**；本轮停止追加字体、文字整形及布局兼容扩展 |
 
 冻结 Next Docs 的 18 个 RSC 目标：Katana 无浏览器 0/18，Katana 浏览器 18/18（记录 HTTP 200）；两种模式均发现对应的 17 个普通页面链接。Basecrawler 本轮 q 修复没有增加有效 URL，不能标记完整框架覆盖。Katana 冻结记录与保存页面的部署不同且缺少响应正文，精确哈希差异与有效响应覆盖不能混为一谈。Browcrawler 是建议的补充路径，本轮未重新运行其浏览器验收。
@@ -792,12 +792,6 @@ The JSON report field completion.complete indicates whether actionable queue wor
 
 已下载的完整 GET 响应可回填到真实 DOM 执行中的 fetch 等待链，支持状态、响应头、text/json/arrayBuffer 和有限的字节流读取。响应按页面上下文、方法、URL 和请求头隔离；仅缺失的输入到达后恢复对应入口。响应缓存最多 512 条、32 MiB；取消、截断正文及未取得的响应不会用成功占位内容继续执行。VM 本身不联网，仍沿用 scope、调度与请求去重；目前不支持请求体响应回放。
 
-布局新增有边界的隐式 auto Grid、min-content 和普通 fr 轨道计算。内在尺寸中的 auto margin 按 [CSS Sizing 规范](https://www.w3.org/TR/css-sizing-3/#intrinsic-sizes)处理；未支持的百分比依赖、复杂分配、换行和盒模型仍明确 pending。layout_dependency 诊断包含节点路径、命中的样式来源及依赖链。
-
-字体度量使用 [golang.org/x/image/font/sfnt](https://pkg.go.dev/golang.org/x/image/font/sfnt) 读取实际下载的 TTF/OTF 字节，仅支持明确字体、简单 ASCII 文本、明确行高且禁用 kerning/连字的子集。CSS @font-face 中实际需要的字体通过普通队列获取；字体缺失、WOFF2、复杂塑形、条件字体及不确定换行均不替换为估算尺寸。
-
-单行 Flex 布局支持 row/column 的增长、加权收缩、min/max 冻结迭代、部分自动最小尺寸、主轴分配和交叉轴对齐、auto margin、order 及嵌套 stretch。循环百分比在内在贡献计算与最终布局中分别处理，依据 [CSS Sizing](https://www.w3.org/TR/css-sizing-3/#cyclic-percentage-contribution) 和 [Flexbox 布局算法](https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths)。wrap、反向布局、baseline、复杂内在分配、滚动内在尺寸及不能确定的字体/文本尺寸仍明确 pending；不代表实现了完整浏览器布局。
-
 
 默认噪音过滤下，JS 普通变量或数组中的路径（`data-literal`）以及只有字符串 loader 的配置路径（`configuration-path`）保留为 `clue`，不自动请求；明确请求调用、导航和路由证据仍可调度同一 URL，模块依赖表仍可下载。关闭噪音过滤会扩大普通数据路径的请求范围，已识别的配置线索仍保留其线索语义。静态分析仅裁剪能够证明不可达的分支；未知组件参数及交互分支仍保留，不能将路径出现等同于当前页面实际发送。
 
@@ -814,3 +808,6 @@ HTML 中实际引用的外部 `script type=module` 现有按页面保存的执�
 
 
 无浏览器执行补充：保存真实 DOM 时支持有界异步 ResizeObserver，按已有布局结果提供 content/border box 尺寸并响应 DOM 变化；无法确定的布局保留 pending，不以伪造零尺寸触发回调。inline/SVG、滚动条分配及未支持布局仍有边界，不代表完整浏览器布局兼容。
+
+
+删除布局模拟后的冻结重放（2026-11-24）：27 个 JS 模块，VM 3.989 秒，总计 8.108 秒，离线发网 0；仍捕获 2 个 HTTP 调用、1 个导航，18 个冻结 RSC 目标无新增闭环。页面存在 React #419、ResizeObserver 未定义和容器布局不支持，不能视为完整水合验收通过或速度优化成果。

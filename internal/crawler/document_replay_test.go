@@ -413,7 +413,7 @@ func TestObservedBootstrapIntersectionScrollSendsOnce(t *testing.T) {
 	}
 }
 
-func TestObservedBootstrapFlowScrollSendsOnce(t *testing.T) {
+func TestUnsupportedFlowDoesNotSendInventedTarget(t *testing.T) {
 	for _, prefix := range []string{"/flow-scroll/", "/relocated-flow/"} {
 		t.Run(prefix, func(t *testing.T) {
 			var mu sync.Mutex
@@ -458,7 +458,7 @@ func TestObservedBootstrapFlowScrollSendsOnce(t *testing.T) {
 			}
 			mu.Lock()
 			defer mu.Unlock()
-			if len(counts) != 4 || counts[prefix+"visible-callback"] != 1 {
+			if len(counts) != 3 || counts[prefix+"visible-callback"] != 0 {
 				t.Fatalf("requests=%v", counts)
 			}
 			for path, count := range counts {

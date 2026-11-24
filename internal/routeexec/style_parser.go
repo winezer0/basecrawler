@@ -20,8 +20,6 @@ type styleRule struct {
 	Layer        []int              `json:"layer,omitempty"`
 }
 type styleParser struct {
-	fontFaces  []observedFontFace
-	fontSource string
 	rules      []styleRule
 	layers     map[string]int
 	registered map[string]bool
@@ -205,14 +203,7 @@ func (p *styleParser) parse(body, parent string, media, unsupported []string, la
 			}
 			p.registered[strings.TrimSpace(header[10:])] = true
 		case lower == "@font-face":
-			declarations, parseErr := styleDeclarations(block)
-			if parseErr != nil {
-				return parseErr
-			}
-			if len(p.fontFaces) >= 128 {
-				return fmt.Errorf("font face limit")
-			}
-			p.fontFaces = append(p.fontFaces, observedFontFace{Declarations: declarations, Source: p.fontSource, Conditional: len(media) > 0 || len(unsupported) > 0})
+			// Font resources are not loaded or measured.
 		case strings.HasPrefix(lower, "@keyframes "), strings.HasPrefix(lower, "@-webkit-keyframes "):
 			// These are not element declarations; animations are not time-rendered.
 		case strings.HasPrefix(lower, "@"):

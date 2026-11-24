@@ -7,7 +7,7 @@ var __domNodeCount=0,__domMutations=0;
 function __domGap(operation){if(typeof __reportEnvironmentGap==="function")__reportEnvironmentGap(operation,String(new Error().stack).slice(0,2048));}
 function __domUnsupported(operation){__domGap(operation);throw new TypeError("unsupported DOM operation: "+operation);}
 function __domList(items){Object.defineProperty(items,"item",{value:function(i){return this[i]||null;}});return items;}
-function __domMutation(){if(typeof __resizeSchedule==="function")__resizeSchedule();if(++__domMutations>40000)throw new RangeError("DOM mutation limit");if(typeof __intersectionSchedule==="function"&&__intersectionObservers.size)__intersectionSchedule();}
+function __domMutation(){if(++__domMutations>40000)throw new RangeError("DOM mutation limit");if(typeof __intersectionSchedule==="function"&&__intersectionObservers.size)__intersectionSchedule();}
 function __domListenerCount(){var count=0,stack=[document];while(stack.length){var node=stack.pop();for(const type of Object.keys(node.__listeners||{}))count+=node.__listeners[type].length;for(const child of node.childNodes)stack.push(child);}return count;}
 class DOMNode extends EventTarget {
   constructor(type,name,owner){super();if(++__domNodeCount>20000)throw new RangeError("DOM node limit");this.nodeType=type;this.nodeName=name;this.ownerDocument=owner||null;this.parentNode=null;this.childNodes=__domList([]);}

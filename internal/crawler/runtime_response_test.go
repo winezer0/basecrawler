@@ -12,7 +12,6 @@ import (
 
 	"github.com/winezer0/basecrawler/fetcher"
 	"github.com/winezer0/basecrawler/internal/routeexec"
-	"golang.org/x/image/font/gofont/goregular"
 )
 
 func TestObservedBootstrapUsesActualHTTPResponse(t *testing.T) {
@@ -108,61 +107,4 @@ func TestRuntimeResponseCacheSeparatesDocumentAndHeaders(t *testing.T) {
 	if len(c.moduleExecOptions("second").HTTPResponses) != 0 {
 		t.Fatal("response cache limit bypassed")
 	}
-}
-
-func TestObservedFontDownloadResumesLayout(t *testing.T) {
-	var mu sync.Mutex
-	counts := map[string]int{}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mu.Lock()
-		counts[r.URL.Path]++
-		mu.Unlock()
-		switch r.URL.Path {
-		case "/":
-			w.Header().Set("Content-Type", "text/html")
-			fmt.Fprint(w, `<style>@font-face{font-family:Observed;src:url('/font.ttf')}body{margin:0}#target{font-family:Observed;font-kerning:none;font-variant-ligatures:none;line-height:20px}</style><div id="target">Actual font</div><script src="entry.js"></script><script>globalThis.TURBOPACK=[];TURBOPACK.push({otherChunks:["./entry.js"],runtimeModuleIds:[1]});</script>`)
-		case "/entry.js":
-			w.Header().Set("Content-Type", "application/javascript")
-			fmt.Fprint(w, `TURBOPACK.push(["entry.js",1,c=>{if(document.getElementById('target').getBoundingClientRect().height===20)fetch('/'+['mea','sured'].join(''));}]);`)
-		case "/font.ttf":
-			w.Header().Set("Content-Type", "font/ttf")
-			w.Write(goregular.TTF)
-		case "/measured":
-			fmt.Fprint(w, "done")
-		default:
-			http.NotFound(w, r)
-		}
-	}))
-	defer server.Close()
-	opts := testNoProbeOptions()
-	opts.FollowRobots = false
-	opts.FollowSitemap = false
-	opts.FollowLLMS = false
-	opts.Concurrency = 1
-	opts.MaxDepth = 5
-	c, err := New(opts)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer c.Close()
-	start := time.Now()
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-	if _, err = c.Crawl(ctx, server.URL); err != nil {
-		t.Fatal(err)
-	}
-	mu.Lock()
-	defer mu.Unlock()
-	if counts["/measured"] != 1 || len(counts) != 4 {
-		t.Fatalf("requests=%v pending=%v completion=%v waits=%v", counts, c.modulePendingErrors, c.completionReasons, c.runtimeResponseWaiting)
-	}
-	for path, count := range counts {
-		if count != 1 {
-			t.Errorf("duplicate %s=%d", path, count)
-		}
-	}
-	if c.completionReasons["execution_pending_input"] > 0 || c.completionReasons["execution_dependency_unavailable"] > 0 {
-		t.Fatalf("resolved dependency left failure: %v", c.completionReasons)
-	}
-	t.Logf("requests=%d elapsed=%s", len(counts), time.Since(start))
 }

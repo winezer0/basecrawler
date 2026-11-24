@@ -16,7 +16,7 @@ class DOMSVGElement extends DOMElement {
  get ownerSVGElement(){for(var node=this.parentElement;node;node=node.parentElement)if(node instanceof DOMSVGSVGElement)return node;return null;}
 }
 class DOMSVGGraphicsElement extends DOMSVGElement {
- __unknownGeometry(method){__flowStack.push({node:this,phase:"SVG geometry"});try{return __geometryUnknown("SVG geometry "+method,{operation:"svg_geometry",method});}finally{__flowStack.pop();}}
+ __unknownGeometry(method){return __geometryUnknown("SVG geometry "+method,{target:__geometryOrigin(this)});}
  getBBox(){return this.__unknownGeometry("getBBox");}
  getCTM(){return this.__unknownGeometry("getCTM");}
  getScreenCTM(){return this.__unknownGeometry("getScreenCTM");}
