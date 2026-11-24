@@ -12,6 +12,8 @@ function __reportLayoutFailure(reason,details){
   dependencies.push({phase:entry.phase,node_id:node.__styleId||null,tag:node.localName,id:node.id,classes:(node.getAttribute("class")||"").slice(0,600),dom_path:path.reverse().join(" > "),styles});
  }
  var category=/cyclic/.test(reason)?"dependency_cycle":/font|text|shaping/.test(reason)?"font_or_text_input":/limit/.test(reason)?"execution_limit":"layout_algorithm";
- __reportLayoutBlocker(JSON.stringify({reason,category,details:details||null,dependencies}));
+ var root=__flowStack[0],target=root&&root.node;
+ var origin=target?{phase:root.phase,tag:target.localName,id:target.id,classes:(target.getAttribute("class")||"").slice(0,600)}:null;
+ __reportLayoutBlocker(JSON.stringify({reason,category,details:details||null,origin,call_stack:String(new Error().stack||"").slice(-16000),dependencies}));
 }
 `
