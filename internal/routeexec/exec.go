@@ -59,6 +59,8 @@ type ExecOptions struct {
 	// DocumentHTML is an observed, complete HTML snapshot. Nil retains the
 	// legacy environment; supplying it installs a bounded tree without HTTP.
 	DocumentHTML []byte
+	// ExploreInteractions replays clicks on observed interactive DOM elements.
+	ExploreInteractions bool
 	// Stylesheets contains observed CSS bodies. The VM never downloads styles.
 	Stylesheets          map[string][]byte
 	HTTPResponses        map[string]HTTPResponse

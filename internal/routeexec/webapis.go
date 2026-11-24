@@ -87,6 +87,9 @@ globalThis.queueMicrotask = function (callback) {
 globalThis.Event = class Event {
   constructor(type, options) { this.type=String(type);this.cancelable=!!(options&&options.cancelable);this.bubbles=!!(options&&options.bubbles);this.composed=!!(options&&options.composed);this.defaultPrevented=false; }
   preventDefault() { if(this.cancelable)this.defaultPrevented=true; }
+  stopPropagation(){this.__stopped=true;}
+  stopImmediatePropagation(){this.__stopped=true;this.__immediate=true;}
+  composedPath(){return (this.__path||[]).slice();}
 };
 globalThis.CustomEvent=class CustomEvent extends Event {constructor(type,options){super(type,options);this.detail=options&&options.detail!==undefined?options.detail:null;}};
 window.CustomEvent=CustomEvent;
@@ -102,15 +105,34 @@ globalThis.EventTarget = class EventTarget {
   removeEventListener(type,callback,options) {var k=String(type),capture=typeof options==="boolean"?options:!!(options&&options.capture);this.__listeners[k]=(this.__listeners[k]||[]).filter(x=>{if(x.callback!==callback||x.capture!==capture)return true;if(x.cleanup)x.cleanup();return false;});}
   dispatchEvent(event) {
     if(!event||typeof event.type!=="string")throw new TypeError("invalid event");
-    event.target=this;
-    event.currentTarget=this;
-    (this.__listeners[event.type]||[]).slice().forEach(x=>{
-      if(!(this.__listeners[event.type]||[]).includes(x))return;
-      if(x.once)this.removeEventListener(event.type,x.callback,x.capture);
-      try{if(typeof x.callback==="function")x.callback.call(this,event);
-      else if(typeof x.callback.handleEvent==="function")x.callback.handleEvent(event);}catch(error){if(typeof reportError==="function")reportError(error);else throw error;}
-    });
-    event.currentTarget=null;return !event.defaultPrevented;
+    if(event.__dispatching)throw new TypeError("event is already dispatching");
+    event.__dispatching=true;event.target=this;event.__stopped=false;event.__immediate=false;
+    var path=[this],parent=this.parentNode;
+    while(parent&&path.indexOf(parent)===-1){path.push(parent);parent=parent.parentNode;}
+    if(path[path.length-1]&&path[path.length-1].nodeType===9&&path.indexOf(window)===-1)path.push(window);
+    event.__path=path;
+    function invoke(target,capture,phase){
+      event.currentTarget=target;event.eventPhase=phase;
+      var list=target.__listeners&&target.__listeners[event.type]||[];
+      for(const x of list.slice()){
+        if(event.__immediate)break;
+        if(x.capture!==capture||!(target.__listeners[event.type]||[]).includes(x))continue;
+        if(x.once)target.removeEventListener(event.type,x.callback,x.capture);
+        try{if(typeof x.callback==="function")x.callback.call(target,event);
+          else if(typeof x.callback.handleEvent==="function")x.callback.handleEvent(event);}
+        catch(error){if(typeof reportError==="function")reportError(error);else throw error;}
+      }
+      if(!capture&&!event.__immediate&&typeof target["on"+event.type]==="function"){
+        try{if(target["on"+event.type].call(target,event)===false)event.preventDefault();}
+        catch(error){if(typeof reportError==="function")reportError(error);else throw error;}
+      }
+    }
+    try{
+      for(var i=path.length-1;i>0&&!event.__stopped;i--)invoke(path[i],true,1);
+      if(!event.__stopped){invoke(this,true,2);if(!event.__immediate)invoke(this,false,2);}
+      if(event.bubbles)for(var i=1;i<path.length&&!event.__stopped;i++)invoke(path[i],false,3);
+    } finally {event.currentTarget=null;event.eventPhase=0;event.__dispatching=false;event.__path=[];}
+    return !event.defaultPrevented;
   }
 };
 globalThis.TextEncoder = class TextEncoder {

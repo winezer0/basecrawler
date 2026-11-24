@@ -62,6 +62,7 @@ func ExtractWithConstraints(src []byte, deadRanges []jsext.ByteRange) ([]jsext.R
 	e.collectImportBindings(root)
 	e.collectConsts(root)
 	e.deadRanges = deadRanges
+	e.collectConditionalBranches(root)
 	e.collectHTTPClients(root)
 	e.collectCalls(root)
 	e.collectDatasetRequests(root)
@@ -131,9 +132,10 @@ func (e *extractor) collectDatasetRequests(root *gotreesitter.Node) {
 }
 
 type extractor struct {
-	deadRanges []jsext.ByteRange
-	src        []byte
-	lang       *gotreesitter.Language
+	conditionalRanges []jsext.ByteRange
+	deadRanges        []jsext.ByteRange
+	src               []byte
+	lang              *gotreesitter.Language
 	// scopes 是按作用域分层的常量表，见 scopes.go。
 	scopes *scopeTable
 	// curScope 是当前遍历位置所在的作用域，由 walk 维护。
@@ -275,6 +277,7 @@ func (e *extractor) collectCalls(root *gotreesitter.Node) {
 			return
 		}
 		if req, ok := e.fromCall(n); ok {
+			req.Conditional = e.conditionalCall(n)
 			e.out = append(e.out, req)
 		}
 	})

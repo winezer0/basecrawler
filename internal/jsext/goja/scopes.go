@@ -150,6 +150,19 @@ func (e *extractor) collectLexicalBindings(root ast.Node) {
 			}
 		case *ast.CatchStatement:
 			unknown(v.Parameter, e.lexicalScopeAt(int(v.Idx0())))
+		case *ast.FunctionDeclaration:
+			fn := v.Function
+			if fn.Name != nil {
+				scope := e.lexicalScopeAt(int(fn.Idx0()))
+				if scope >= 0 {
+					scope = e.lexicalScopes[scope].parent
+				}
+				if scope >= 0 {
+					name := fn.Name.Name.String()
+					invalid := e.lexicalScopes[scope].bindings[name] != nil
+					e.lexicalScopes[scope].bindings[name] = &lexicalBinding{init: fn, index: int(fn.Idx0()), invalid: invalid}
+				}
+			}
 
 		}
 	})

@@ -87,6 +87,7 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 	}
 	if t, ok := c.moduleTasks[source]; ok {
 		options.DocumentHTML = t.documentHTML
+		options.ExploreInteractions = len(t.documentHTML) > 0
 		if t.documentURL != nil {
 			options.DocumentURL = t.documentURL.String()
 		}
@@ -171,7 +172,7 @@ func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 				c.recordDeferred(req, root.url, requestDepth, keys[i], "depth_limit")
 				continue
 			}
-			tasks := c.toTasks([]parse.Request{req}, root.url, requestDepth, keys[i])
+			tasks := c.toTasks([]parse.Request{req}, root.url, requestDepth, keys[i], root.documentURL != nil || len(root.documentHTML) > 0)
 			for j := range tasks {
 				tasks[j].documentURL, tasks[j].documentBase = root.documentURL, root.documentBase
 				if resource {

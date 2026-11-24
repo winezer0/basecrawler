@@ -14,6 +14,8 @@ func TestIsClueResult(t *testing.T) {
 		r    basecrawler.Result
 		want bool
 	}{
+		{"conditional page target", basecrawler.Result{URL: "https://target/api/item", Evidence: "request-call", Confidence: "clue", Conditional: true}, true},
+		{"standalone conditional interface", basecrawler.Result{URL: "https://target/api/{id}", Evidence: "request-call", Confidence: "template", Conditional: true}, false},
 		{"CSP 上报端点", basecrawler.Result{Source: "csp:report-uri", Confidence: "clue", StatusCode: 0}, true},
 		{"robots Disallow 线索", basecrawler.Result{Source: "robots", Confidence: "clue", StatusCode: 0}, true},
 		{"robots Allow 线索", basecrawler.Result{Source: "robots:allow", Confidence: "clue", StatusCode: 0}, true},

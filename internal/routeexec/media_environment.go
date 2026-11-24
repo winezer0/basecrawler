@@ -62,7 +62,6 @@ class DeclaredMediaQueryList extends EventTarget {
   get media(){return this.__media;}
   addListener(callback){this.addEventListener("change",callback);}
   removeListener(callback){this.removeEventListener("change",callback);}
-  dispatchEvent(event){var result=super.dispatchEvent(event);if(event.type==="change"&&typeof this.onchange==="function")this.onchange.call(this,event);return result;}
 }
 globalThis.matchMedia=window.matchMedia=self.matchMedia=function(query){return new DeclaredMediaQueryList(query);};
 globalThis.MediaQueryList=window.MediaQueryList=DeclaredMediaQueryList;

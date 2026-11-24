@@ -141,5 +141,8 @@ func installDocumentDOM(vm *goja.Runtime, opts ExecOptions) error {
 		return err
 	}
 	_, err = vm.RunScript("basecrawler:intersection", "var __observedDocumentFetch=true;"+layoutDiagnosticsSrc+intrinsicTextSrc+intrinsicGeometrySrc+flexGeometrySrc+virtualGeometrySrc+flowGeometrySrc+containerGeometrySrc+scrollGeometrySrc+intersectionObserverSrc+mutationObserverSrc)
+	if err == nil && opts.ExploreInteractions {
+		_, err = vm.RunScript("basecrawler:interactions", interactionSrc)
+	}
 	return err
 }

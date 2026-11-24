@@ -598,7 +598,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 			})
 		}
 	}
-	next := c.toTasks(reqs, baseURL, nextDepth, res.URL.String())
+	next := c.toTasks(reqs, baseURL, nextDepth, res.URL.String(), doc != nil || t.documentURL != nil)
 	for i := range next {
 		if t.kind == "rsc" && next[i].source == "next-rsc:segment" {
 			next[i].depth = t.depth
@@ -838,7 +838,7 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 }
 
 // toTasks 把提取结果送入 frontier 归一化/去重，转换为下一层任务。
-func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, referer string) []task {
+func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, referer string, pageContext ...bool) []task {
 	var next []task
 	for _, r := range reqs {
 		if r.Source == "form" && r.Attribute == "action" && strings.TrimSpace(r.Raw) == "" {
@@ -856,6 +856,11 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			r.Confidence = "clue"
 		}
 		if c.opts.NoiseFilter && (r.Evidence == "data-literal" || r.Evidence == "configuration-path") && !resourceRequest(r) {
+			r.Confidence = "clue"
+		}
+		if c.opts.NoiseFilter && c.opts.RouteExec && r.Conditional && len(pageContext) > 0 && pageContext[0] {
+			// Static branch unions are not page invocations. Keep the target
+			// available for a later executed request, without reserving frontier.
 			r.Confidence = "clue"
 		}
 		routeTemplate := isRouteTemplateCandidate(r.Raw, r.Kind, r.Source, r.Evidence)
@@ -897,8 +902,8 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		}
 		if r.Confidence == "clue" {
 			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
-				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source, Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer, Confidence: "clue", Evidence: r.Evidence, Params: r.Params, JSONBodyParams: r.JSONBodyParams})
-				c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, "confidence_clue")
+				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source, Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer, Confidence: "clue", Evidence: r.Evidence, Conditional: r.Conditional, Params: r.Params, JSONBodyParams: r.JSONBodyParams})
+				c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, clueReason(r))
 			}
 			continue
 		}

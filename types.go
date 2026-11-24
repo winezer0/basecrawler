@@ -62,6 +62,8 @@ type Result struct {
 	Kind string `json:"kind,omitempty"`
 	// Evidence records whether an item came from a request sink or a path-shaped string.
 	Evidence string `json:"evidence,omitempty"`
+	// Conditional marks a static target waiting for its execution context.
+	Conditional bool `json:"conditional,omitempty"`
 	// Params contains parameter names inferred from the surrounding context.
 	Params         []string `json:"params,omitempty"`
 	JSONBodyParams []string `json:"json_body_params,omitempty"`

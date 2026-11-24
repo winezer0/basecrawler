@@ -32,6 +32,15 @@ func drainExecutionTasks(vm *goja.Runtime) error {
 					continue
 				}
 			}
+			if advance, ok := goja.AssertFunction(vm.Get("__interactionAdvance")); ok {
+				value, err := advance(goja.Undefined())
+				if err != nil {
+					return err
+				}
+				if value.ToBoolean() {
+					continue
+				}
+			}
 			if err := executionAsyncError(vm); err != nil {
 				_ = vm.Set("__timerStopReason", "waiting_input")
 				return err

@@ -212,6 +212,7 @@ func resultFromEngine(result engine.Result) Result {
 		Confidence:      result.Confidence,
 		Kind:            result.Kind,
 		Evidence:        result.Evidence,
+		Conditional:     result.Conditional,
 		Params:          append([]string(nil), result.Params...),
 		JSONBodyParams:  append([]string(nil), result.JSONBodyParams...),
 		ParamValues:     append([]base.ParamValue(nil), result.ParamValues...),

@@ -5,6 +5,7 @@ import (
 	"reflect"
 
 	"github.com/dop251/goja/ast"
+	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
 type deadRange struct{ start, end int }
@@ -15,8 +16,39 @@ func (e *extractor) collectDeadBranches(root ast.Node) {
 			e.deadRanges = append(e.deadRanges, deadRange{int(node.Idx0()), int(node.Idx1())})
 		}
 	}
+	conditional := func(node ast.Node) {
+		if node != nil {
+			e.conditionalRanges = append(e.conditionalRanges, deadRange{int(node.Idx0()), int(node.Idx1())})
+		}
+	}
+	deferred := func(expression ast.Expression) {
+		if id, ok := expression.(*ast.Identifier); ok {
+			if binding := e.lexicalBindingAt(id.Name.String(), int(id.Idx0())); binding != nil && !binding.invalid {
+				expression = binding.init
+			}
+		}
+		switch expression.(type) {
+		case *ast.FunctionLiteral, *ast.ArrowFunctionLiteral:
+			conditional(expression)
+		}
+	}
 	walk(root, func(n any) {
 		switch v := n.(type) {
+		case *ast.ObjectLiteral:
+			for _, property := range v.Value {
+				if pair, ok := property.(*ast.PropertyKeyed); ok && jsext.IsInteractionHandler(keyName(pair.Key)) {
+					deferred(pair.Value)
+				}
+			}
+		case *ast.AssignExpression:
+			if member, ok := v.Left.(*ast.DotExpression); ok && jsext.IsInteractionHandler(member.Identifier.Name.String()) {
+				deferred(v.Right)
+			}
+		case *ast.CallExpression:
+			_, name := calleeOf(v.Callee)
+			if name == "addEventListener" && len(v.ArgumentList) > 1 {
+				deferred(v.ArgumentList[1])
+			}
 		case *ast.IfStatement:
 			if truth, known := e.staticTruth(v.Test, 0); known {
 				if truth {
@@ -24,6 +56,9 @@ func (e *extractor) collectDeadBranches(root ast.Node) {
 				} else {
 					add(v.Consequent)
 				}
+			} else {
+				conditional(v.Consequent)
+				conditional(v.Alternate)
 			}
 		case *ast.ConditionalExpression:
 			if truth, known := e.staticTruth(v.Test, 0); known {
@@ -32,12 +67,17 @@ func (e *extractor) collectDeadBranches(root ast.Node) {
 				} else {
 					add(v.Consequent)
 				}
+			} else {
+				conditional(v.Consequent)
+				conditional(v.Alternate)
 			}
 		case *ast.BinaryExpression:
 			if truth, known := e.staticTruth(v.Left, 0); known {
 				if v.Operator.String() == "&&" && !truth || v.Operator.String() == "||" && truth {
 					add(v.Right)
 				}
+			} else if v.Operator.String() == "&&" || v.Operator.String() == "||" {
+				conditional(v.Right)
 			}
 		}
 	})

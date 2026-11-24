@@ -39,14 +39,17 @@ func Auto(src string) ([]base.Request, bool) {
 }
 
 func dedupRequests(requests []base.Request) []base.Request {
-	seen := make(map[string]bool, len(requests))
+	seen := make(map[string]int, len(requests))
 	out := make([]base.Request, 0, len(requests))
 	for _, request := range requests {
 		key := request.Method + "\x00" + request.Raw + "\x00" + request.Kind
-		if seen[key] {
+		if index, exists := seen[key]; exists {
+			if out[index].Conditional && !request.Conditional {
+				out[index] = request
+			}
 			continue
 		}
-		seen[key] = true
+		seen[key] = len(out)
 		out = append(out, request)
 	}
 	return out
@@ -106,6 +109,7 @@ func toRequests(reqs []jsext.Request, source string) []base.Request {
 			Method:         req.Method,
 			Kind:           req.Kind,
 			Evidence:       req.Evidence,
+			Conditional:    req.Conditional,
 			Source:         source,
 			Confidence:     req.Confidence,
 			Params:         params,

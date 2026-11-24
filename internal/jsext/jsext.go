@@ -29,6 +29,8 @@ type Request struct {
 	Kind string
 	// Evidence distinguishes request sinks from strings that merely look like URLs.
 	Evidence string
+	// Conditional means a surrounding execution branch has not been resolved.
+	Conditional bool
 	// QueryParams 从调用参数里推断出的 query 参数名（有序、去重）。
 	QueryParams []string
 	// BodyParams 从请求体对象里推断出的字段名。
@@ -184,7 +186,7 @@ func Dedup(in []Request) []Request {
 		encoded, _ := json.Marshal([]any{r.URL, method, r.Kind, query, body, jsonBody})
 		key := string(encoded)
 		if index, ok := seen[key]; ok {
-			if out[index].Evidence == EvidenceDataLiteral && r.Evidence != EvidenceDataLiteral {
+			if out[index].Evidence == EvidenceDataLiteral && r.Evidence != EvidenceDataLiteral || out[index].Conditional && !r.Conditional && r.Evidence == EvidenceCall {
 				out[index] = r
 			}
 			continue
@@ -288,4 +290,16 @@ func IsSystemFilesystemCall(method, raw string) bool {
 	default:
 		return false
 	}
+}
+
+// IsInteractionHandler identifies DOM event properties whose callbacks require
+// an event context. It does not label ordinary options such as "online".
+func IsInteractionHandler(name string) bool {
+	switch strings.ToLower(name) {
+	case "onclick", "ondblclick", "onchange", "oninput", "onsubmit", "onkeydown", "onkeyup",
+		"onmousedown", "onmouseup", "onpointerdown", "onpointerup", "ontouchstart", "ontouchend",
+		"onfocus", "onblur", "onmouseover", "onmouseout", "onscroll":
+		return true
+	}
+	return false
 }

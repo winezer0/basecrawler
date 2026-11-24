@@ -31,14 +31,14 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 		confidence = "clue"
 	}
 	result := Result{URL: u.String(), Method: r.Method, Source: r.Source, Referer: parent,
-		Depth: depth, Kind: r.Kind, Confidence: confidence, Evidence: r.Evidence, Tag: r.Tag, Attribute: r.Attribute,
+		Depth: depth, Kind: r.Kind, Confidence: confidence, Evidence: r.Evidence, Conditional: r.Conditional, Tag: r.Tag, Attribute: r.Attribute,
 		Params: r.Params, JSONBodyParams: r.JSONBodyParams, ParamValues: r.ParamValues}
 	result.Headers = maps.Clone(r.Headers)
 	params := append([]string(nil), r.Params...)
 	sort.Strings(params)
 	body := append([]string(nil), r.JSONBodyParams...)
 	sort.Strings(body)
-	key, _ := json.Marshal([]any{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute, r.Evidence, params, body, r.ParamValues, result.Headers, confidence})
+	key, _ := json.Marshal([]any{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute, r.Evidence, params, body, r.ParamValues, result.Headers, confidence, r.Conditional})
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	if c.discoveries == nil {
@@ -82,4 +82,12 @@ func (c *Crawler) deferSelfGeneratedPathRequest(r base.Request, baseURL *url.URL
 		depth: depth, referer: referer, relativeEndpoint: relativeEndpoint,
 	}, reason)
 	return true
+}
+
+// clueReason keeps an unresolved execution branch visible to the audit.
+func clueReason(r base.Request) string {
+	if r.Conditional {
+		return "conditional_execution_unresolved"
+	}
+	return "confidence_clue"
 }

@@ -62,6 +62,8 @@ type Result struct {
 	Kind string `json:"kind,omitempty"`
 	// Evidence distinguishes an observed request sink from a path-shaped string.
 	Evidence string `json:"evidence,omitempty"`
+	// Conditional preserves an unresolved static branch independently of URL certainty.
+	Conditional bool `json:"conditional,omitempty"`
 	// Params 是从上下文推断出的参数名（表单控件、JS 调用参数对象）。
 	// 只有名字没有取值：真实取值要么在客户端生成，要么需要交互才能得到。
 	Params         []string `json:"params,omitempty"`

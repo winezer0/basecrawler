@@ -80,9 +80,10 @@ func ExtractWithConstraints(src []byte) ([]jsext.Request, []jsext.ByteRange, err
 }
 
 type extractor struct {
-	lexicalScopes []lexicalScope
-	deadRanges    []deadRange
-	evaluating    map[*lexicalBinding]bool
+	lexicalScopes     []lexicalScope
+	deadRanges        []deadRange
+	conditionalRanges []deadRange
+	evaluating        map[*lexicalBinding]bool
 	// prefixVars 记录「被当作拼接前缀使用」的变量名。
 	// var api = "/api/v3" 若后续出现 api + "/x"，它就是前缀而不是端点；
 	// 反之 var ep = "/api/hidden/endpoint" 从未参与拼接，本身就是一个地址。
@@ -372,6 +373,12 @@ func (e *extractor) collectCalls(root ast.Node) {
 			return
 		}
 		if req, ok := e.fromCall(ce); ok {
+			for _, r := range e.conditionalRanges {
+				if r.start <= int(ce.Idx0()) && int(ce.Idx0()) < r.end {
+					req.Conditional = true
+					break
+				}
+			}
 			e.out = append(e.out, req)
 		}
 	})
