@@ -813,7 +813,7 @@ HTML 中实际引用的外部 `script type=module` 现有按页面保存的执�
 删除布局模拟后的冻结重放（2026-11-24）：27 个 JS 模块，VM 3.989 秒，总计 8.108 秒，离线发网 0；仍捕获 2 个 HTTP 调用、1 个导航，18 个冻结 RSC 目标无新增闭环。页面存在 React #419、ResizeObserver 未定义和容器布局不支持，不能视为完整水合验收通过或速度优化成果。
 
 
-### 保留能力与浏览器补充复验（2026-11-24）
+### 保留能力与浏览器补充首轮复验（2026-11-24）
 
 完整方法与 URL（含查询参数）的本地金集：Nuxt 9 项、React 8 项、Next 8 项。Basecrawler 成功响应分别为 7/9、8/8、8/8；Browcrawler 关闭内置 Basecrawler 后分别为 8/9、8/8、8/8；合并 25/25。Nuxt 的两个缺项是 `/api/nuxt-click?source=button` 和 `/api/nuxt-page?page=2`，不能用无参数同路径请求抵扣。样例开启 Source Map，结果不外推为生产站点完整水合能力。
 
@@ -822,3 +822,13 @@ Next 独立矩阵 7/7、上下文矩阵 5/5 通过；835 个 Nuxt 冻结非请�
 冻结 Next Docs 的 18 项 RSC：27 份 JS 经哈希校验，18 项均有普通页面链接来源（17 个去重页面），完整 RSC URL 在 HTML/JS 中均未见字面量。没有证据支持继续用路由与哈希组合补缺。公网 Obscura 实测为另一部署，41 条 HTTP 记录，0 条 RSC；单页范围耗时 78.763 秒，不能宣布浏览器已补齐冻结目标。
 
 报告：`artifacts/crawler-comparison/retained-crawler-acceptance-20261124-release/`。入口 `tools/crawler_retained_acceptance.py` 只复用冻结 Katana，逐项保留发现/尝试/成功响应、负控与耗时；Nuxt/React 基线指纹匹配，Next 冻结版本不匹配仅作历史对照。完整 Katana 覆盖仍未通过。
+
+### Nuxt 启动上下文修复后复验（2026-11-24）
+
+实际页面的延后执行模块，在模块求值前按文档顺序恢复已观察的 classic 内联初始化脚本；跳过 template/noscript、JSON、importmap、外部脚本正文及 nomodule。没有关联模块入口的任意依赖不重放页面脚本。真实页面不再使用合成 Nuxt 默认配置，buildId、部署前缀等取自页面本身，不推测或按 undefined 黑名单过滤。
+
+模块解析使用页面实际 import map 的精确映射、包前缀及作用域；动态导入从声明模块 URL 解析并执行已下载的同源模块。VM 不联网，未下载依赖仍交给原调度器。基本交互在虚拟时间前进前可获得执行机会，避免后台轮询饿死已绑定按钮；先探索操作控件再处理导航链接，DOM 变化后重新核对，既有执行上限与错误继续保留。
+
+最终本地扫描：Basecrawler 无浏览器模式 Nuxt **9/9**（8.528 秒）、React **8/8**（1.959 秒）、Next **8/8**（1.910 秒）。Nuxt 两个完整查询 URL 均具有 `js-exec:request` / `executed-request-call` 的直接 HTTP 200 记录，独立于 testfill 成功；真实 buildId 的元信息请求返回 200，未再发现或发送 `undefined.json`。显式负控未请求。产物：`artifacts/crawler-comparison/nuxt-bootstrap-repair-20261124/live-final/`。
+
+这些是同一既有样例的目标覆盖验收；Nuxt 仍因后台轮询、执行依赖和重放上限保留 `partial_failure`，不能称遍历完成。未重扫 Katana/Browcrawler，未声明整体 Katana 等价或真实 Nuxt 站点完整水合已经通过；本轮耗时变化不单独解释为提速或退化。

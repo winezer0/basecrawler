@@ -12,15 +12,27 @@ import (
 // exports cache, like CommonJS. Real dependency errors are never replaced by a stub.
 func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 	root, err := url.Parse(opts.SourceURL)
-	if err != nil || root.Host == "" || len(opts.Modules) == 0 {
+	if err != nil || root.Host == "" {
 		return nil
 	}
 	fallback, _ := goja.AssertFunction(vm.Get("__require"))
+	imports := observedImportMap(opts)
+	makeImportValue, err := vm.RunString(`(function(require){return function(id){return Promise.resolve().then(function(){return require(id);});};})`)
+	if err != nil {
+		return err
+	}
+	makeImport, _ := goja.AssertFunction(makeImportValue)
 	cache := map[string]*goja.Object{}
 	count, size := 0, 0
 	limitReported := false
 	var resolve func(string, string) goja.Value
 	resolve = func(parent, id string) goja.Value {
+		if target, mapped := imports.resolve(parent, id); mapped {
+			if target == "" {
+				panic(vm.NewTypeError("import map blocks module: " + id))
+			}
+			id = target
+		}
 		baseURL, _ := url.Parse(parent)
 		ref, e := url.Parse(id)
 		if e != nil || baseURL == nil || !(strings.HasPrefix(id, ".") || strings.HasPrefix(id, "/") || ref.IsAbs()) {
@@ -65,16 +77,27 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 		mod := vm.NewObject()
 		_ = mod.Set("exports", vm.NewObject())
 		cache[u.String()] = mod
-		value, e := vm.RunString("(function(exports,module,require){" + string(cjs) + "\n})")
+		value, e := vm.RunScript(u.String(), "(function(exports,module,require,__import){"+string(cjs)+"\n})")
 		if e != nil {
 			panic(e)
 		}
 		fn, _ := goja.AssertFunction(value)
 		require := vm.ToValue(func(call goja.FunctionCall) goja.Value { return resolve(u.String(), call.Argument(0).String()) })
-		if _, e = fn(goja.Undefined(), mod.Get("exports"), mod, require); e != nil {
+		importer, e := makeImport(goja.Undefined(), require)
+		if e != nil {
+			panic(e)
+		}
+		if _, e = fn(goja.Undefined(), mod.Get("exports"), mod, require, importer); e != nil {
 			panic(e)
 		}
 		return mod.Get("exports")
 	}
-	return vm.Set("__require", func(call goja.FunctionCall) goja.Value { return resolve(root.String(), call.Argument(0).String()) })
+	if err := vm.Set("__require", func(call goja.FunctionCall) goja.Value { return resolve(root.String(), call.Argument(0).String()) }); err != nil {
+		return err
+	}
+	importer, err := makeImport(goja.Undefined(), vm.Get("__require"))
+	if err != nil {
+		return err
+	}
+	return vm.Set("__import", importer)
 }

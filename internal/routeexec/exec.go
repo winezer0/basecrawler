@@ -68,7 +68,8 @@ type ExecOptions struct {
 	// MediaEnvironment declares virtual media inputs; nil uses deterministic desktop defaults.
 	MediaEnvironment *MediaEnvironment
 	Modules          map[string][]byte
-	// NuxtContext installs the minimal SSR bootstrap object read by Nuxt asset helpers.
+	// NuxtContext enables legacy asset-helper defaults without a document.
+	// Observed documents use their own initialization scripts instead.
 	NuxtContext bool
 	// OnLimit reports bounded dependency traversal without turning an otherwise
 	// usable static route result into an execution failure.
@@ -162,7 +163,9 @@ func installNuxtContext(vm *goja.Runtime, opts ExecOptions) error {
 	if err := installRequestContext(vm, opts); err != nil {
 		return err
 	}
-	if !opts.NuxtContext {
+	// Observed pages must supply their real configuration through initialization
+	// scripts; legacy defaults must not invent asset paths for those pages.
+	if !opts.NuxtContext || len(opts.DocumentHTML) > 0 {
 		return nil
 	}
 	_, err := vm.RunString(nuxtContextPrelude)

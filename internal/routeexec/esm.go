@@ -148,6 +148,9 @@ func extractByExecESM(cjs []byte, opts ExecOptions, deadline time.Time) (Result,
 	if err := installDocumentDOM(vm, opts); err != nil {
 		return Result{}, err
 	}
+	if err := installModuleDocumentBootstrap(vm, opts); err != nil {
+		return Result{}, err
+	}
 	if _, err := vm.RunString(fwStubSrc); err != nil {
 		return Result{}, fmt.Errorf("准备路由 stub: %w", err)
 	}
@@ -172,7 +175,7 @@ globalThis.__require = function (id) {
 	}
 	wrapped := "(function (exports, module, require) {" + string(cjs) + "\n}).call(globalThis.__module.exports, globalThis.__module.exports, globalThis.__module, globalThis.__require);"
 	var moduleErr error
-	if _, err := vm.RunString(wrapped); err != nil {
+	if _, err := vm.RunScript(opts.SourceURL, wrapped); err != nil {
 		if timedOut.Load() {
 			return Result{}, execTimeoutErr(opts)
 		}

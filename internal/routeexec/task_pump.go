@@ -24,6 +24,25 @@ func drainExecutionTasks(vm *goja.Runtime) error {
 			return err
 		}
 		queue := vm.Get("__timerQueue").ToObject(vm)
+		// Give already bound controls an input turn before advancing virtual
+		// time. A self-rescheduling background poll must not starve clicks.
+		if queue.Get("length").ToInteger() > 0 {
+			future, err := vm.RunString(`__timerQueue.every(t=>t.at>__timerClock)`)
+			if err != nil {
+				return err
+			}
+			if future.ToBoolean() {
+				if advance, ok := goja.AssertFunction(vm.Get("__interactionAdvance")); ok {
+					value, err := advance(goja.Undefined(), vm.ToValue(true))
+					if err != nil {
+						return err
+					}
+					if value.ToBoolean() {
+						continue
+					}
+				}
+			}
+		}
 		if queue.Get("length").ToInteger() == 0 {
 			if advance, ok := goja.AssertFunction(vm.Get("__intersectionAdvance")); ok {
 				value, err := advance(goja.Undefined())
