@@ -314,6 +314,21 @@ CLI 的 `-h` 把这些开关统一收在 `Active actions` 分组下。
 | 文件路由 / hydration | Next.js App Router RSC 流、Next.js Pages Router `__NEXT_DATA__`、Nuxt `__NUXT_DATA__`、Vue SSR `__INITIAL_STATE__` | SvelteKit 靠 HTML `link` 与 sitemap（实测资产已覆盖） |
 | 前端路由 | 显式路由表（`{path, component/name/lazy/children/alias}`），覆盖 vue-router（含 `vue-router` 纯 chunk 标记兜底）、react-router 配置式、Angular Router（`forRoot`/`loadChildren`）；两阶段父子树解析支持任意层嵌套、键顺序无关，alias 也产出地址。运行时 map 生成的路由由默认开启的执行兜底补上（webpack + ESM/Vite，含 children 递归） | 纯文件路由框架仍靠 sitemap 与 HTML 链接 |
 
+### Next.js 无浏览器实现矩阵（2026-11-24）
+
+| 能力 | Basecrawler 当前状态 | 边界与补充方案 |
+|---|---|---|
+| HTML 链接、sitemap、JS/Source Map 接口与显式路由 | 已支持 | 发现、发送与有效响应分别计数；不是所有候选都自动发送 |
+| Pages Router 构建数据与清单 | 部分支持 | 依赖实际 build ID、路由和构建标记，不保证所有部署或业务响应 |
+| App Router 已下载 Flight/RSC 正文解析 | 部分支持 | 只采用实际输入证据；不枚举路由与 RSC 哈希的组合 |
+| Turbopack bootstrap、实际依赖、资源导出 q | 有界支持 | q 导出实际资源值及部署后缀，不自动请求资源；不代表完整 Next.js 水合 |
+| 简单 DOM、事件、可确定布局和响应驱动 JS 请求 | 有界支持 | 通用独立 URL 发现用例通过；未知布局/字体/响应保持 pending |
+| 依赖完整布局、水合及复杂交互的 RSC 预取链 | **无浏览器模式难以完整实现，当前未通过验收** | **建议使用 Browcrawler 浏览器方案补充**；本轮停止追加字体、文字整形及布局兼容扩展 |
+
+冻结 Next Docs 的 18 个 RSC 目标：Katana 无浏览器 0/18，Katana 浏览器 18/18（记录 HTTP 200）；两种模式均发现对应的 17 个普通页面链接。Basecrawler 本轮 q 修复没有增加有效 URL，不能标记完整框架覆盖。Katana 冻结记录与保存页面的部署不同且缺少响应正文，精确哈希差异与有效响应覆盖不能混为一谈。Browcrawler 是建议的补充路径，本轮未重新运行其浏览器验收。
+
+实验收缩保留已独立验证的通用执行、DOM、样式、观察器和响应输入能力；移除源码探针注入、旧内联脚本选择对照和未使用的转译导出。Basecrawler 公共 CLI/API 与 testfill 行为不变。离线重放工具移除 --probe-manifest、--include-inline-scripts/--no-include-inline-scripts，始终与生产入口一样保留实际 classic 内联脚本；历史带探针报告仅供追溯。
+
 几个实测结论：
 
 - 现代框架普遍用 `<link rel="modulepreload">` 把懒加载 chunk 列在 HTML 里，

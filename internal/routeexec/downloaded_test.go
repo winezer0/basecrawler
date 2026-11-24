@@ -21,13 +21,6 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if dst := os.Getenv("ROUTE_EXEC_DEBUG_OUT"); dst != "" {
-		if cjs, e := esmToCJS(src); e == nil {
-			if e = os.WriteFile(dst, cjs, 0600); e != nil {
-				t.Fatal(e)
-			}
-		}
-	}
 	opts := ExecOptions{SourceURL: os.Getenv("ROUTE_EXEC_SOURCE_URL"), DocumentURL: os.Getenv("ROUTE_EXEC_DOCUMENT_URL")}
 	if raw := os.Getenv("ROUTE_EXEC_TIMEOUT"); raw != "" {
 		opts.Timeout, err = time.ParseDuration(raw)

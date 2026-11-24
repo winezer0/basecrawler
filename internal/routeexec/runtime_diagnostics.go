@@ -21,13 +21,6 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 		_ = vm.Set("__reportEnvironmentGap", opts.OnEnvironmentGap)
 	}
 	if opts.OnRuntimeDiagnostic != nil {
-		probeEvents := 0
-		_ = vm.Set("__reportRuntimeProbe", func(message string) {
-			if probeEvents < 256 && len(message) <= 8192 {
-				probeEvents++
-				opts.OnRuntimeDiagnostic("runtime_probe", message)
-			}
-		})
 		geometryEvents := 0
 		resizeEvents := 0
 		_ = vm.Set("__reportResizeEvent", func(message string) {
