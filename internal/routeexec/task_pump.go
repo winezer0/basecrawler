@@ -35,6 +35,9 @@ func drainExecutionTasks(vm *goja.Runtime) error {
 			if advance, ok := goja.AssertFunction(vm.Get("__interactionAdvance")); ok {
 				value, err := advance(goja.Undefined())
 				if err != nil {
+					if environmentErr := executionEnvironmentError(vm); environmentErr != nil {
+						return fmt.Errorf("%w: %v", environmentErr, err)
+					}
 					return err
 				}
 				if value.ToBoolean() {

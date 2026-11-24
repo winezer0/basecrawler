@@ -790,3 +790,6 @@ The JSON report field completion.complete indicates whether actionable queue wor
 
 
 HTML 中实际引用的外部 `script type=module` 现有按页面保存的执行入口。两页共用同一脚本时保留各自 DOM、document URL/base 与响应分区，资源正文仍按 URL 缓存并沿用请求去重；模板、noscript、数据脚本及范围外脚本不会成为这条新增执行入口。入口代码和文档快照共同受模块缓存上限约束；该机制不代表普通 classic 或内联 module 的通用执行已经完备。
+
+
+交互重放现检查祖先 inert、disabled fieldset、CSS display/visibility/pointer-events，并保留首个 legend 和子节点样式覆盖的例外；hidden/inert 属性赋值会刷新 DOM 状态。初始不可交互的节点在实际解锁后重新检查，已点击节点仍每次 VM 最多执行一次。缺少真实样式时等待依赖恢复，不按空样式提前点击；目前尚无完整遮挡命中测试、键盘或原生表单默认行为。

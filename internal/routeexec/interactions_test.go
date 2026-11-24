@@ -1,6 +1,65 @@
 package routeexec
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
+
+func TestInteractionWaitsForActualStylesheetBeforeClicking(t *testing.T) {
+	src := []byte(`export const routes=[];document.querySelector("button").onclick=()=>fetch("/must-not-click");`)
+	dependency := ""
+	opts := ExecOptions{DocumentURL: "https://example.test/page", DocumentHTML: []byte(`<link rel="stylesheet" href="/actual.css"><button>Run</button>`), ExploreInteractions: true, OnDependency: func(value string) { dependency = value }}
+	got, err := ExtractByExec(src, opts)
+	if !errors.Is(err, ErrDependencyPending) || len(got.Requests) != 0 || dependency != "https://example.test/actual.css" {
+		t.Fatalf("requests=%+v dependency=%s err=%v", got.Requests, dependency, err)
+	}
+	opts.Stylesheets = map[string][]byte{"https://example.test/actual.css": []byte(`button{display:none}`)}
+	got, err = ExtractByExec(src, opts)
+	if err != nil || len(got.Requests) != 0 {
+		t.Fatalf("requests=%+v err=%v", got.Requests, err)
+	}
+}
+
+func TestInteractionReplayHonorsAncestorAndStyleState(t *testing.T) {
+	for _, test := range []struct {
+		name, html string
+		want       bool
+	}{
+		{"ancestor-hidden", `<section hidden><button>Run</button></section>`, false},
+		{"ancestor-inert", `<section inert><button>Run</button></section>`, false},
+		{"fieldset-disabled", `<fieldset disabled><button>Run</button></fieldset>`, false},
+		{"first-legend-exception", `<fieldset disabled><legend><button>Run</button></legend></fieldset>`, true},
+		{"second-legend-disabled", `<fieldset disabled><legend>First</legend><legend><button>Run</button></legend></fieldset>`, false},
+		{"css-display", `<style>.closed{display:none}</style><section class="closed"><button>Run</button></section>`, false},
+		{"css-visibility", `<section style="visibility:hidden"><button>Run</button></section>`, false},
+		{"css-visible-override", `<section style="visibility:hidden"><button style="visibility:visible">Run</button></section>`, true},
+		{"css-pointer-events", `<section style="pointer-events:none"><button>Run</button></section>`, false},
+		{"css-pointer-override", `<section style="pointer-events:none"><button style="pointer-events:auto">Run</button></section>`, true},
+		{"opacity-zero-still-interactive", `<section style="opacity:0"><button>Run</button></section>`, true},
+	} {
+		t.Run(test.name, func(t *testing.T) {
+			got, err := ExtractByExec([]byte(`export const routes=[];document.querySelector("button").onclick=()=>fetch("/actual-click");`), ExecOptions{DocumentHTML: []byte(test.html), ExploreInteractions: true})
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := 0
+			if test.want {
+				want = 1
+			}
+			if len(got.Requests) != want {
+				t.Fatalf("requests=%+v want=%d", got.Requests, want)
+			}
+		})
+	}
+}
+
+func TestInteractionReconsidersNodesAfterAncestorBecomesInteractive(t *testing.T) {
+	src := []byte(`export const routes=[];const panel=document.getElementById("panel"),fieldset=document.querySelector("fieldset"),blocked=document.getElementById("blocked");panel.hidden=true;panel.inert=true;fieldset.disabled=true;blocked.onclick=()=>{if(panel.hidden||panel.inert||fieldset.disabled)throw Error("premature click");fetch("/after-unlock")};document.getElementById("unlock").onclick=()=>Promise.resolve().then(()=>{panel.hidden=false;panel.inert=false;fieldset.disabled=false;panel.style.display="block"});`)
+	got, err := ExtractByExec(src, ExecOptions{DocumentHTML: []byte(`<section id="panel" style="display:none"><fieldset><button id="blocked">Run</button></fieldset></section><button id="unlock">Unlock</button>`), ExploreInteractions: true})
+	if err != nil || len(got.Requests) != 1 || got.Requests[0].Raw != "/after-unlock" {
+		t.Fatalf("requests=%+v err=%v", got.Requests, err)
+	}
+}
 
 func TestObservedButtonsReplayActualDelegatedHandlers(t *testing.T) {
 	src := []byte(`export const routes=[];

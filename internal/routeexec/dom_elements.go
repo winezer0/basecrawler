@@ -45,6 +45,8 @@ class DOMElement extends DOMNode {
   get defaultValue(){return this.getAttribute("value")||"";}set defaultValue(value){this.setAttribute("value",value);}
   get defaultChecked(){return this.hasAttribute("checked");}set defaultChecked(value){if(value)this.setAttribute("checked","");else this.removeAttribute("checked");}
   get disabled(){return this.hasAttribute("disabled");}set disabled(value){if(value)this.setAttribute("disabled","");else this.removeAttribute("disabled");}
+  get hidden(){return this.hasAttribute("hidden");}set hidden(value){if(value)this.setAttribute("hidden","");else this.removeAttribute("hidden");}
+  get inert(){return this.hasAttribute("inert");}set inert(value){if(value)this.setAttribute("inert","");else this.removeAttribute("inert");}
   get href(){var raw=this.getAttribute("href");if(raw===null)return "";try{return new URL(raw,this.baseURI).href;}catch(e){return raw;}}set href(value){this.setAttribute("href",value);}
   get src(){var raw=this.getAttribute("src");if(raw===null)return "";try{return new URL(raw,this.baseURI).href;}catch(e){return raw;}}set src(value){this.setAttribute("src",value);}
   get rel(){return this.getAttribute("rel")||"";}set rel(value){this.setAttribute("rel",value);}

@@ -2,7 +2,7 @@ package routeexec
 
 const computedStyleSrc = `
 var __styleSignature=null,__styleRules=[],__styleReads=0,__styleRuleIndex=new Map(),__stylePreparedVersion=-1,__styleResolved=new WeakMap(),__styleEvidenceMap=new WeakMap();
-var __styleInitial={"font-family":"serif","font-size":"16px","font-weight":"normal","font-style":"normal","line-height":"normal","white-space":"normal","font-kerning":"auto","font-variant-ligatures":"normal","letter-spacing":"normal","word-spacing":"normal","text-transform":"none","animation-name":"none","animation-duration":"0s","animation-delay":"0s","animation-fill-mode":"none","animation-direction":"normal","animation-play-state":"running","animation-timing-function":"ease","animation-iteration-count":"1",visibility:"visible",direction:"ltr",position:"static",opacity:"1","z-index":"auto",overflow:"visible","overflow-x":"visible","overflow-y":"visible",transform:"none","scrollbar-gutter":"auto","scroll-behavior":"auto"};
+var __styleInitial={"font-family":"serif","font-size":"16px","font-weight":"normal","font-style":"normal","line-height":"normal","white-space":"normal","font-kerning":"auto","font-variant-ligatures":"normal","letter-spacing":"normal","word-spacing":"normal","text-transform":"none","animation-name":"none","animation-duration":"0s","animation-delay":"0s","animation-fill-mode":"none","animation-direction":"normal","animation-play-state":"running","animation-timing-function":"ease","animation-iteration-count":"1",visibility:"visible","pointer-events":"auto",direction:"ltr",position:"static",opacity:"1","z-index":"auto",overflow:"visible","overflow-x":"visible","overflow-y":"visible",transform:"none","scrollbar-gutter":"auto","scroll-behavior":"auto"};
 function __styleName(name){return name.startsWith("--")?name:name.replace(/[A-Z]/g,c=>"-"+c.toLowerCase());}
 function __stylePrepare(){
  if(__stylePreparedVersion===__domMutations)return;
@@ -58,7 +58,7 @@ function __styleResolveUncached(node,name,trail,specified){
  var value=winner?winner.value:null;
  if(value!==null)value=__styleVariables(value,node,trail);
  if(value!==null&&!name.startsWith("--")&&/^(initial|inherit|unset|revert|revert-layer)$/i.test(value))value=value.toLowerCase();
- var inherited=name.startsWith("--")||name==="visibility"||name==="direction"||/^(font-|line-height$|white-space$|letter-spacing$|word-spacing$|text-transform$)/.test(name);
+ var inherited=name.startsWith("--")||name==="visibility"||name==="pointer-events"||name==="direction"||/^(font-|line-height$|white-space$|letter-spacing$|word-spacing$|text-transform$)/.test(name);
  if(value===null||value==="unset"||value==="inherit"){
   if((inherited||value==="inherit")&&node.parentElement)return __styleResolve(node.parentElement,name,trail,specified);
   value=null;

@@ -4,6 +4,21 @@ package routeexec
 // the existing interrupt/deadline and task pump. No network occurs in the VM.
 const interactionSrc = `
 var __interactionSeen=new WeakSet(),__interactionQueue=[],__interactionIndex=0,__interactionRevision=-1;
+function __interactionEligible(node){
+ if(!node.isConnected || node.hasAttribute("disabled") || node.getAttribute("aria-disabled")==="true")return false;
+ var control=/^(button|input|select|textarea)$/.test(node.localName);
+ for(var ancestor=node;ancestor;ancestor=ancestor.parentElement){
+  if(ancestor.hasAttribute("inert"))return false;
+  if(control && ancestor.localName==="fieldset" && ancestor.hasAttribute("disabled")){
+   var legend=ancestor.children.find(child=>child.localName==="legend");
+   if(!legend || !legend.contains(node))return false;
+  }
+  if(getComputedStyle(ancestor).display==="none")return false;
+ }
+ var style=getComputedStyle(node);
+ if(style.visibility==="hidden" || style.visibility==="collapse" || style.pointerEvents==="none")return false;
+ return true;
+}
 globalThis.__interactionAdvance=function(){
  for(;;){
   if(__interactionIndex>=__interactionQueue.length){
@@ -15,7 +30,7 @@ globalThis.__interactionAdvance=function(){
   while(__interactionIndex<__interactionQueue.length){
    var node=__interactionQueue[__interactionIndex++];
    if(__interactionSeen.has(node))continue;
-   if(!node.isConnected || node.hasAttribute("disabled") || node.hasAttribute("hidden") || node.getAttribute("aria-disabled")==="true")continue;
+   if(!__interactionEligible(node))continue;
    __interactionSeen.add(node);
    var event=new Event("click",{bubbles:true,cancelable:true,composed:true});
    event.button=0;event.buttons=0;event.detail=1;event.view=window;
