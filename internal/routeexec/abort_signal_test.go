@@ -25,3 +25,11 @@ func TestObservedFetchCancellationPreventsScheduling(t *testing.T) {
 		t.Fatalf("requests=%+v err=%v", got.Requests, err)
 	}
 }
+
+func TestDOMExceptionSupportsUnmountCancellation(t *testing.T) {
+	source := []byte(`export const routes=[];const e=new DOMException('unmount','AbortError');if(!(e instanceof Error)||!(e instanceof DOMException)||e.name!=='AbortError'||e.message!=='unmount'||e.code!==20||new DOMException().name!=='Error')throw Error('exception');const controller=new AbortController();fetch('/cancelled',{signal:controller.signal}).catch(reason=>{if(reason!==e)throw Error('reason');fetch('/after-cleanup')});controller.abort(e);if(!(AbortSignal.abort().reason instanceof DOMException))throw Error('default abort reason');`)
+	got, err := ExtractByExec(source, ExecOptions{DocumentHTML: []byte(`<main></main>`)})
+	if err != nil || len(got.Requests) != 1 || got.Requests[0].Raw != "/after-cleanup" {
+		t.Fatalf("requests=%+v err=%v", got.Requests, err)
+	}
+}

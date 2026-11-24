@@ -2,8 +2,14 @@ package routeexec
 
 // Abort state and algorithms belong to a VM, never to a crawler-wide singleton.
 const abortSignalSrc = `
+class DOMException extends Error {
+ constructor(message="",name="Error"){super(String(message));Object.defineProperty(this,"name",{value:String(name),configurable:true});}
+ get code(){return ({IndexSizeError:1,HierarchyRequestError:3,WrongDocumentError:4,InvalidCharacterError:5,NoModificationAllowedError:7,NotFoundError:8,NotSupportedError:9,InUseAttributeError:10,InvalidStateError:11,SyntaxError:12,InvalidModificationError:13,NamespaceError:14,InvalidAccessError:15,TypeMismatchError:17,SecurityError:18,NetworkError:19,AbortError:20,URLMismatchError:21,QuotaExceededError:22,TimeoutError:23,InvalidNodeTypeError:24,DataCloneError:25})[this.name]||0;}
+}
+Object.defineProperty(DOMException.prototype,Symbol.toStringTag,{value:"DOMException",configurable:true});
+globalThis.DOMException=window.DOMException=DOMException;
 var __abortStates=new WeakMap(),__abortToken={};
-function __abortError(name,message){var error=new Error(message);error.name=name;return error;}
+function __abortError(name,message){return new DOMException(message,name);}
 function __abortSignal(signal,reason){
  var state=__abortStates.get(signal);if(!state)throw new TypeError("invalid AbortSignal");if(state.aborted)return;
  state.aborted=true;state.reason=reason===undefined?__abortError("AbortError","The operation was aborted"):reason;

@@ -21,7 +21,7 @@ func TestVirtualTimersCollectRoutesAndCancel(t *testing.T) {
 		t.Fatalf("%+v %v", res, err)
 	}
 	_, err = ExtractByExec([]byte(`export const routes=[]; setInterval(function(){routes.push({path:"/forever"})},0);`), ExecOptions{})
-	if !errors.Is(err, ErrRecurringTasks) {
+	if !errors.Is(err, ErrTaskLimit) {
 		t.Fatalf("unbounded interval: %v", err)
 	}
 }

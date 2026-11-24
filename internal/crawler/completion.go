@@ -46,6 +46,7 @@ type RequestAttempt struct {
 	ProtocolHeaders  map[string]string `json:"protocol_headers,omitempty"`
 	// AuthoredHeaders are explicit per-request inputs, not a wire-header capture.
 	AuthoredHeaders map[string]string `json:"authored_headers"`
+	DocumentURL     string            `json:"document_url,omitempty"`
 	State           string            `json:"state"`
 	Error           string            `json:"error,omitempty"`
 }
@@ -60,6 +61,7 @@ type PendingRequest struct {
 	Depth            int    `json:"depth"`
 	RelativeEndpoint bool   `json:"relative_endpoint,omitempty"`
 	Reason           string `json:"reason"`
+	DocumentURL      string `json:"document_url,omitempty"`
 }
 
 func requestMethod(method string) string {
@@ -80,7 +82,17 @@ func attemptIdentity(t task) string {
 		headers, _ := json.Marshal(t.headers)
 		key += "\x00" + string(headers)
 	}
+	if t.responseInput {
+		key += "\x00" + responsePartition(t)
+	}
 	return key
+}
+
+func pendingTaskIdentity(t task) string {
+	if t.responseInput {
+		return dispatchTaskKey(t)
+	}
+	return requestIdentity(t.method, t.url.String())
 }
 
 func protocolRequestHeaders(headers map[string]string) map[string]string {
@@ -115,13 +127,16 @@ func (c *Crawler) trackPending(tasks []task) {
 			continue
 		}
 		method := requestMethod(t.method)
-		key := requestIdentity(method, t.url.String())
+		key := pendingTaskIdentity(t)
 		if c.attemptedURLs[key] {
 			continue
 		}
 		pending := PendingRequest{
 			URL: t.url.String(), Method: method, QueueState: "queued", Referer: t.referer, Source: t.source,
 			Evidence: t.evidence, Depth: t.depth, RelativeEndpoint: t.relativeEndpoint,
+		}
+		if t.documentURL != nil {
+			pending.DocumentURL = t.documentURL.String()
 		}
 		if previous, ok := c.pendingRequests[key]; ok && previous.QueueState != "not_queued" {
 			pending.Reason = previous.Reason
@@ -170,7 +185,7 @@ func (c *Crawler) beginRequest(t task) {
 	if t.url == nil {
 		return
 	}
-	key := requestIdentity(t.method, t.url.String())
+	key := pendingTaskIdentity(t)
 	c.completionMu.Lock()
 	defer c.completionMu.Unlock()
 	c.requestsAttempted++
@@ -178,7 +193,13 @@ func (c *Crawler) beginRequest(t task) {
 		c.attemptedURLs = map[string]bool{}
 	}
 	c.attemptedURLs[key] = true
+	c.attemptedURLs[requestIdentity(t.method, t.url.String())] = true
 	delete(c.pendingRequests, key)
+	input := t
+	input.responseInput = true
+	inputKey := pendingTaskIdentity(input)
+	c.attemptedURLs[inputKey] = true
+	delete(c.pendingRequests, inputKey)
 	if c.requestAttempts == nil {
 		c.requestAttempts = map[string]RequestAttempt{}
 	}
@@ -195,6 +216,11 @@ func (c *Crawler) beginRequest(t task) {
 		ProtocolHeaders:  protocolRequestHeaders(t.headers),
 		AuthoredHeaders:  maps.Clone(t.headers),
 		State:            "in_flight",
+	}
+	if t.documentURL != nil {
+		attempt := c.requestAttempts[attemptIdentity(t)]
+		attempt.DocumentURL = t.documentURL.String()
+		c.requestAttempts[attemptIdentity(t)] = attempt
 	}
 }
 

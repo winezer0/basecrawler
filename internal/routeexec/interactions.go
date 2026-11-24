@@ -4,6 +4,32 @@ package routeexec
 // the existing interrupt/deadline and task pump. No network occurs in the VM.
 const interactionSrc = `
 var __interactionSeen=new WeakSet(),__interactionQueue=[],__interactionIndex=0,__interactionRevision=-1;
+var __interactionNavigations=new Set();
+var __interactionNavigationIntents=new Map(),__interactionNavigationActions=new Set();
+function __interactionNavigationKey(target){
+ try{var url=new URL(target,document.baseURI||location.href);if(url.protocol!=="http:"&&url.protocol!=="https:")return null;return url.href;}catch(_){return null;}
+}
+var __initialInteractionNavigation=__interactionNavigationKey(location.href);
+function __interactionNavigationAction(node,target){
+ var attributes=Array.from(node.attributes).map(a=>[a.name,a.value]).sort((a,b)=>a[0].localeCompare(b[0]));
+ var handlers=[];
+ for(var ancestor=node;ancestor;ancestor=ancestor.parentNode){
+  var listeners=[ancestor.onclick].concat(ancestor.__listeners&&ancestor.__listeners.click||[]);
+  for(var listener of listeners){
+   var fn=typeof listener==="function"?listener:listener&&listener.callback;
+   if(typeof fn!=="function")continue;
+   if(typeof fn.value==="function")fn=fn.value;
+   var source=Function.prototype.toString.call(fn);if(source.length>2048)return null;handlers.push(source);
+  }
+ }
+ var action=JSON.stringify([target,attributes,node.textContent,handlers]);
+ return action.length<=8192?action:null;
+}
+function __interactionRecordNavigation(target){
+ __interactionNavigations.add(target);
+ var action=__interactionNavigationIntents.get(target);
+ if(action)__interactionNavigationActions.add(action);
+}
 function __interactionEligible(node){
  if(!node.isConnected || node.hasAttribute("disabled") || node.getAttribute("aria-disabled")==="true")return false;
  var control=/^(button|input|select|textarea)$/.test(node.localName);
@@ -32,6 +58,14 @@ globalThis.__interactionAdvance=function(requireHandler){
    var node=__interactionQueue[__interactionIndex++];
    if(__interactionSeen.has(node))continue;
    if(!__interactionEligible(node))continue;
+   var navigation=null,action=null,href=node.localName==="a"?node.getAttribute("href"):null;
+   if(href&&href.charAt(0)!=="#"&&node.getAttribute("role")!=="button"){
+    navigation=__interactionNavigationKey(href);
+    if(navigation){
+     action=__interactionNavigationAction(node,navigation);
+     if(action&&__interactionNavigations.has(navigation)&&__interactionNavigationActions.has(action))continue;
+    }
+   }
    if(requireHandler){
     var handler=false;
     for(var ancestor=node;ancestor;ancestor=ancestor.parentNode){
@@ -40,6 +74,7 @@ globalThis.__interactionAdvance=function(requireHandler){
     if(!handler)continue;
    }
    __interactionSeen.add(node);
+   if(action)__interactionNavigationIntents.set(navigation,action);
    var event=new Event("click",{bubbles:true,cancelable:true,composed:true});
    event.button=0;event.buttons=0;event.detail=1;event.view=window;
    node.dispatchEvent(event);

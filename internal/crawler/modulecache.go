@@ -2,7 +2,9 @@ package crawler
 
 import (
 	"context"
+	"fmt"
 	"sort"
+	"strings"
 	"time"
 
 	"github.com/winezer0/basecrawler/fetcher"
@@ -142,7 +144,7 @@ func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 			}
 		}
 		for dependency := range c.runtimeResponseWaiting[k] {
-			if _, cached := c.runtimeResponses[dependency]; cached && c.runtimeResponseRevision[dependency] > c.moduleExecutionRevision[k] {
+			if revision, cached := c.runtimeResponseInputRevision(dependency); cached && revision > c.moduleExecutionRevision[k] {
 				ready = true
 				break
 			}
@@ -218,7 +220,10 @@ func (c *Crawler) resumeObservedModules(ctx context.Context) {
 		c.mu.Lock()
 		before := c.moduleRevision
 		c.mu.Unlock()
-		pending := c.replayObservedModules(ctx)
+		pending := c.pendingRuntimeResponseTasks()
+		pending = append(pending, c.replayObservedModules(ctx)...)
+		pending = append(pending, c.pendingRuntimeResponseTasks()...)
+		pending = dedupeTasks(pending)
 		if len(pending) > 0 {
 			c.runResourceLevel(ctx, pending)
 		}
@@ -238,14 +243,50 @@ func (c *Crawler) reportPendingModules() {
 	c.mu.Lock()
 	pending := make(map[string]error, len(c.modulePendingErrors))
 	var sources []string
+	reasons := map[string]string{}
 	for source, err := range c.modulePendingErrors {
+		missing, ready := []string{}, false
+		for dependency := range c.moduleWaiting[source] {
+			if _, cached := c.moduleBodies[dependency]; !cached {
+				missing = append(missing, "module "+dependency)
+			} else if c.moduleInputRevision[dependency] > c.moduleExecutionRevision[source] {
+				ready = true
+			}
+		}
+		for dependency := range c.runtimeResponseWaiting[source] {
+			if revision, cached := c.runtimeResponseInputRevision(dependency); cached {
+				ready = ready || revision > c.moduleExecutionRevision[source]
+			} else {
+				_, input, _ := strings.Cut(dependency, "\n")
+				parts := strings.SplitN(input, " ", 3)
+				if len(parts) >= 2 {
+					missing = append(missing, parts[0]+" "+parts[1])
+				}
+			}
+		}
+		reasons[source] = "execution_dependency_unavailable"
+		if ready && len(missing) == 0 {
+			reasons[source] = "execution_input_ready_not_replayed"
+			err = fmt.Errorf("%w; downloaded input is ready but was not replayed", err)
+		} else if len(missing) > 0 {
+			sort.Strings(missing)
+			if len(missing) > 8 {
+				missing = missing[:8]
+			}
+			for i, value := range missing {
+				if len(value) > 2048 {
+					missing[i] = value[:2048]
+				}
+			}
+			err = fmt.Errorf("%w; missing inputs: %s", err, strings.Join(missing, ", "))
+		}
 		pending[source] = err
 		sources = append(sources, source)
 	}
 	c.mu.Unlock()
 	sort.Strings(sources)
 	for _, source := range sources {
-		c.noteCompletion("execution_dependency_unavailable", 1)
+		c.noteCompletion(reasons[source], 1)
 		c.emitError(source, pending[source])
 	}
 }

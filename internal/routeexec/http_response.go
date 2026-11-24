@@ -30,9 +30,9 @@ func ResponseKey(method, target string, headers map[string]string) string {
 }
 
 func installHTTPResponses(vm *goja.Runtime, opts ExecOptions) error {
-	return vm.Set("__lookupHTTPResponse", func(method, target string, headers map[string]string) any {
+	resolveKey := func(method, target string, headers map[string]string) string {
 		if method != "GET" && method != "HEAD" {
-			return nil
+			return ""
 		}
 		context := opts.DocumentBase
 		if context == "" {
@@ -40,23 +40,30 @@ func installHTTPResponses(vm *goja.Runtime, opts ExecOptions) error {
 		}
 		parent, err := url.Parse(context)
 		if err != nil || parent.Host == "" {
-			return nil
+			return ""
 		}
 		u, err := url.Parse(target)
 		if err != nil {
-			return nil
+			return ""
 		}
 		u = parent.ResolveReference(u)
 		u.Fragment = ""
 		if u.Scheme != "http" && u.Scheme != "https" || u.User != nil {
-			return nil
+			return ""
 		}
-		key := ResponseKey(method, u.String(), headers)
+		return ResponseKey(method, u.String(), headers)
+	}
+	if err := vm.Set("__awaitHTTPResponse", func(method, target string, headers map[string]string) {
+		if key := resolveKey(method, target, headers); key != "" && opts.OnResponseDependency != nil {
+			opts.OnResponseDependency(key)
+		}
+	}); err != nil {
+		return err
+	}
+	return vm.Set("__lookupHTTPResponse", func(method, target string, headers map[string]string) any {
+		key := resolveKey(method, target, headers)
 		response, ok := opts.HTTPResponses[key]
 		if !ok || response.Truncated || response.Status < 200 || response.Status > 599 {
-			if opts.OnResponseDependency != nil {
-				opts.OnResponseDependency(key)
-			}
 			return nil
 		}
 		content := response.Body

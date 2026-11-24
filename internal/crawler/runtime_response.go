@@ -3,6 +3,8 @@ package crawler
 import (
 	"github.com/winezer0/basecrawler/fetcher"
 	"github.com/winezer0/basecrawler/internal/routeexec"
+	"strings"
+	"time"
 )
 
 // Partition by observed document so another document's credentials or response
@@ -53,6 +55,12 @@ func (c *Crawler) rememberRuntimeResponse(res *fetcher.Response, t task) {
 		c.runtimeResponseRevision = map[string]uint64{}
 	}
 	c.runtimeResponseRevision[key] = c.moduleRevision
+	if lifetime := c.publicResponseLifetime(res, t); lifetime > 0 {
+		if c.runtimeResponsePublicUntil == nil {
+			c.runtimeResponsePublicUntil = map[string]time.Time{}
+		}
+		c.runtimeResponsePublicUntil[key] = time.Now().Add(lifetime)
+	}
 }
 
 // Caller holds c.mu while constructing an immutable execution snapshot.
@@ -64,6 +72,14 @@ func (c *Crawler) attachRuntimeResponses(source string, options *routeexec.ExecO
 			options.HTTPResponses[key[len(partition):]] = response
 		}
 	}
+	for key, expires := range c.runtimeResponsePublicUntil {
+		if expires.After(time.Now()) {
+			_, input, ok := strings.Cut(key, "\n")
+			if _, owned := options.HTTPResponses[input]; ok && !owned {
+				options.HTTPResponses[input] = c.runtimeResponses[key]
+			}
+		}
+	}
 	if c.runtimeResponseWaiting == nil {
 		c.runtimeResponseWaiting = map[string]map[string]bool{}
 	}
@@ -73,10 +89,4 @@ func (c *Crawler) attachRuntimeResponses(source string, options *routeexec.ExecO
 		defer c.mu.Unlock()
 		c.runtimeResponseWaiting[source][partition+key] = true
 	}
-}
-
-func (c *Crawler) hasWaitingHTTPResponse(source string) bool {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	return len(c.runtimeResponseWaiting[source]) > 0
 }

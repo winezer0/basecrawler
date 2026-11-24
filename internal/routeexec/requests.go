@@ -62,12 +62,19 @@ function __observedFetchResult(record,signal){
  var state={waiting:false,aborted:false};
  class PendingFetch extends Promise {
   static get [Symbol.species](){return Promise;}
-  then(resolve,reject){if(!state.waiting&&!state.aborted){state.waiting=true;__pendingFetchReads++;}return super.then(resolve,reject);}
+  then(resolve,reject){if(!state.waiting&&!state.aborted){state.waiting=true;__pendingFetchReads++;if(record&&typeof __awaitHTTPResponse==="function")__awaitHTTPResponse(record.Method,record.Raw,record.Headers);}return super.then(resolve,reject);}
  }
  return new PendingFetch((resolve,reject)=>{if(signal)__onAbort(signal,()=>{state.aborted=true;if(state.waiting){state.waiting=false;__pendingFetchReads--;}if(record)record.Cancelled=true;reject(signal.reason);});});
 }
-function __captureRequest(method, target, headers, kind) {
+function __captureRequest(method, target, headers, kind, transition) {
   if(typeof target!=="string")return;
+  if(kind==="navigation"&&transition!==false&&typeof __interactionNavigationKey==="function"){
+    var navigation=__interactionNavigationKey(target);
+    if(navigation&&(navigation!==__initialInteractionNavigation||__interactionNavigations.size)){
+      if(__initialInteractionNavigation)__interactionNavigations.add(__initialInteractionNavigation);
+      __interactionRecordNavigation(navigation);
+    }
+  }
   if(target.length>8192 || __capturedRequests.length>=256){__captureRequestLimited=true;return;}
   var h={};
   if(headers instanceof Headers) {
@@ -104,7 +111,7 @@ globalThis.location.replace=function(target){__captureRequest("GET",target,undef
 globalThis.history={pushState:function(state,title,target){__captureRequest("GET",target,undefined,"navigation");},replaceState:function(state,title,target){__captureRequest("GET",target,undefined,"navigation");}};
 globalThis.window.history=globalThis.history;
 var __nextRouter={};
-["push","replace","prefetch"].forEach(function(name){__nextRouter[name]=function(target){__captureRequest("GET",__resolveNavigation(target),undefined,"navigation");};});
+["push","replace","prefetch"].forEach(function(name){__nextRouter[name]=function(target){__captureRequest("GET",__resolveNavigation(target),undefined,"navigation",name!=="prefetch");};});
 var __nextRouterModule={default:__nextRouter,useRouter:function(){return __nextRouter;},redirect:function(target){__captureRequest("GET",__resolveNavigation(target),undefined,"navigation");},permanentRedirect:function(target){__captureRequest("GET",__resolveNavigation(target),undefined,"navigation");}};
 `
 

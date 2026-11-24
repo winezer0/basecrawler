@@ -42,50 +42,52 @@ type Crawler struct {
 	// 与 frontier.seen（入队登记）独立：这里管「实际并发派发」。
 	dispatched map[string]struct{}
 
-	mu                      sync.Mutex
-	emitMu                  sync.Mutex
-	fetched                 int
-	routeExpanded           int
-	results                 []Result
-	discoveries             map[string]struct{}
-	discoveryDropped        bool
-	completionMu            sync.Mutex
-	completionReasons       map[string]int
-	completionFinished      bool
-	requestsAttempted       int
-	pendingRequests         map[string]PendingRequest
-	attemptedURLs           map[string]bool
-	requestAttempts         map[string]RequestAttempt
-	moduleBodies            map[string][]byte
-	moduleStyles            map[string]bool
-	moduleTasks             map[string]task
-	modulePageEntries       map[string]bool
-	moduleDocumentEntries   map[string]string
-	moduleDocumentScripts   map[string]map[string]bool
-	moduleBytes             int
-	moduleRevision          uint64
-	moduleInputRevision     map[string]uint64
-	moduleExecutionRevision map[string]uint64
-	moduleTimeOrigins       map[string]time.Time
-	moduleReplayed          map[string]bool
-	moduleWaiting           map[string]map[string]bool
-	modulePendingErrors     map[string]error
-	runtimeResponses        map[string]routeexec2.HTTPResponse
-	runtimeResponseWaiting  map[string]map[string]bool
-	runtimeResponseRevision map[string]uint64
-	runtimeResponseBytes    int
-	moduleDependencyParents map[string]map[string]string
-	schedulePages           int
-	scheduleBranches        map[string]int
-	protocolBranches        map[string]int
-	flightContexts          map[string]*flightContext
-	flightRouteRevision     uint64
-	apiPending              []Result
-	apiContexts             map[string]string
-	routeContexts           []*url.URL
-	sveltePages             map[string]map[string]*url.URL
-	svelteManifests         map[string]*parse2.SvelteManifest
-	svelteIssued            map[string]bool
+	mu                         sync.Mutex
+	emitMu                     sync.Mutex
+	fetched                    int
+	routeExpanded              int
+	results                    []Result
+	discoveries                map[string]struct{}
+	discoveryDropped           bool
+	completionMu               sync.Mutex
+	completionReasons          map[string]int
+	completionFinished         bool
+	requestsAttempted          int
+	pendingRequests            map[string]PendingRequest
+	attemptedURLs              map[string]bool
+	requestAttempts            map[string]RequestAttempt
+	moduleBodies               map[string][]byte
+	moduleStyles               map[string]bool
+	moduleTasks                map[string]task
+	modulePageEntries          map[string]bool
+	moduleDocumentEntries      map[string]string
+	moduleDocumentScripts      map[string]map[string]bool
+	moduleBytes                int
+	moduleRevision             uint64
+	moduleInputRevision        map[string]uint64
+	moduleExecutionRevision    map[string]uint64
+	moduleTimeOrigins          map[string]time.Time
+	moduleReplayed             map[string]bool
+	moduleWaiting              map[string]map[string]bool
+	modulePendingErrors        map[string]error
+	runtimeResponses           map[string]routeexec2.HTTPResponse
+	runtimeResponseWaiting     map[string]map[string]bool
+	runtimeResponseRevision    map[string]uint64
+	runtimeResponseCandidates  map[string][]base.Request
+	runtimeResponsePublicUntil map[string]time.Time
+	runtimeResponseBytes       int
+	moduleDependencyParents    map[string]map[string]string
+	schedulePages              int
+	scheduleBranches           map[string]int
+	protocolBranches           map[string]int
+	flightContexts             map[string]*flightContext
+	flightRouteRevision        uint64
+	apiPending                 []Result
+	apiContexts                map[string]string
+	routeContexts              []*url.URL
+	sveltePages                map[string]map[string]*url.URL
+	svelteManifests            map[string]*parse2.SvelteManifest
+	svelteIssued               map[string]bool
 }
 
 // task 是一个待抓取项。来源字段会一路带到结果里，
@@ -111,6 +113,9 @@ type task struct {
 	jsonBodyParams []string
 	paramValues    []base.ParamValue
 	headers        map[string]string
+	// responseInput is an executed GET needed by this document's pending VM.
+	// Ordinary navigation keeps its URL-only frontier identity.
+	responseInput bool
 	// deferPage 表示「同层里可以晚一点抓」的页面类任务。
 	// 静态资源优先，避免大批导航路径把 JS/CSS 的配额抢光（见 orderTasks）。
 	deferPage bool
@@ -365,7 +370,7 @@ func (c *Crawler) runLevel(ctx context.Context, tasks []task) []task {
 		// 派发通道兜底去重：跨层/跨批次的同址任务只派发一次。
 		// frontier.seen 管入队登记，这里管实际派发，堵住层内去重与
 		// 引导任务合并之间的边界空洞，也避免重复任务白占 MaxURLs 配额。
-		if !c.reserveDispatch(t.url) {
+		if !c.reserveTaskDispatch(t) {
 			continue
 		}
 		select {
@@ -778,11 +783,12 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 		}
 		execOptions.OnLimit = func(reason string) { c.noteCompletion(reason, 1) }
 		execRes, err := routeexec2.ExtractByExec(body, execOptions)
+		c.rememberRuntimeResponseCalls(source, execRes.Requests)
 		if err != nil {
 			if errors.Is(err, routeexec2.ErrRecurringTasks) {
 				c.noteCompletion("execution_recurring_tasks_deferred", 1)
 			}
-			if errors.Is(err, routeexec2.ErrDependencyPending) || errors.Is(err, routeexec2.ErrExecutionPending) && c.hasWaitingHTTPResponse(source) {
+			if errors.Is(err, routeexec2.ErrDependencyPending) {
 				c.mu.Lock()
 				if c.modulePendingErrors == nil {
 					c.modulePendingErrors = map[string]error{}
@@ -1191,7 +1197,7 @@ func dedupeWith(tasks []task, mark func(task)) []task {
 		if t.url == nil {
 			continue
 		}
-		key := t.url.String()
+		key := dispatchTaskKey(t)
 		if _, dup := seen[key]; dup {
 			continue
 		}

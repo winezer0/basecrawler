@@ -5,7 +5,11 @@ package routeexec
 // Exceeding the callback cap is an explicit error, not a silently dropped route.
 const timerPrelude = `
 var __timerClock = 0, __timerID = 0, __timerQueue = [], __timerCallbacks=0, __timerStopReason="not_started",__runningTimer=null,__runningTimerCanceled=false,__lastTimerFunction=null,__lastTimerAt=-1,__lastTimerArgs=[];
-function __runnableTimers(){return __timerQueue.filter(t=>!t.recurring);}
+// Recurrence alone is not evidence of a background poll: closure state may
+// produce another page. Yield repeated work only while real response input is
+// missing; the caller can resume it after that input arrives.
+function __timerRunnable(t){return !t.recurring||typeof __pendingFetchReads!=="number"||__pendingFetchReads===0;}
+function __runnableTimers(){return __timerQueue.filter(__timerRunnable);}
 function __timerLimit(message){__timerStopReason="task_limit";if(typeof __reportTaskLimit==="function")__reportTaskLimit();throw new Error(message);}
 globalThis.setTimeout = function (fn, delay) {
   if (typeof fn !== "function") throw new TypeError("timer callback must be a function");
@@ -44,7 +48,7 @@ function __runNextTimer() {
   if (__timerQueue.length) {
     __timerQueue.sort(function(a,b) { return a.at-b.at || a.id-b.id; });
     if (__timerCallbacks >= 128) __timerLimit("timer callback limit reached");
-    var index=__timerQueue.findIndex(t=>!t.recurring);
+    var index=__timerQueue.findIndex(__timerRunnable);
     if(index<0)return;
     var t = __timerQueue.splice(index,1)[0];
     __timerCallbacks++;__timerStopReason="running";__runningTimer=t;__runningTimerCanceled=false;

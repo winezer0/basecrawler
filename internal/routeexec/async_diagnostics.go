@@ -140,8 +140,12 @@ func executionAsyncErrorWithReported(vm *goja.Runtime, includeReported bool) err
 	if err := executionEnvironmentError(vm); err != nil {
 		return err
 	}
+	var pending []error
 	if err := executionPromiseError(vm, includeReported); err != nil {
-		return err
+		if !errors.Is(err, ErrExecutionPending) {
+			return err
+		}
+		pending = append(pending, err)
 	}
 	if fn, ok := goja.AssertFunction(vm.Get("__intersectionPending")); ok {
 		value, err := fn(goja.Undefined())
@@ -149,13 +153,13 @@ func executionAsyncErrorWithReported(vm *goja.Runtime, includeReported bool) err
 			return err
 		}
 		if value.ToInteger() > 0 {
-			return fmt.Errorf("%w: %d intersection targets require layout", ErrExecutionPending, value.ToInteger())
+			pending = append(pending, fmt.Errorf("%w: %d intersection targets require layout", ErrExecutionPending, value.ToInteger()))
 		}
 	}
 	if value := vm.Get("__pendingFetchReads"); value != nil && value.ToInteger() > 0 {
-		return fmt.Errorf("%w: %d fetch responses unavailable", ErrResponsePending, value.ToInteger())
+		pending = append(pending, fmt.Errorf("%w: %d fetch responses unavailable", ErrResponsePending, value.ToInteger()))
 	}
-	return nil
+	return errors.Join(pending...)
 }
 
 func executionEnvironmentError(vm *goja.Runtime) error {

@@ -833,8 +833,14 @@ Next 独立矩阵 7/7、上下文矩阵 5/5 通过；835 个 Nuxt 冻结非请�
 
 这些是同一既有样例的目标覆盖验收；Nuxt 仍因后台轮询、执行依赖和重放上限保留 `partial_failure`，不能称遍历完成。未重扫 Katana/Browcrawler，未声明整体 Katana 等价或真实 Nuxt 站点完整水合已经通过；本轮耗时变化不单独解释为提速或退化。
 
-### Nuxt 周期调度与依赖消费（2026-11-24）
+### Nuxt 响应恢复与周期调度修正（2026-11-24）
 
-重放按模块和响应的输入版本恢复，已消费缓存不反复触发；同一页面保持稳定时钟起点，虚拟定时器推进 Date.now。未来同函数同参数的自调度任务及 interval 后续迭代保留并延后，独立有限任务与交互继续执行。该策略明确报告 execution_recurring_tasks_deferred：后续迭代仍可能发现 URL，不代表完整执行通过。变化参数的递归和预先排定的有限任务继续执行；零延迟自循环仍受原任务上限约束。
+重放按实际输入版本恢复，同一页面保持稳定时钟起点。周期回调不再因“同函数、同参数”而停止：闭包分页和有限 interval 继续执行，仅在真实 fetch 读取等待输入时暂停重复任务。未读取的 fetch 保留调用证据，但不成为读取依赖；取消调用的旧等待也会清理。上轮 40 请求结果采用过度延后策略，不作为正确性等价的速度基线。
 
-本地复验 Nuxt 9/9（3.167 秒，40 次请求）、React 8/8（1.615 秒）、Next 8/8（2.030 秒）。Nuxt 两个完整查询接口直接执行请求均为 HTTP 200，负控发送 0；相对上轮 356 次请求，时间戳轮询从 317 次降至 1 次。Nuxt 仍 limited，保留 5 个缺响应入口、4 次周期延后及 1 次任务上限；不代表整体 Katana 对标或完整水合通过。针对性 Go 测试 483 项通过，未重扫参考工具。产物 artifacts/crawler-comparison/nuxt-runtime-scheduling-20261124/final/。
+普通导航保持 URL 去重。实际执行、仍缺输入的 GET 可按页面/URL/显式请求头各恢复一次响应，仍受 scope、深度、请求上限和限流约束。只有明确 public、处于 max-age/s-maxage 有效期内且通过 Date/Age、请求头、Set-Cookie、Vary 等检查的响应才允许跨页复用；私有、过期、禁止缓存及带显式请求头的响应不跨页借用。报告新增可选 document_url，区分输入恢复上下文。
+
+导航循环按已发生导航的控件动作识别，结合目标、属性及处理器，而非仅按 href 跳过控件。同 href 的独立操作仍分别执行，prefetch 不算已导航。补充 DOMException 和取消清理兼容；未恢复字体、Flex/Grid、ResizeObserver 模拟。
+
+最终本地复验：Nuxt 9/9（16.154 秒、133 次请求）、React 8/8（1.397 秒、17 次）、Next 8/8（0.964 秒、30 次）。两个 Nuxt 完整查询接口直接 HTTP 200，三站显式负控发送 0、已入队未访问请求 0。React complete；Nuxt 仍因构建轮询达到既有 16 轮重放上限，6 个入口输入已下载但未继续消费，保留 limited。周期延后 95 是事件累计数，不是 URL 数。Next 仍有两处布局待输入，三站滚动接口仍缺直接执行调用证据，完整水合和整体 Katana 对标未通过。
+
+针对性验证：go test ./internal/routeexec ./internal/crawler，511 项通过。未执行 workspace 全量，未重扫 Katana/Browcrawler。最终证据：artifacts/crawler-comparison/nuxt-response-recovery-20261124/completion-check/verification.json。
