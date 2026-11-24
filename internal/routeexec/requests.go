@@ -54,6 +54,7 @@ func installRequestContext(vm *goja.Runtime, opts ExecOptions) error {
 // in the VM and no response payload is fabricated to explore additional paths.
 const requestCaptureSrc = urlObjectsSrc + requestObjectsSrc + httpResponseSrc + `
 var __capturedRequests = [];
+var __timerRequestProgressSeen = new Set();
 var __captureRequestLimited=false;
 var __pendingFetchReads=0;
 function __observedFetchResult(record,signal){
@@ -84,7 +85,10 @@ function __captureRequest(method, target, headers, kind, transition) {
   } else if(headers && typeof headers==="object") {
     Object.keys(headers).slice(0,64).forEach(function(k){if(typeof headers[k]==="string")h[k]=headers[k];});
   }
-  var record={Raw:target,Method:String(method||"GET").toUpperCase(),Headers:h,Kind:kind||""};__capturedRequests.push(record);return record;
+  var record={Raw:target,Method:String(method||"GET").toUpperCase(),Headers:h,Kind:kind||""};__capturedRequests.push(record);
+  var progressKey=JSON.stringify([record.Method,target,Object.keys(h).sort().map(k=>[k.toLowerCase(),h[k]])]);
+  if(!__timerRequestProgressSeen.has(progressKey)){__timerRequestProgressSeen.add(progressKey);if(typeof __timerClock==="number")__timerProgressClock=__timerClock;}
+  return record;
 }
 globalThis.fetch = function(target, options) {
 	var signal=options&&options.signal!==undefined?options.signal:target instanceof Request?target.signal:null;

@@ -76,7 +76,7 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 		}
 		modules[k] = body
 	}
-	options := routeexec.ExecOptions{SourceURL: source, Modules: modules, Stylesheets: styles, MediaEnvironment: c.opts.MediaEnvironment}
+	options := routeexec.ExecOptions{SourceURL: source, Modules: modules, Stylesheets: styles, MediaEnvironment: c.opts.MediaEnvironment, VirtualTimeWindow: c.opts.RouteExecWindow, MaxVirtualTime: c.opts.RouteExecMaxWindow}
 	if c.moduleWaiting == nil {
 		c.moduleWaiting = map[string]map[string]bool{}
 	}

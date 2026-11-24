@@ -7,6 +7,10 @@ import (
 )
 
 func installExecutionClock(vm *goja.Runtime, opts ExecOptions) {
+	opts = opts.withDefaults()
+	_ = vm.Set("__timerWindowMS", float64(opts.VirtualTimeWindow)/float64(time.Millisecond))
+	_ = vm.Set("__timerMaxMS", float64(opts.MaxVirtualTime)/float64(time.Millisecond))
+	_ = vm.Set("__timerProgressClock", -1)
 	origin := opts.TimeOrigin
 	if origin.IsZero() {
 		origin = time.Now()

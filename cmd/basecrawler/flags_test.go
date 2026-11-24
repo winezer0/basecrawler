@@ -27,6 +27,21 @@ func TestMediaEnvironmentCLIOverrides(t *testing.T) {
 	}
 }
 
+func TestVirtualWindowCLI(t *testing.T) {
+	for _, value := range []string{"30s", "2m"} {
+		cfg, err := parseArgs([]string{"-u", "https://example.test", "--route-exec-window", value}, &bytes.Buffer{})
+		want, _ := time.ParseDuration(value)
+		if err != nil || cfg.Opts.RouteExecWindow != want {
+			t.Fatalf("window=%s cfg=%v err=%v", value, cfg, err)
+		}
+	}
+	for _, args := range [][]string{{"--route-exec-window", "0s"}, {"--route-exec-window", "-1s"}, {"--route-exec-max-window", "-1s"}, {"--route-exec-max-window", "10s"}} {
+		if _, err := parseArgs(append([]string{"-u", "https://example.test"}, args...), &bytes.Buffer{}); err == nil {
+			t.Fatalf("accepted %v", args)
+		}
+	}
+}
+
 // TestParseArgsDefaults 锁定「不给任何可选参数时的映射」。
 //
 // 默认值最容易在重构里被悄悄改掉：改一个数字不会有任何测试变红，

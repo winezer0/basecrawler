@@ -135,7 +135,10 @@ type Options struct {
 	// 关闭用 CLI --no-route-exec，或库层显式置 false。
 	RouteExec bool
 	// MediaEnvironment overrides the deterministic virtual media context; nil uses defaults.
-	MediaEnvironment *base.MediaEnvironment
+	// RouteExecWindow defaults to 30s; RouteExecMaxWindow defaults to four times that window.
+	RouteExecWindow    time.Duration
+	RouteExecMaxWindow time.Duration
+	MediaEnvironment   *base.MediaEnvironment
 
 	// RouteExpand 是否把带 :param 的前端路由展开成具体路径去试抓，默认开启。
 	//
@@ -262,6 +265,7 @@ func DefaultOptions() *Options {
 		ExtractJSON:          true,
 		ExtractChunkGraph:    true,
 		RouteExec:            true,
+		RouteExecWindow:      30 * time.Second,
 		MediaEnvironment:     &media,
 		RouteExpand:          true,
 		MaxRouteExpand:       50,

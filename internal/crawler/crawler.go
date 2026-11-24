@@ -133,6 +133,13 @@ func New(opts *Options) (*Crawler, error) {
 	if opts == nil {
 		opts = DefaultOptions()
 	}
+	window := opts.RouteExecWindow
+	if window == 0 {
+		window = 30 * time.Second
+	}
+	if window < 0 || opts.RouteExecMaxWindow < 0 || opts.RouteExecMaxWindow > 0 && window > opts.RouteExecMaxWindow {
+		return nil, fmt.Errorf("invalid route execution virtual window")
+	}
 	if opts.MediaEnvironment != nil {
 		environment := *opts.MediaEnvironment
 		if err := environment.Validate(); err != nil {
@@ -785,6 +792,9 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 		execRes, err := routeexec2.ExtractByExec(body, execOptions)
 		c.rememberRuntimeResponseCalls(source, execRes.Requests)
 		if err != nil {
+			if errors.Is(err, routeexec2.ErrVirtualTimeWindow) {
+				c.noteCompletion("execution_virtual_window_deferred", 1)
+			}
 			if errors.Is(err, routeexec2.ErrRecurringTasks) {
 				c.noteCompletion("execution_recurring_tasks_deferred", 1)
 			}
@@ -807,10 +817,12 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 						reason = "execution_pending_input"
 					} else if errors.Is(err, routeexec2.ErrTaskLimit) {
 						reason = "execution_task_limit"
+					} else if errors.Is(err, routeexec2.ErrVirtualTimeWindow) {
+						reason = "execution_virtual_window_deferred"
 					} else if errors.Is(err, routeexec2.ErrRecurringTasks) {
 						reason = "execution_recurring_tasks_deferred"
 					}
-					if reason != "execution_recurring_tasks_deferred" && reason != "execution_task_limit" {
+					if reason != "execution_recurring_tasks_deferred" && reason != "execution_task_limit" && reason != "execution_virtual_window_deferred" {
 						c.noteCompletion(reason, 1)
 					}
 					c.emitError(source, err)

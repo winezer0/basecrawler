@@ -127,23 +127,25 @@ type cliSpec struct {
 	NoRedirects bool   `kong:"name=dr,help=do not follow redirects (redirect targets are still reported)"`
 	InsidePath  bool   `kong:"name=i,short=i,help=only crawl inside the seed path (e.g. seed /en-US/ keeps /en-US/* only)"`
 
-	NoRobots          bool   `kong:"name=no-robots,group='Active actions',help=do not read robots.txt"`
-	NoRobotsDisallow  bool   `kong:"name=no-robots-disallow,group='Active actions',help='do not enqueue robots.txt Disallow paths (enabled by default)'"`
-	FollowFormActions bool   `kong:"name=follow-form-actions,group='Active actions',help='enqueue non-GET form actions for an extra GET fetch (off by default)'"`
-	NoSitemap         bool   `kong:"name=no-sitemap,group='Active actions',help=do not read sitemap.xml"`
-	NoLLMS            bool   `kong:"name=no-llms,group='Active actions',help=do not read llms.txt documentation indexes"`
-	NoJS              bool   `kong:"name=no-js,help=disable JS/CSS endpoint extraction"`
-	JSEngine          string `kong:"name=js-engine,default=auto,help=JS extraction engine: auto | regex | goja | treesitter"`
-	NoChunk           bool   `kong:"name=no-chunk-graph,help=disable chunk/route graph recovery from bundles"`
-	NoRouteExec       bool   `kong:"name=no-route-exec,group='Active actions',help='disable execution of bundle JS to recover runtime routes (enabled by default with bundle signature gate)'"`
-	MediaEnvironment  string `kong:"name=media-environment,group='Active actions',help='virtual media JSON overrides (default: desktop 1280x720, DPR 1, light)'"`
-	NoRouteExpand     bool   `kong:"name=no-route-expand,group='Active actions',help='disable expansion of :param routes (enabled by default, capped by --route-expand-max)'"`
-	RouteMax          int    `kong:"name=route-expand-max,group='Active actions',default=50,help=max routes to expand when -route-expand is on"`
-	MaxSeen           int    `kong:"name=max-seen,default=200000,help=cap on the in-memory seen set (0 = unlimited)"`
-	NoCSP             bool   `kong:"name=no-csp,help=do not report CSP allow-list hosts and report endpoints"`
-	StableOrder       bool   `kong:"name=stable-host-order,help=deterministic per-host task order for reproducible baselines (fewer URLs under quota)"`
-	NoNoise           bool   `kong:"name=no-noise-filter,help='do not drop noisy js-ast candidates (node_modules paths, source-file extensions, :param routes)'"`
-	NoCurl            bool   `kong:"name=no-curl-blocks,help=do not emit curl commands found in HTML code blocks (Kind=curl results)"`
+	NoRobots           bool          `kong:"name=no-robots,group='Active actions',help=do not read robots.txt"`
+	NoRobotsDisallow   bool          `kong:"name=no-robots-disallow,group='Active actions',help='do not enqueue robots.txt Disallow paths (enabled by default)'"`
+	FollowFormActions  bool          `kong:"name=follow-form-actions,group='Active actions',help='enqueue non-GET form actions for an extra GET fetch (off by default)'"`
+	NoSitemap          bool          `kong:"name=no-sitemap,group='Active actions',help=do not read sitemap.xml"`
+	NoLLMS             bool          `kong:"name=no-llms,group='Active actions',help=do not read llms.txt documentation indexes"`
+	NoJS               bool          `kong:"name=no-js,help=disable JS/CSS endpoint extraction"`
+	JSEngine           string        `kong:"name=js-engine,default=auto,help=JS extraction engine: auto | regex | goja | treesitter"`
+	NoChunk            bool          `kong:"name=no-chunk-graph,help=disable chunk/route graph recovery from bundles"`
+	RouteExecWindow    time.Duration `kong:"name=route-exec-window,default=30s,group='Active actions',help='virtual timer observation window (no wall-clock wait)'"`
+	RouteExecMaxWindow time.Duration `kong:"name=route-exec-max-window,default=0s,group='Active actions',help='maximum virtual extension for finite work (0 = four times window)'"`
+	NoRouteExec        bool          `kong:"name=no-route-exec,group='Active actions',help='disable execution of bundle JS to recover runtime routes (enabled by default with bundle signature gate)'"`
+	MediaEnvironment   string        `kong:"name=media-environment,group='Active actions',help='virtual media JSON overrides (default: desktop 1280x720, DPR 1, light)'"`
+	NoRouteExpand      bool          `kong:"name=no-route-expand,group='Active actions',help='disable expansion of :param routes (enabled by default, capped by --route-expand-max)'"`
+	RouteMax           int           `kong:"name=route-expand-max,group='Active actions',default=50,help=max routes to expand when -route-expand is on"`
+	MaxSeen            int           `kong:"name=max-seen,default=200000,help=cap on the in-memory seen set (0 = unlimited)"`
+	NoCSP              bool          `kong:"name=no-csp,help=do not report CSP allow-list hosts and report endpoints"`
+	StableOrder        bool          `kong:"name=stable-host-order,help=deterministic per-host task order for reproducible baselines (fewer URLs under quota)"`
+	NoNoise            bool          `kong:"name=no-noise-filter,help='do not drop noisy js-ast candidates (node_modules paths, source-file extensions, :param routes)'"`
+	NoCurl             bool          `kong:"name=no-curl-blocks,help=do not emit curl commands found in HTML code blocks (Kind=curl results)"`
 
 	NoFuzz         bool   `kong:"name=no-fuzz,group='Active actions',help='disable builtin path dictionary probing (enabled by default)'"`
 	FuzzDictFile   string `kong:"name=fuzz-dict,group='Active actions',default=,help='custom paths appended to the builtin dict (one per line, # comments, deduplicated); --no-fuzz takes precedence'"`
@@ -242,6 +244,10 @@ func parseArgs(args []string, errOut io.Writer) (*cliConfig, error) {
 	}
 	opts.ExtractChunkGraph = !spec.NoChunk
 	opts.RouteExec = !spec.NoRouteExec
+	if spec.RouteExecWindow <= 0 || spec.RouteExecMaxWindow < 0 || spec.RouteExecMaxWindow > 0 && spec.RouteExecMaxWindow < spec.RouteExecWindow {
+		return nil, fmt.Errorf("invalid route-exec window: require window > 0 and max-window >= window")
+	}
+	opts.RouteExecWindow, opts.RouteExecMaxWindow = spec.RouteExecWindow, spec.RouteExecMaxWindow
 	if spec.MediaEnvironment != "" {
 		if !strings.HasPrefix(strings.TrimSpace(spec.MediaEnvironment), "{") {
 			return nil, fmt.Errorf("invalid --media-environment: want a JSON object")

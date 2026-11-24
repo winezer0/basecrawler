@@ -60,11 +60,18 @@ func installHTTPResponses(vm *goja.Runtime, opts ExecOptions) error {
 	}); err != nil {
 		return err
 	}
+	observed := map[string]bool{}
 	return vm.Set("__lookupHTTPResponse", func(method, target string, headers map[string]string) any {
 		key := resolveKey(method, target, headers)
 		response, ok := opts.HTTPResponses[key]
 		if !ok || response.Truncated || response.Status < 200 || response.Status > 599 {
 			return nil
+		}
+		if !observed[key] {
+			observed[key] = true
+			if clock := vm.Get("__timerClock"); clock != nil {
+				_ = vm.Set("__timerProgressClock", clock)
+			}
 		}
 		content := response.Body
 		if method == "HEAD" || response.Status == 204 || response.Status == 205 || response.Status == 304 {

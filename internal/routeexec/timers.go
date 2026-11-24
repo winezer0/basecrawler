@@ -8,7 +8,13 @@ var __timerClock = 0, __timerID = 0, __timerQueue = [], __timerCallbacks=0, __ti
 // Recurrence alone is not evidence of a background poll: closure state may
 // produce another page. Yield repeated work only while real response input is
 // missing; the caller can resume it after that input arrives.
-function __timerRunnable(t){return !t.recurring||typeof __pendingFetchReads!=="number"||__pendingFetchReads===0;}
+function __timerWithinWindow(t){return t.at<=__timerWindowMS||(t.extendable&&t.at<=__timerMaxMS);}
+function __timerRunnable(t){
+  if(!__timerWithinWindow(t)||(t.recurring&&typeof __pendingFetchReads==="number"&&__pendingFetchReads>0))return false;
+  // Repeated work with no new request/input must not exhaust the callback
+  // allowance before an independent finite task gets an execution turn.
+  return !t.recurring||t.extendable||!__timerQueue.some(other=>!other.recurring&&__timerWithinWindow(other));
+}
 function __runnableTimers(){return __timerQueue.filter(__timerRunnable);}
 function __timerLimit(message){__timerStopReason="task_limit";if(typeof __reportTaskLimit==="function")__reportTaskLimit();throw new Error(message);}
 globalThis.setTimeout = function (fn, delay) {
@@ -20,7 +26,7 @@ globalThis.setTimeout = function (fn, delay) {
   var previous=__runningTimer?__runningTimer.args:__lastTimerArgs;
   var sameArgs=previous.length===args.length&&previous.every((arg,i)=>Object.is(arg,args[i]));
   var recurring=wait>0&&sameArgs&&((__runningTimer&&__runningTimer.fn===fn)||(__lastTimerFunction===fn&&__lastTimerAt===__timerClock));
-  __timerQueue.push({id:id, at:__timerClock + wait, fn:fn, args:args, repeat:0,recurring:recurring,origin:typeof __captureTimerOrigins!=="undefined"&&__captureTimerOrigins?String(new Error().stack).slice(0,2048):""});
+  __timerQueue.push({id:id, at:__timerClock + wait, fn:fn, args:args, repeat:0,recurring:recurring,extendable:__timerProgressClock===__timerClock,origin:typeof __captureTimerOrigins!=="undefined"&&__captureTimerOrigins?String(new Error().stack).slice(0,2048):""});
   return id;
 };
 globalThis.clearTimeout = function (id) {
@@ -52,9 +58,9 @@ function __runNextTimer() {
     if(index<0)return;
     var t = __timerQueue.splice(index,1)[0];
     __timerCallbacks++;__timerStopReason="running";__runningTimer=t;__runningTimerCanceled=false;
-    __timerClock = t.at;
+    __timerClock = Math.max(__timerClock,t.at);
     try{t.fn.apply(window, t.args);}finally{
-      if (t.repeat && !__runningTimerCanceled) { t.at += t.repeat; t.recurring=true; __timerQueue.push(t); }
+      if (t.repeat && !__runningTimerCanceled) { t.at += t.repeat; t.recurring=true; t.extendable=__timerProgressClock===__timerClock; __timerQueue.push(t); }
       __lastTimerFunction=t.fn;__lastTimerAt=__timerClock;__lastTimerArgs=t.args;
       __runningTimer=null;
     }

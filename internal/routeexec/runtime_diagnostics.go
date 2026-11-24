@@ -127,6 +127,8 @@ func reportRuntimeState(vm *goja.Runtime, opts ExecOptions) {
 	for key, expression := range map[string]string{
 		"entries":                      "typeof __turboEntryCount==='number'?__turboEntryCount:0",
 		"modules":                      "typeof __turboInstantiated==='number'?__turboInstantiated:0",
+		"virtual_clock_ms":             "__timerClock",
+		"window_deferred_timers":       "__timerQueue.filter(t=>!__timerWithinWindow(t)).length",
 		"pending_timers":               "typeof __timerQueue!=='undefined'?__timerQueue.length:0",
 		"pending_stream_reads":         "typeof __streamPendingReads==='number'?__streamPendingReads:0",
 		"pending_fetch_reads":          "typeof __pendingFetchReads==='number'?__pendingFetchReads:0",
@@ -146,7 +148,7 @@ func reportRuntimeState(vm *goja.Runtime, opts ExecOptions) {
 	}
 	opts.OnRuntimeState(state)
 	if state["pending_timers"] > 0 && opts.OnRuntimeDiagnostic != nil {
-		value, err := vm.RunString(`JSON.stringify(__timerQueue.slice(0,8).map(t=>({id:t.id,at:t.at,repeat:t.repeat,origin:t.origin||""})))`)
+		value, err := vm.RunString(`JSON.stringify(__timerQueue.slice(0,8).map(t=>({id:t.id,at:t.at,repeat:t.repeat,recurring:t.recurring,extension_eligible:t.extendable,reason:!__timerWithinWindow(t)?"virtual_window":"pending_response_or_repeated_work",origin:t.origin||""})))`)
 		if err == nil {
 			opts.OnRuntimeDiagnostic("pending_tasks", value.String())
 		}

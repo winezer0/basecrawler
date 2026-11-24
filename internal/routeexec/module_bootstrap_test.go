@@ -37,7 +37,7 @@ func TestObservedBootstrapLoadsMappedLazyHandlersAndPreservesQueries(t *testing.
 		},
 	}
 	got, err := ExtractByExec([]byte(`import 'https://example.test/site/boot.js';`), opts)
-	if !errors.Is(err, ErrTaskLimit) {
+	if !errors.Is(err, ErrVirtualTimeWindow) {
 		t.Fatalf("background polling must remain bounded: %v", err)
 	}
 	want := map[string]bool{"https://example.test/service/items?origin=control": true, "https://example.test/service/pages?page=2": true}

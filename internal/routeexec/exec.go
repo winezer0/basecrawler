@@ -44,6 +44,11 @@ var ErrTimeLimit = errors.New("执行时间受限")
 type ExecOptions struct {
 	// Timeout 单次执行的时间上限，默认 2 秒。
 	Timeout time.Duration
+	// VirtualTimeWindow bounds timer fast-forwarding; zero defaults to 30 seconds.
+	VirtualTimeWindow time.Duration
+	// MaxVirtualTime bounds extensions for response/request-driven finite work.
+	// Zero defaults to four times VirtualTimeWindow.
+	MaxVirtualTime time.Duration
 	// TimeOrigin pins the observed page clock across dependency replays.
 	// Virtual timers advance it; wall-clock deadlines remain independent.
 	TimeOrigin time.Time
@@ -90,6 +95,18 @@ type ExecOptions struct {
 }
 
 func (o ExecOptions) withDefaults() ExecOptions {
+	if o.VirtualTimeWindow <= 0 {
+		o.VirtualTimeWindow = 30 * time.Second
+	}
+	if o.MaxVirtualTime <= 0 {
+		o.MaxVirtualTime = o.VirtualTimeWindow
+		if o.VirtualTimeWindow <= time.Duration(1<<63-1)/4 {
+			o.MaxVirtualTime = 4 * o.VirtualTimeWindow
+		}
+	}
+	if o.MaxVirtualTime < o.VirtualTimeWindow {
+		o.MaxVirtualTime = o.VirtualTimeWindow
+	}
 	if o.Timeout <= 0 {
 		o.Timeout = 2 * time.Second
 	}

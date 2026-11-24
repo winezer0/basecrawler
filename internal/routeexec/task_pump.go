@@ -7,6 +7,9 @@ import (
 	"github.com/dop251/goja"
 )
 
+// ErrVirtualTimeWindow retains future tasks beyond the observed virtual timeline.
+var ErrVirtualTimeWindow = errors.New("virtual observation window reached; future timers deferred")
+
 var ErrTaskLimit = errors.New("execution task limit reached")
 
 // ErrRecurringTasks means future recurring callbacks were retained but deferred.
@@ -75,14 +78,34 @@ func drainExecutionTasks(vm *goja.Runtime) error {
 			}
 			var recurring error
 			if vm.Get("__timerQueue").ToObject(vm).Get("length").ToInteger() > 0 {
-				recurring = ErrRecurringTasks
+				future, e := vm.RunString("__timerQueue.some(t=>!__timerWithinWindow(t))")
+				if e != nil {
+					return e
+				}
+				if future.ToBoolean() {
+					count, e := vm.RunString("__timerQueue.filter(t=>!__timerWithinWindow(t)).length")
+					if e != nil {
+						return e
+					}
+					next, e := vm.RunString("Math.min(...__timerQueue.filter(t=>!__timerWithinWindow(t)).map(t=>t.at))")
+					if e != nil {
+						return e
+					}
+					recurring = fmt.Errorf("%w: %d timers, next deadline %dms (window %dms, maximum %dms)", ErrVirtualTimeWindow, count.ToInteger(), next.ToInteger(), vm.Get("__timerWindowMS").ToInteger(), vm.Get("__timerMaxMS").ToInteger())
+				} else {
+					recurring = ErrRecurringTasks
+				}
 			}
 			if err := executionAsyncError(vm); err != nil {
 				_ = vm.Set("__timerStopReason", "waiting_input")
 				return errors.Join(err, recurring)
 			}
 			if recurring != nil {
-				_ = vm.Set("__timerStopReason", "recurring_deferred")
+				if errors.Is(recurring, ErrVirtualTimeWindow) {
+					_ = vm.Set("__timerStopReason", "virtual_window_deferred")
+				} else {
+					_ = vm.Set("__timerStopReason", "recurring_deferred")
+				}
 				return recurring
 			}
 			_ = vm.Set("__timerStopReason", "completed")
