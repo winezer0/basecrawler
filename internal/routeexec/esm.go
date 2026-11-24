@@ -124,6 +124,7 @@ func extractByExecESM(cjs []byte, opts ExecOptions, deadline time.Time) (Result,
 		return Result{}, execTimeoutErr(opts)
 	}
 	vm := newExecutionRuntime()
+	installExecutionClock(vm, opts)
 	installRuntimeDiagnostics(vm, opts)
 	var timedOut atomic.Bool
 	timer := time.AfterFunc(execRemaining(deadline), func() {

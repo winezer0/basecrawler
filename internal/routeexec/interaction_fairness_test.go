@@ -7,7 +7,7 @@ import (
 
 func TestBoundClickIsNotStarvedByBackgroundPolling(t *testing.T) {
 	got, err := ExtractByExec([]byte(`export const routes=[];document.querySelector('button').onclick=()=>fetch('/clicked?source=actual');function poll(){setTimeout(poll,3600000);}setTimeout(poll,3600000);`), ExecOptions{DocumentURL: "https://example.test/", DocumentHTML: []byte(`<button>Load</button>`), ExploreInteractions: true})
-	if !errors.Is(err, ErrTaskLimit) {
+	if !errors.Is(err, ErrRecurringTasks) {
 		t.Fatalf("poll limit must remain explicit: %v", err)
 	}
 	if len(got.Requests) != 1 || got.Requests[0].Raw != "https://example.test/clicked?source=actual" {

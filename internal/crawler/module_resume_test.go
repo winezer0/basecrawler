@@ -135,3 +135,29 @@ func TestModuleReplayStopsWithoutNewInput(t *testing.T) {
 		t.Fatalf("entry repeated without new input: replayed=%d failures=%d", replayed, failures)
 	}
 }
+
+func TestConsumedDependencyDoesNotTriggerReplay(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	u, _ := url.Parse("https://example.test/entry.js")
+	dep, _ := url.Parse("https://example.test/dependency.js")
+	c.frontier.AddSeed(u)
+	c.rememberModuleBody(u.String(), []byte(`export const routes=[];throw Error("count-once");`+strings.Repeat(" ", 80)), task{url: u})
+	c.rememberModuleBody(dep.String(), []byte(`const dependency=true;`), task{url: dep})
+	c.replayObservedModules(context.Background())
+	c.moduleWaiting[u.String()] = map[string]bool{dep.String(): true}
+	c.replayObservedModules(context.Background())
+	if c.completionReasons["analysis_failure"] != 1 {
+		t.Fatalf("consumed input caused replay: %v", c.completionReasons)
+	}
+	newDep, _ := url.Parse("https://example.test/new.js")
+	c.moduleWaiting[u.String()][newDep.String()] = true
+	c.rememberModuleBody(newDep.String(), []byte(`const fresh=true;`), task{url: newDep})
+	c.replayObservedModules(context.Background())
+	if c.completionReasons["analysis_failure"] != 2 {
+		t.Fatalf("new input did not resume entry: %v", c.completionReasons)
+	}
+}

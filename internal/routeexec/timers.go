@@ -4,14 +4,19 @@ package routeexec
 // goroutine calls JavaScript, no sleeps occur, intervals are never unbounded.
 // Exceeding the callback cap is an explicit error, not a silently dropped route.
 const timerPrelude = `
-var __timerClock = 0, __timerID = 0, __timerQueue = [], __timerCallbacks=0, __timerStopReason="not_started",__runningTimer=null,__runningTimerCanceled=false;
+var __timerClock = 0, __timerID = 0, __timerQueue = [], __timerCallbacks=0, __timerStopReason="not_started",__runningTimer=null,__runningTimerCanceled=false,__lastTimerFunction=null,__lastTimerAt=-1,__lastTimerArgs=[];
+function __runnableTimers(){return __timerQueue.filter(t=>!t.recurring);}
 function __timerLimit(message){__timerStopReason="task_limit";if(typeof __reportTaskLimit==="function")__reportTaskLimit();throw new Error(message);}
 globalThis.setTimeout = function (fn, delay) {
   if (typeof fn !== "function") throw new TypeError("timer callback must be a function");
   if (__timerQueue.length >= 128) __timerLimit("timer queue limit reached");
   var args = Array.prototype.slice.call(arguments, 2);
   var id = ++__timerID;
-  __timerQueue.push({id:id, at:__timerClock + Math.max(0, Number(delay) || 0), fn:fn, args:args, repeat:0,origin:typeof __captureTimerOrigins!=="undefined"&&__captureTimerOrigins?String(new Error().stack).slice(0,2048):""});
+  var wait=Math.max(0, Number(delay) || 0);
+  var previous=__runningTimer?__runningTimer.args:__lastTimerArgs;
+  var sameArgs=previous.length===args.length&&previous.every((arg,i)=>Object.is(arg,args[i]));
+  var recurring=wait>0&&sameArgs&&((__runningTimer&&__runningTimer.fn===fn)||(__lastTimerFunction===fn&&__lastTimerAt===__timerClock));
+  __timerQueue.push({id:id, at:__timerClock + wait, fn:fn, args:args, repeat:0,recurring:recurring,origin:typeof __captureTimerOrigins!=="undefined"&&__captureTimerOrigins?String(new Error().stack).slice(0,2048):""});
   return id;
 };
 globalThis.clearTimeout = function (id) {
@@ -39,11 +44,14 @@ function __runNextTimer() {
   if (__timerQueue.length) {
     __timerQueue.sort(function(a,b) { return a.at-b.at || a.id-b.id; });
     if (__timerCallbacks >= 128) __timerLimit("timer callback limit reached");
-    var t = __timerQueue.shift();
+    var index=__timerQueue.findIndex(t=>!t.recurring);
+    if(index<0)return;
+    var t = __timerQueue.splice(index,1)[0];
     __timerCallbacks++;__timerStopReason="running";__runningTimer=t;__runningTimerCanceled=false;
     __timerClock = t.at;
     try{t.fn.apply(window, t.args);}finally{
-      if (t.repeat && !__runningTimerCanceled) { t.at += t.repeat; __timerQueue.push(t); }
+      if (t.repeat && !__runningTimerCanceled) { t.at += t.repeat; t.recurring=true; __timerQueue.push(t); }
+      __lastTimerFunction=t.fn;__lastTimerAt=__timerClock;__lastTimerArgs=t.args;
       __runningTimer=null;
     }
   }

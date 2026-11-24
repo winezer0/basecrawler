@@ -9,6 +9,10 @@ import (
 
 var ErrTaskLimit = errors.New("execution task limit reached")
 
+// ErrRecurringTasks means future recurring callbacks were retained but deferred.
+// It does not assert that later iterations cannot discover additional URLs.
+var ErrRecurringTasks = errors.New("recurring timer tasks deferred")
+
 // Each VM entry runs at most one timer. Returning to Go gives Goja a microtask
 // checkpoint before choosing the next timer, including timers created by jobs.
 // The existing VM interrupt/deadline bounds callbacks and infinite microtasks.
@@ -23,11 +27,15 @@ func drainExecutionTasks(vm *goja.Runtime) error {
 			_ = vm.Set("__timerStopReason", "execution_error")
 			return err
 		}
-		queue := vm.Get("__timerQueue").ToObject(vm)
+		runnable, err := vm.RunString(`__runnableTimers()`)
+		if err != nil {
+			return err
+		}
+		queue := runnable.ToObject(vm)
 		// Give already bound controls an input turn before advancing virtual
 		// time. A self-rescheduling background poll must not starve clicks.
 		if queue.Get("length").ToInteger() > 0 {
-			future, err := vm.RunString(`__timerQueue.every(t=>t.at>__timerClock)`)
+			future, err := vm.RunString(`__runnableTimers().every(t=>t.at>__timerClock)`)
 			if err != nil {
 				return err
 			}
@@ -65,9 +73,17 @@ func drainExecutionTasks(vm *goja.Runtime) error {
 					continue
 				}
 			}
+			var recurring error
+			if vm.Get("__timerQueue").ToObject(vm).Get("length").ToInteger() > 0 {
+				recurring = ErrRecurringTasks
+			}
 			if err := executionAsyncError(vm); err != nil {
 				_ = vm.Set("__timerStopReason", "waiting_input")
-				return err
+				return errors.Join(err, recurring)
+			}
+			if recurring != nil {
+				_ = vm.Set("__timerStopReason", "recurring_deferred")
+				return recurring
 			}
 			_ = vm.Set("__timerStopReason", "completed")
 			return nil

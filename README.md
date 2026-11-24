@@ -832,3 +832,9 @@ Next 独立矩阵 7/7、上下文矩阵 5/5 通过；835 个 Nuxt 冻结非请�
 最终本地扫描：Basecrawler 无浏览器模式 Nuxt **9/9**（8.528 秒）、React **8/8**（1.959 秒）、Next **8/8**（1.910 秒）。Nuxt 两个完整查询 URL 均具有 `js-exec:request` / `executed-request-call` 的直接 HTTP 200 记录，独立于 testfill 成功；真实 buildId 的元信息请求返回 200，未再发现或发送 `undefined.json`。显式负控未请求。产物：`artifacts/crawler-comparison/nuxt-bootstrap-repair-20261124/live-final/`。
 
 这些是同一既有样例的目标覆盖验收；Nuxt 仍因后台轮询、执行依赖和重放上限保留 `partial_failure`，不能称遍历完成。未重扫 Katana/Browcrawler，未声明整体 Katana 等价或真实 Nuxt 站点完整水合已经通过；本轮耗时变化不单独解释为提速或退化。
+
+### Nuxt 周期调度与依赖消费（2026-11-24）
+
+重放按模块和响应的输入版本恢复，已消费缓存不反复触发；同一页面保持稳定时钟起点，虚拟定时器推进 Date.now。未来同函数同参数的自调度任务及 interval 后续迭代保留并延后，独立有限任务与交互继续执行。该策略明确报告 execution_recurring_tasks_deferred：后续迭代仍可能发现 URL，不代表完整执行通过。变化参数的递归和预先排定的有限任务继续执行；零延迟自循环仍受原任务上限约束。
+
+本地复验 Nuxt 9/9（3.167 秒，40 次请求）、React 8/8（1.615 秒）、Next 8/8（2.030 秒）。Nuxt 两个完整查询接口直接执行请求均为 HTTP 200，负控发送 0；相对上轮 356 次请求，时间戳轮询从 317 次降至 1 次。Nuxt 仍 limited，保留 5 个缺响应入口、4 次周期延后及 1 次任务上限；不代表整体 Katana 对标或完整水合通过。针对性 Go 测试 483 项通过，未重扫参考工具。产物 artifacts/crawler-comparison/nuxt-runtime-scheduling-20261124/final/。

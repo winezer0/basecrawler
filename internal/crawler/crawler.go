@@ -8,6 +8,7 @@ import (
 	"net/url"
 	"strings"
 	"sync"
+	"time"
 
 	crawlpolicy "github.com/winezer0/basecrawler/internal/crawlpolicy"
 	routeexec2 "github.com/winezer0/basecrawler/internal/routeexec"
@@ -63,11 +64,15 @@ type Crawler struct {
 	moduleDocumentScripts   map[string]map[string]bool
 	moduleBytes             int
 	moduleRevision          uint64
+	moduleInputRevision     map[string]uint64
+	moduleExecutionRevision map[string]uint64
+	moduleTimeOrigins       map[string]time.Time
 	moduleReplayed          map[string]bool
 	moduleWaiting           map[string]map[string]bool
 	modulePendingErrors     map[string]error
 	runtimeResponses        map[string]routeexec2.HTTPResponse
 	runtimeResponseWaiting  map[string]map[string]bool
+	runtimeResponseRevision map[string]uint64
 	runtimeResponseBytes    int
 	moduleDependencyParents map[string]map[string]string
 	schedulePages           int
@@ -771,9 +776,12 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 			dependencyCallback(dependency)
 			styleDependencies = append(styleDependencies, dependency)
 		}
-		execOptions.OnLimit = func(reason string) { c.noteCompletion("execution_"+reason, 1) }
+		execOptions.OnLimit = func(reason string) { c.noteCompletion(reason, 1) }
 		execRes, err := routeexec2.ExtractByExec(body, execOptions)
 		if err != nil {
+			if errors.Is(err, routeexec2.ErrRecurringTasks) {
+				c.noteCompletion("execution_recurring_tasks_deferred", 1)
+			}
 			if errors.Is(err, routeexec2.ErrDependencyPending) || errors.Is(err, routeexec2.ErrExecutionPending) && c.hasWaitingHTTPResponse(source) {
 				c.mu.Lock()
 				if c.modulePendingErrors == nil {
@@ -791,8 +799,14 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 						reason = "execution_time_limit"
 					} else if errors.Is(err, routeexec2.ErrExecutionPending) {
 						reason = "execution_pending_input"
+					} else if errors.Is(err, routeexec2.ErrTaskLimit) {
+						reason = "execution_task_limit"
+					} else if errors.Is(err, routeexec2.ErrRecurringTasks) {
+						reason = "execution_recurring_tasks_deferred"
 					}
-					c.noteCompletion(reason, 1)
+					if reason != "execution_recurring_tasks_deferred" && reason != "execution_task_limit" {
+						c.noteCompletion(reason, 1)
+					}
 					c.emitError(source, err)
 				}
 			}

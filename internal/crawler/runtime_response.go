@@ -49,6 +49,10 @@ func (c *Crawler) rememberRuntimeResponse(res *fetcher.Response, t task) {
 	c.runtimeResponses[key] = routeexec.HTTPResponse{URL: res.URL.String(), Status: res.StatusCode, Headers: responseHeaders, Body: append([]byte(nil), res.Body...)}
 	c.runtimeResponseBytes += size
 	c.moduleRevision++
+	if c.runtimeResponseRevision == nil {
+		c.runtimeResponseRevision = map[string]uint64{}
+	}
+	c.runtimeResponseRevision[key] = c.moduleRevision
 }
 
 // Caller holds c.mu while constructing an immutable execution snapshot.

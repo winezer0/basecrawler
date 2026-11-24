@@ -44,6 +44,9 @@ var ErrTimeLimit = errors.New("执行时间受限")
 type ExecOptions struct {
 	// Timeout 单次执行的时间上限，默认 2 秒。
 	Timeout time.Duration
+	// TimeOrigin pins the observed page clock across dependency replays.
+	// Virtual timers advance it; wall-clock deadlines remain independent.
+	TimeOrigin time.Time
 	// MaxSourceBytes 超过这个体积不执行，默认 2MB。
 	MaxSourceBytes int
 	// Dependency limits bound observed Turbopack script loading. Zero keeps
@@ -367,6 +370,7 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 	}
 
 	vm := newExecutionRuntime()
+	installExecutionClock(vm, opts)
 	installRuntimeDiagnostics(vm, opts)
 	var timedOut atomic.Bool
 	timer := time.AfterFunc(execRemaining(deadline), func() {

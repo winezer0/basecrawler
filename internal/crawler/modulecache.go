@@ -3,6 +3,7 @@ package crawler
 import (
 	"context"
 	"sort"
+	"time"
 
 	"github.com/winezer0/basecrawler/fetcher"
 	"github.com/winezer0/basecrawler/internal/routeexec"
@@ -51,11 +52,19 @@ func (c *Crawler) rememberModuleContent(key string, body []byte, t task, style b
 	}
 	c.moduleTasks[key] = t
 	c.moduleRevision++
+	if c.moduleInputRevision == nil {
+		c.moduleInputRevision = map[string]uint64{}
+	}
+	c.moduleInputRevision[key] = c.moduleRevision
 }
 
 func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 	c.mu.Lock()
 	defer c.mu.Unlock()
+	if c.moduleExecutionRevision == nil {
+		c.moduleExecutionRevision = map[string]uint64{}
+	}
+	c.moduleExecutionRevision[source] = c.moduleRevision
 	modules := make(map[string][]byte, len(c.moduleBodies))
 	styles := map[string][]byte{}
 	for k, body := range c.moduleBodies {
@@ -86,6 +95,17 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 		c.moduleDependencyParents[source][dependency] = parent
 	}
 	if t, ok := c.moduleTasks[source]; ok {
+		clockKey := responsePartition(t)
+		if clockKey == "\n" {
+			clockKey = source
+		}
+		if c.moduleTimeOrigins == nil {
+			c.moduleTimeOrigins = map[string]time.Time{}
+		}
+		if c.moduleTimeOrigins[clockKey].IsZero() {
+			c.moduleTimeOrigins[clockKey] = time.Now()
+		}
+		options.TimeOrigin = c.moduleTimeOrigins[clockKey]
 		options.DocumentHTML = t.documentHTML
 		if len(options.DocumentHTML) == 0 && t.documentURL != nil && c.moduleDocumentScripts[t.documentURL.String()][source] {
 			options.DocumentHTML = c.moduleTasks[c.moduleDocumentEntries[t.documentURL.String()]].documentHTML
@@ -116,13 +136,13 @@ func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 		}
 		ready := !c.moduleReplayed[k]
 		for dependency := range c.moduleWaiting[k] {
-			if _, cached := c.moduleBodies[dependency]; cached {
+			if _, cached := c.moduleBodies[dependency]; cached && c.moduleInputRevision[dependency] > c.moduleExecutionRevision[k] {
 				ready = true
 				break
 			}
 		}
 		for dependency := range c.runtimeResponseWaiting[k] {
-			if _, cached := c.runtimeResponses[dependency]; cached {
+			if _, cached := c.runtimeResponses[dependency]; cached && c.runtimeResponseRevision[dependency] > c.moduleExecutionRevision[k] {
 				ready = true
 				break
 			}
