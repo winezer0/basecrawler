@@ -325,7 +325,7 @@ CLI 的 `-h` 把这些开关统一收在 `Active actions` 分组下。
 | 简单 DOM、事件、固定像素定位和响应驱动 JS 请求 | 有界支持 | 保留明确定位盒与 IntersectionObserver；普通流/Flex/Grid、字体测量、ResizeObserver 已移除 |
 | 依赖完整布局、水合及复杂交互的 RSC 预取链 | **无浏览器模式难以完整实现，当前未通过验收** | **建议使用 Browcrawler 浏览器方案补充**；本轮停止追加字体、文字整形及布局兼容扩展 |
 
-冻结 Next Docs 的 18 个 RSC 目标：Katana 无浏览器 0/18，Katana 浏览器 18/18（记录 HTTP 200）；两种模式均发现对应的 17 个普通页面链接。Basecrawler 本轮 q 修复没有增加有效 URL，不能标记完整框架覆盖。Katana 冻结记录与保存页面的部署不同且缺少响应正文，精确哈希差异与有效响应覆盖不能混为一谈。Browcrawler 是建议的补充路径，本轮未重新运行其浏览器验收。
+冻结 Next Docs 的 18 个 RSC 目标：Katana 无浏览器 0/18，Katana 浏览器 18/18（记录 HTTP 200）；两种模式均发现对应的 17 个普通页面链接。Basecrawler 本轮 q 修复没有增加有效 URL，不能标记完整框架覆盖。Katana 冻结记录与保存页面的部署不同且缺少响应正文，精确哈希差异与有效响应覆盖不能混为一谈。Browcrawler 补充路径已于 2026-11-24 使用配置的 Obscura 实测：本地样例合并覆盖通过，但公网 Next Docs 单页未录到 RSC 请求，尚不能认定已补齐该缺口。
 
 实验收缩保留已独立验证的通用执行、DOM、样式、观察器和响应输入能力；移除源码探针注入、旧内联脚本选择对照和未使用的转译导出。Basecrawler 公共 CLI/API 与 testfill 行为不变。离线重放工具移除 --probe-manifest、--include-inline-scripts/--no-include-inline-scripts，始终与生产入口一样保留实际 classic 内联脚本；历史带探针报告仅供追溯。
 
@@ -811,3 +811,14 @@ HTML 中实际引用的外部 `script type=module` 现有按页面保存的执�
 
 
 删除布局模拟后的冻结重放（2026-11-24）：27 个 JS 模块，VM 3.989 秒，总计 8.108 秒，离线发网 0；仍捕获 2 个 HTTP 调用、1 个导航，18 个冻结 RSC 目标无新增闭环。页面存在 React #419、ResizeObserver 未定义和容器布局不支持，不能视为完整水合验收通过或速度优化成果。
+
+
+### 保留能力与浏览器补充复验（2026-11-24）
+
+完整方法与 URL（含查询参数）的本地金集：Nuxt 9 项、React 8 项、Next 8 项。Basecrawler 成功响应分别为 7/9、8/8、8/8；Browcrawler 关闭内置 Basecrawler 后分别为 8/9、8/8、8/8；合并 25/25。Nuxt 的两个缺项是 `/api/nuxt-click?source=button` 和 `/api/nuxt-page?page=2`，不能用无参数同路径请求抵扣。样例开启 Source Map，结果不外推为生产站点完整水合能力。
+
+Next 独立矩阵 7/7、上下文矩阵 5/5 通过；835 个 Nuxt 冻结非请求字符串及其他显式负控没有被发送。全部额外候选不能据此认定无误报：仍有 Nuxt `/_nuxt/builds/meta/undefined.json` 的实际执行 404，需独立追查缺失构建上下文，不能按字符串黑名单过滤。Basecrawler 三站扫描报告还包含 partial_failure/limited，目标覆盖与遍历完成分别验收。
+
+冻结 Next Docs 的 18 项 RSC：27 份 JS 经哈希校验，18 项均有普通页面链接来源（17 个去重页面），完整 RSC URL 在 HTML/JS 中均未见字面量。没有证据支持继续用路由与哈希组合补缺。公网 Obscura 实测为另一部署，41 条 HTTP 记录，0 条 RSC；单页范围耗时 78.763 秒，不能宣布浏览器已补齐冻结目标。
+
+报告：`artifacts/crawler-comparison/retained-crawler-acceptance-20261124-release/`。入口 `tools/crawler_retained_acceptance.py` 只复用冻结 Katana，逐项保留发现/尝试/成功响应、负控与耗时；Nuxt/React 基线指纹匹配，Next 冻结版本不匹配仅作历史对照。完整 Katana 覆盖仍未通过。
