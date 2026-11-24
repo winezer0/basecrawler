@@ -36,6 +36,11 @@ function __geometryUnknown(reason,details){__reportLayoutFailure(reason,details)
 function __geometryStyle(node,name){try{var value=__styleResolve(node,name,[],true);if(/^overflow-[xy]$/.test(name)&&(value==="visible"||value==="clip")){var other=__styleResolve(node,name==="overflow-x"?"overflow-y":"overflow-x",[],true);if(other!=="visible"&&other!=="clip")value=value==="visible"?"auto":"hidden";}return value;}catch(error){if(String(error).includes("computed-style:")&&!String(error).includes("stylesheet dependency"))__geometryUnknown(String(error));throw error;}}
 function __geometryLength(value){if(!/^[-+]?(?:0(?:\.0+)?|(?:\d*\.)?\d+px)$/.test(value))__geometryUnknown("length "+value);return Number(value.replace(/px$/,""));}
 function __geometryBox(node){
+ var previous=__geometryRead;
+ if(!previous && typeof __reportLayoutBlocker==="function")__geometryRead={target:__geometryOrigin(node),stack:String(new Error().stack||"").slice(0,6000)};
+ try{return __geometryBoxImpl(node);}finally{__geometryRead=previous;}
+}
+function __geometryBoxImpl(node){
  __stylePrepare();if(!node.isConnected)return {rect:new DOMRect(),box:false};
  if(__geometryStyle(node,"display")==="contents")return {rect:new DOMRect(),box:false};
  for(var n=node;n;n=n.parentElement){if(__geometryStyle(n,"display")==="none")return {rect:new DOMRect(),box:false};for(const property of ["transform","translate","rotate","scale"]){if(__geometryStyle(n,property)!=="none")__geometryUnknown("transformed ancestor");}if(!/^(1|normal|100%)$/.test(__geometryStyle(n,"zoom")))__geometryUnknown("zoom");if(__geometryStyle(n,"content-visibility")!=="visible"||__geometryStyle(n,"contain")!=="none")__geometryUnknown("containment layout");if(__geometryStyle(n,"clip-path")!=="none"||__geometryStyle(n,"mask-image")!=="none")__geometryUnknown("clip path or mask");}

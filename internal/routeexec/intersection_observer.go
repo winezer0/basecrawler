@@ -15,9 +15,9 @@ class IntersectionObserver {
   Object.defineProperties(this,{root:{value:root},rootMargin:{value:margins.join(" ")},thresholds:{value:Object.freeze(thresholds)}});
   this.__callback=callback;this.__targets=new Map();this.__records=[];this.__margins=margins;
  }
- observe(target){if(!(target instanceof DOMElement))throw new TypeError("observe requires Element");if(this.__targets.has(target))return;if(!__intersectionObservers.has(this)&&__intersectionObservers.size>=256||__intersectionRegistrations>=4096)throw new RangeError("intersection registration limit");this.__targets.set(target,null);__intersectionRegistrations++;__intersectionObservers.add(this);__intersectionSchedule();}
- unobserve(target){if(this.__targets.delete(target))__intersectionRegistrations--;this.__clearUnknown(target);if(!this.__targets.size)__intersectionObservers.delete(this);}
- disconnect(){for(const target of this.__targets.keys())this.__clearUnknown(target);__intersectionRegistrations-=this.__targets.size;this.__targets.clear();__intersectionObservers.delete(this);}
+ observe(target){if(!(target instanceof DOMElement))throw new TypeError("observe requires Element");if(this.__targets.has(target))return;if(!__intersectionObservers.has(this)&&__intersectionObservers.size>=256||__intersectionRegistrations>=4096)throw new RangeError("intersection registration limit");this.__targets.set(target,null);__intersectionRegistrations++;__intersectionObservers.add(this);__geometryObservation("observe",target,this);__intersectionSchedule();}
+ unobserve(target){if(this.__targets.delete(target)){__intersectionRegistrations--;__geometryObservation("unobserve",target,this);}this.__clearUnknown(target);if(!this.__targets.size)__intersectionObservers.delete(this);}
+ disconnect(){for(const target of this.__targets.keys()){__geometryObservation("disconnect",target,this);this.__clearUnknown(target);}__intersectionRegistrations-=this.__targets.size;this.__targets.clear();__intersectionObservers.delete(this);}
  __clearUnknown(target){var pending=__intersectionUnknown.get(this);if(pending){pending.delete(target);if(!pending.size)__intersectionUnknown.delete(this);}}
  takeRecords(){var records=this.__records;this.__records=[];return records;}
  __sample(){
