@@ -796,3 +796,6 @@ HTML 中实际引用的外部 `script type=module` 现有按页面保存的执�
 
 
 交互重放现检查祖先 inert、disabled fieldset、CSS display/visibility/pointer-events，并保留首个 legend 和子节点样式覆盖的例外；hidden/inert 属性赋值会刷新 DOM 状态。初始不可交互的节点在实际解锁后重新检查，已点击节点仍每次 VM 最多执行一次。缺少真实样式时等待依赖恢复，不按空样式提前点击；目前尚无完整遮挡命中测试、键盘或原生表单默认行为。
+
+
+无浏览器执行补充：保存真实 DOM 时支持有界异步 ResizeObserver，按已有布局结果提供 content/border box 尺寸并响应 DOM 变化；无法确定的布局保留 pending，不以伪造零尺寸触发回调。inline/SVG、滚动条分配及未支持布局仍有边界，不代表完整浏览器布局兼容。
