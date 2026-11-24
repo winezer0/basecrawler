@@ -234,7 +234,18 @@ func (c *Crawler) resumeObservedModules(ctx context.Context) {
 			return
 		}
 		if round == maxRounds-1 {
-			c.noteCompletion("execution_replay_limit", 1)
+			// The limit bounds network rounds, not consumption of their responses.
+			// Apply the final downloaded input without starting another HTTP wave.
+			// Any newly discovered work remains visible as pending work.
+			pending = c.replayObservedModules(ctx)
+			pending = append(pending, c.pendingRuntimeResponseTasks()...)
+			pending = dedupeTasks(pending)
+			pending = c.coalesceRuntimeResponseTasks(pending)
+			c.trackPending(pending)
+			if len(pending) > 0 {
+				c.noteCompletion("execution_replay_limit", 1)
+				c.markAllPending("execution_replay_limit")
+			}
 		}
 	}
 }

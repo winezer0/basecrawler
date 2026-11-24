@@ -844,3 +844,12 @@ Next 独立矩阵 7/7、上下文矩阵 5/5 通过；835 个 Nuxt 冻结非请�
 最终本地复验：Nuxt 9/9（16.154 秒、133 次请求）、React 8/8（1.397 秒、17 次）、Next 8/8（0.964 秒、30 次）。两个 Nuxt 完整查询接口直接 HTTP 200，三站显式负控发送 0、已入队未访问请求 0。React complete；Nuxt 仍因构建轮询达到既有 16 轮重放上限，6 个入口输入已下载但未继续消费，保留 limited。周期延后 95 是事件累计数，不是 URL 数。Next 仍有两处布局待输入，三站滚动接口仍缺直接执行调用证据，完整水合和整体 Katana 对标未通过。
 
 针对性验证：go test ./internal/routeexec ./internal/crawler，511 项通过。未执行 workspace 全量，未重扫 Katana/Browcrawler。最终证据：artifacts/crawler-comparison/nuxt-response-recovery-20261124/completion-check/verification.json。
+
+
+### 2026-11-24 最后一轮响应消费修复
+
+修复 HTTP 重放边界：既有 16 轮网络调度完成后，再消费最后一批已下载输入，不增加网络轮次；新发现目标保留为待访问并标明 execution_replay_limit。有限链恰好结束时不再误报轮次耗尽。新增有限 16 响应链、末响应产生新目标、无限响应链三组回归，针对性两包共 516 项通过。
+
+最终本地单轮：Nuxt 9/9、18.283 秒、133 次请求；React 8/8、1.074 秒、17 次；Next 8/8、0.855 秒、30 次。Nuxt 已下载未重放入口从 6 降为 0，仍有 6 个入口等待下一次构建轮询响应，保持 limited；这是调度边界修复，不是覆盖或速度提升。周期事件累计 101 不代表 URL 数。长周期轮询随虚拟时间推进生成新时间戳，不能凭重复回调或相同响应裁断为无效；本轮未按框架路径屏蔽、未提高预算。Next 两处布局边界保持，未恢复已删除布局模拟，未重扫参考工具。原始证据及精确待访问数见 artifacts/crawler-comparison/response-replay-boundary-20261124/verified/verification.json。
+
+补充修复普通任务与响应恢复任务的重复待访问身份：最终 Nuxt 剩余 5 个唯一构建检查请求，涉及 6 个等待入口；React/Next 均无已入队未访问项。不同页面上下文及不同请求头保持区分，合并不伪造实际请求。

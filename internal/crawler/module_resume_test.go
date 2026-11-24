@@ -161,3 +161,68 @@ func TestConsumedDependencyDoesNotTriggerReplay(t *testing.T) {
 		t.Fatalf("new input did not resume entry: %v", c.completionReasons)
 	}
 }
+
+func TestFinalResponseWaveIsConsumedWithoutAnotherHTTPWave(t *testing.T) {
+	for _, mode := range []string{"finite", "new-target", "unbounded"} {
+		t.Run(mode, func(t *testing.T) {
+			var mu sync.Mutex
+			counts := map[string]int{}
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				counts[r.URL.String()]++
+				mu.Unlock()
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprintf(w, `{"more":%t}`, mode == "unbounded" || r.URL.Query().Get("n") != "16")
+			}))
+			defer srv.Close()
+			opts := testNoProbeOptions()
+			opts.Concurrency, opts.MaxDepth = 1, 5
+			opts.OnError = func(source string, err error) { t.Logf("runtime %s: %v", source, err) }
+			c, err := New(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			page, _ := url.Parse(srv.URL + "/")
+			c.frontier.AddSeed(page)
+			source := srv.URL + "/entry.js"
+			entry, _ := url.Parse(source)
+			last := ""
+			if mode == "new-target" {
+				last = `else fetch('/'+['com','pleted'].join(''))`
+			}
+			body := fmt.Sprintf(`export const routes=[];let n=0;function next(){fetch('/step?n='+ ++n).then(r=>r.json()).then(data=>{if(data.more){setTimeout(next,10)}%s})}setTimeout(next,10);`, last)
+			c.rememberModuleBody(source, []byte(body), task{url: entry, documentURL: page, documentHTML: []byte(`<main></main>`)})
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			start := time.Now()
+			c.resumeObservedModules(ctx)
+			mu.Lock()
+			defer mu.Unlock()
+			if len(counts) != 16 || counts["/step?n=16"] != 1 || counts["/step?n=17"] != 0 || counts["/completed"] != 0 {
+				t.Fatalf("HTTP wave boundary changed: %v revisions=%d/%d waits=%v errors=%v reasons=%v", counts, c.moduleExecutionRevision[source], c.moduleRevision, c.runtimeResponseWaiting, c.modulePendingErrors, c.completionReasons)
+			}
+			if c.completionReasons["execution_input_ready_not_replayed"] != 0 || c.moduleExecutionRevision[source] != c.moduleRevision {
+				t.Fatalf("final response not consumed: revisions=%d/%d reasons=%v", c.moduleExecutionRevision[source], c.moduleRevision, c.completionReasons)
+			}
+			if mode == "finite" {
+				if len(c.modulePendingErrors) != 0 || c.completionReasons["execution_replay_limit"] != 0 || len(c.pendingRequests) != 0 {
+					t.Fatalf("finished chain reported incomplete: reasons=%v pending=%v errors=%v", c.completionReasons, c.pendingRequests, c.modulePendingErrors)
+				}
+			} else {
+				want := srv.URL + "/step?n=17"
+				if mode == "new-target" {
+					want = srv.URL + "/completed"
+				}
+				found := false
+				for _, request := range c.pendingRequests {
+					found = found || request.URL == want
+				}
+				if !found || len(c.pendingRequests) != 1 || c.completionReasons["execution_replay_limit"] != 1 {
+					t.Fatalf("new work hidden at boundary: want=%s reasons=%v pending=%v", want, c.completionReasons, c.pendingRequests)
+				}
+			}
+			t.Logf("mode=%s requests=%d elapsed=%s", mode, len(counts), time.Since(start))
+		})
+	}
+}

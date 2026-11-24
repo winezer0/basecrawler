@@ -45,6 +45,34 @@ func dispatchTaskKey(t task) string {
 	return t.url.String()
 }
 
+// The response-input task supersedes an otherwise identical ordinary task.
+// Normally dispatch clears both pending identities; a final parse-only wave
+// must coalesce them without pretending that either request was sent.
+func (c *Crawler) coalesceRuntimeResponseTasks(tasks []task) []task {
+	inputs := map[string]bool{}
+	for _, t := range tasks {
+		if t.responseInput {
+			inputs[dispatchTaskKey(t)] = true
+		}
+	}
+	c.completionMu.Lock()
+	defer c.completionMu.Unlock()
+	out := tasks[:0]
+	for _, t := range tasks {
+		input := t
+		input.responseInput = true
+		if !t.responseInput && inputs[dispatchTaskKey(input)] {
+			key := pendingTaskIdentity(t)
+			if pending, ok := c.pendingRequests[key]; ok && t.documentURL != nil && pending.DocumentURL == t.documentURL.String() {
+				delete(c.pendingRequests, key)
+			}
+			continue
+		}
+		out = append(out, t)
+	}
+	return out
+}
+
 func (c *Crawler) reserveTaskDispatch(t task) bool {
 	if t.url == nil {
 		return false

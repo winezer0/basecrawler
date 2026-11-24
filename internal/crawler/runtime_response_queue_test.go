@@ -123,6 +123,33 @@ func TestResponseInputsPreserveSeparatePendingContexts(t *testing.T) {
 	}
 }
 
+func TestReplayBoundaryCoalescesOnlyEquivalentResponseTasks(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	u, _ := url.Parse("https://example.test/input")
+	first, _ := url.Parse("https://example.test/first")
+	second, _ := url.Parse("https://example.test/second")
+	ordinary := task{url: u, documentURL: first, headers: map[string]string{"X-Stage": "one"}}
+	input := ordinary
+	input.responseInput = true
+	input.headers = map[string]string{"x-stage": "one"}
+	other := input
+	other.documentURL = second
+	different := ordinary
+	different.headers = map[string]string{"X-Stage": "two"}
+	c.trackPending([]task{ordinary, input, other})
+	got := c.coalesceRuntimeResponseTasks([]task{ordinary, input, other, different})
+	if len(got) != 3 || !got[0].responseInput || !got[1].responseInput || got[2].responseInput || len(c.pendingRequests) != 2 {
+		t.Fatalf("contexts or header variants merged: tasks=%+v pending=%+v", got, c.pendingRequests)
+	}
+	if len(c.attemptedURLs) != 0 || c.requestsAttempted != 0 {
+		t.Fatal("coalescing fabricated an HTTP request")
+	}
+}
+
 func TestOrdinaryResponseClearsInputWithEquivalentHeaderCase(t *testing.T) {
 	c, err := New(testNoProbeOptions())
 	if err != nil {
