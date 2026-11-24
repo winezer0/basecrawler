@@ -18,6 +18,13 @@ function __intrinsicWidth(node,equalContributions=false,reference,maxContent=fal
   // during intrinsic contribution sizing. Final layout resolves them normally.
   if(value.includes("%")&&reference===undefined){if(replaced)__geometryUnknown("intrinsic replaced percentage");value="auto";}
   if(value!=="auto")width=__flowLength(value,reference)+(__geometryStyle(node,"box-sizing")==="content-box"?extra:0);
+  else if(/^(inline-size|size)$/.test(__geometryStyle(node,"container-type"))){
+   // Inline size containment removes content contributions, not padding,
+   // borders, margins or explicit min/max constraints.
+   if(replaced||__geometryStyle(node,"writing-mode")!=="horizontal-tb"||!/^(block|flow-root|flex|grid)$/.test(__flowDisplay(node)))__geometryUnknown("intrinsic containment layout");
+   for(const property of ["contain-intrinsic-size","contain-intrinsic-width"])if(__geometryStyle(node,property)!=="none")__geometryUnknown("intrinsic containment substitute size");
+   width=extra;
+  }
   else {
    if(replaced)__geometryUnknown("intrinsic replaced element "+node.localName);
    var mode=__flowDisplay(node);if(!/^(block|flow-root|flex)$/.test(mode))__geometryUnknown("intrinsic layout "+mode);

@@ -7,6 +7,7 @@ function __virtualInitialStyle(node,name){
  if(name==="clip-path"||name==="mask-image")return "none";
  if(/^(grid-auto-flow)$/.test(name))return "row";if(/^(grid-auto-rows|grid-auto-columns|grid-column-start|grid-column-end|grid-row-start|grid-row-end|grid-area|align-self|justify-self)$/.test(name))return "auto";if(name==="align-content"||name==="justify-items")return "normal";
  if(name==="container-type")return "normal";if(name==="container-name")return "none";
+ if(name==="contain-intrinsic-size"||name==="contain-intrinsic-width")return "none";
  if(name==="float"||name==="clear")return "none";if(name==="writing-mode")return "horizontal-tb";
  var layoutDefaults={"flex-direction":"row","flex-wrap":"nowrap","justify-content":"normal","align-items":"stretch","flex-grow":"0","flex-shrink":"1","flex-basis":"auto",order:"0","grid-column":"auto","grid-row":"auto","grid-template-columns":"none","grid-template-rows":"none","row-gap":"0px","column-gap":"0px"};if(name in layoutDefaults)return layoutDefaults[name];
  if(/^(filter|perspective|contain|will-change)$/.test(name))return "none";
