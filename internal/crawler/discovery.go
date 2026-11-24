@@ -3,6 +3,7 @@ package crawler
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"net/url"
 	"sort"
 	"strings"
@@ -32,12 +33,12 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 	result := Result{URL: u.String(), Method: r.Method, Source: r.Source, Referer: parent,
 		Depth: depth, Kind: r.Kind, Confidence: confidence, Evidence: r.Evidence, Tag: r.Tag, Attribute: r.Attribute,
 		Params: r.Params, JSONBodyParams: r.JSONBodyParams, ParamValues: r.ParamValues}
-	result.Headers = r.Headers
+	result.Headers = maps.Clone(r.Headers)
 	params := append([]string(nil), r.Params...)
 	sort.Strings(params)
 	body := append([]string(nil), r.JSONBodyParams...)
 	sort.Strings(body)
-	key, _ := json.Marshal([]any{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute, r.Evidence, params, body, r.ParamValues})
+	key, _ := json.Marshal([]any{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute, r.Evidence, params, body, r.ParamValues, result.Headers, confidence})
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	if c.discoveries == nil {

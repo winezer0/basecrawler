@@ -531,6 +531,15 @@ basecrawler -u https://target/ --testdata curl --no-testfill -o test.sh
 `--discoveries discoveries.jsonl` 保留未访问候选及来源；这些候选没有 HTTP 状态码，
 不会因边界解析而自动发送 testfill。完成报告以 `depth_boundary` 标记深度限制。
 
+请求证据审计：`request-call` 表示 AST 识别到请求 sink，不代表 JS 已执行；
+`js-exec:request / executed-request-call` 才表示执行中实际到达调用。
+同一 URL 的所有发现来源保存在 discoveries 中，即使主响应来源仍是先入队的 AST/JSON。
+完成报告的 `authored_headers` 保留每请求显式输入（为空时为 null），
+并按这些输入区分请求记录；它不是全部传输头。旧报告缺失该字段时应视为未知。
+仓库工具 `python tools/crawler_evidence_audit.py --scan-dir <目录> --output <新文件>`
+可离线关联发现、调度来源和响应，不新增目标请求。
+
+
 `-d` 深度、`-c` 并发、`-O json|csv|txt` 输出格式、
 `-s` 状态码白名单（默认 ffuf 码表，支持 `200-399` / `all` / `0`）、
 `-S` 状态码黑名单（如 `404,500-599`）、

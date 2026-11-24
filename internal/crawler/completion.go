@@ -2,7 +2,9 @@ package crawler
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"maps"
 	"net/url"
 	"sort"
 	"strings"
@@ -42,8 +44,10 @@ type RequestAttempt struct {
 	ContentType      string            `json:"content_type,omitempty"`
 	Truncated        bool              `json:"truncated,omitempty"`
 	ProtocolHeaders  map[string]string `json:"protocol_headers,omitempty"`
-	State            string            `json:"state"`
-	Error            string            `json:"error,omitempty"`
+	// AuthoredHeaders are explicit per-request inputs, not a wire-header capture.
+	AuthoredHeaders map[string]string `json:"authored_headers"`
+	State           string            `json:"state"`
+	Error           string            `json:"error,omitempty"`
 }
 
 type PendingRequest struct {
@@ -68,6 +72,15 @@ func requestMethod(method string) string {
 
 func requestIdentity(method, rawURL string) string {
 	return requestMethod(method) + "\x00" + rawURL
+}
+
+func attemptIdentity(t task) string {
+	key := requestIdentity(t.method, t.url.String())
+	if len(t.headers) != 0 {
+		headers, _ := json.Marshal(t.headers)
+		key += "\x00" + string(headers)
+	}
+	return key
 }
 
 func protocolRequestHeaders(headers map[string]string) map[string]string {
@@ -170,7 +183,7 @@ func (c *Crawler) beginRequest(t task) {
 		c.requestAttempts = map[string]RequestAttempt{}
 	}
 	method := requestMethod(t.method)
-	c.requestAttempts[key] = RequestAttempt{
+	c.requestAttempts[attemptIdentity(t)] = RequestAttempt{
 		Sequence:         c.requestsAttempted,
 		RequestedURL:     t.url.String(),
 		Method:           method,
@@ -180,6 +193,7 @@ func (c *Crawler) beginRequest(t task) {
 		Depth:            t.depth,
 		RelativeEndpoint: t.relativeEndpoint,
 		ProtocolHeaders:  protocolRequestHeaders(t.headers),
+		AuthoredHeaders:  maps.Clone(t.headers),
 		State:            "in_flight",
 	}
 }
@@ -188,7 +202,7 @@ func (c *Crawler) finishRequest(t task, res *fetcher.Response, err error) {
 	if t.url == nil {
 		return
 	}
-	key := requestIdentity(t.method, t.url.String())
+	key := attemptIdentity(t)
 	c.completionMu.Lock()
 	defer c.completionMu.Unlock()
 	attempt, ok := c.requestAttempts[key]
@@ -306,10 +320,15 @@ func (c *Crawler) Completion() Completion {
 		Requests: []RequestAttempt{}, Reasons: []CompletionReason{}, Limits: c.limits.Events(),
 	}
 	for _, attempt := range c.requestAttempts {
+		attempt.ProtocolHeaders = maps.Clone(attempt.ProtocolHeaders)
+		attempt.AuthoredHeaders = maps.Clone(attempt.AuthoredHeaders)
 		r.Requests = append(r.Requests, attempt)
 	}
 	sort.Slice(r.Requests, func(i, j int) bool {
 		if r.Requests[i].RequestedURL == r.Requests[j].RequestedURL {
+			if r.Requests[i].Method == r.Requests[j].Method {
+				return r.Requests[i].Sequence < r.Requests[j].Sequence
+			}
 			return r.Requests[i].Method < r.Requests[j].Method
 		}
 		return r.Requests[i].RequestedURL < r.Requests[j].RequestedURL
