@@ -33,7 +33,7 @@ class IntersectionObserver {
     if(!previous||previous.index!==index||previous.hit!==intersection.hit){this.__records.push({time:performance.now(),target,rootBounds:bounds,boundingClientRect:box.rect,intersectionRect:intersection.rect,isIntersecting:intersection.hit,intersectionRatio:ratio});this.__targets.set(target,{index,hit:intersection.hit});}
    }catch(error){if(!String(error).includes("virtual geometry unavailable"))throw error;if(!__intersectionUnknown.has(this))__intersectionUnknown.set(this,new Map());__intersectionUnknown.get(this).set(target,String(error));}
   }
-  var entries=this.takeRecords();if(entries.length)this.__callback(entries,this);
+  var entries=this.takeRecords();if(entries.length){for(const entry of entries)__geometryObservation("callback_dispatch",entry.target,this,{isIntersecting:entry.isIntersecting,intersectionRatio:entry.intersectionRatio});this.__callback(entries,this);}
  }
 }
 globalThis.IntersectionObserver=window.IntersectionObserver=IntersectionObserver;

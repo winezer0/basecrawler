@@ -47,7 +47,15 @@ func TestBlockedObservationDoesNotSuppressIndependentTarget(t *testing.T) {
 	var observations []string
 	opts := ExecOptions{DocumentHTML: []byte(`<style>body{margin:0}</style><div>Unmeasured text</div><div id="blocked" style="width:100px;height:20px"></div><div id="independent" style="position:fixed;left:0px;top:0px;width:100px;height:20px"></div>`), OnRuntimeDiagnostic: func(kind, message string) {
 		if kind == "geometry_observation" {
-			observations = append(observations, message)
+			var event struct {
+				Action string `json:"action"`
+			}
+			if err := json.Unmarshal([]byte(message), &event); err != nil {
+				t.Fatal(err)
+			}
+			if event.Action == "observe" {
+				observations = append(observations, message)
+			}
 		}
 	}}
 	got, err := ExtractByExec([]byte(`export const routes=[];const observer=new IntersectionObserver(entries=>{for(const entry of entries)if(entry.isIntersecting)fetch("/observed/"+entry.target.id)});observer.observe(document.getElementById("blocked"));observer.observe(document.getElementById("independent"));`), opts)

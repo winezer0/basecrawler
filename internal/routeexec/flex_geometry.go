@@ -66,7 +66,13 @@ function __flexSolve(node,width,knownEdges,assignedHeight){
    for(const item of active)if(Math.abs(violation)<1e-7||violation>0&&item.violation>0||violation<0&&item.violation<0)item.frozen=true;
   }
   var cross=row?height:width;
-  for(const item of items){item.cross=row?__naturalHeight(item.node,item.target,width):item.crossWidth;}
+  for(const item of items){
+   // A definite single-line cross size determines stretched auto heights.
+   // Reading natural height here adds content dependencies that cannot affect
+   // the assigned border box. Auto margins and other alignments still need it.
+   var stretched=row&&cross!==undefined&&item.align==="stretch"&&item.margins.top!==null&&item.margins.bottom!==null&&__geometryStyle(item.node,"height")==="auto"&&!/^(img|svg|canvas|video|input|select|textarea|button)$/.test(item.node.localName);
+   item.cross=stretched?__flowClamp(item.node,"height",Math.max(0,cross-item.margins.top-item.margins.bottom),item.edges.top+item.edges.bottom):row?__naturalHeight(item.node,item.target,width):item.crossWidth;
+  }
   if(cross===undefined){cross=items.reduce((max,item)=>Math.max(max,item.cross+(item.margins[crossStart]||0)+(item.margins[crossEnd]||0)),0);cross=__flowClamp(node,"height",cross+ownExtra,ownExtra)-ownExtra;}
   var free=available-gaps-outer-items.reduce((sum,item)=>sum+item.target,0),autoCount=items.reduce((sum,item)=>sum+Number(item.margins[start]===null)+Number(item.margins[end]===null),0);
   for(const item of items)for(const side of [start,end])if(item.margins[side]===null)item.margins[side]=autoCount&&free>0?free/autoCount:0;
