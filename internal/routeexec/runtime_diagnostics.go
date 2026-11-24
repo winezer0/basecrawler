@@ -21,6 +21,13 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 		_ = vm.Set("__reportEnvironmentGap", opts.OnEnvironmentGap)
 	}
 	if opts.OnRuntimeDiagnostic != nil {
+		probeEvents := 0
+		_ = vm.Set("__reportRuntimeProbe", func(message string) {
+			if probeEvents < 256 && len(message) <= 8192 {
+				probeEvents++
+				opts.OnRuntimeDiagnostic("runtime_probe", message)
+			}
+		})
 		geometryEvents := 0
 		_ = vm.Set("__reportGeometryEvent", func(message string) {
 			if geometryEvents < 64 && len(message) <= 8192 {
@@ -65,7 +72,10 @@ func installRuntimeDiagnostics(vm *goja.Runtime, opts ExecOptions) {
 			text := value.String()
 			if object, ok := value.(*goja.Object); ok {
 				if stack := object.Get("stack"); stack != nil && !goja.IsUndefined(stack) && !goja.IsNull(stack) {
-					text = stack.String()
+					// Frameworks can clear stack while retaining the actual error.
+					if stackText := stack.String(); strings.TrimSpace(stackText) != "" {
+						text = stackText
+					}
 				}
 			}
 			if len(text) > 2048 {

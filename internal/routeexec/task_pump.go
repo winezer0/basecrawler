@@ -17,7 +17,9 @@ func drainExecutionTasks(vm *goja.Runtime) error {
 		if reason := vm.Get("__timerStopReason"); reason != nil && reason.String() == "task_limit" {
 			return ErrTaskLimit
 		}
-		if err := executionAsyncError(vm); err != nil && !errors.Is(err, ErrExecutionPending) {
+		// reportError notifies the host; it does not cancel independent tasks.
+		// Keep it in the final result while actual task throws/rejections stop.
+		if err := executionAsyncErrorWithReported(vm, false); err != nil && !errors.Is(err, ErrExecutionPending) {
 			_ = vm.Set("__timerStopReason", "execution_error")
 			return err
 		}

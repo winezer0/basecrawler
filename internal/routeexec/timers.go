@@ -30,6 +30,11 @@ window.setInterval = self.setInterval = globalThis.setInterval;
 window.clearInterval = self.clearInterval = globalThis.clearInterval;
 globalThis.clearInterval=globalThis.clearTimeout;
 window.clearTimeout = window.clearInterval = self.clearTimeout = self.clearInterval = globalThis.clearTimeout;
+// Frame callbacks use the same bounded task queue, without claiming rendering.
+globalThis.requestAnimationFrame=function(callback){if(typeof callback!=="function")throw new TypeError("frame callback must be a function");return setTimeout(()=>callback(performance.now()),16);};
+globalThis.cancelAnimationFrame=function(id){clearTimeout(id);};
+window.requestAnimationFrame=self.requestAnimationFrame=globalThis.requestAnimationFrame;
+window.cancelAnimationFrame=self.cancelAnimationFrame=globalThis.cancelAnimationFrame;
 function __runNextTimer() {
   if (__timerQueue.length) {
     __timerQueue.sort(function(a,b) { return a.at-b.at || a.id-b.id; });

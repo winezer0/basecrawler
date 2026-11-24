@@ -133,10 +133,14 @@ func geometryDiagnosticFlag(vm *goja.Runtime, name string) bool {
 }
 
 func executionAsyncError(vm *goja.Runtime) error {
+	return executionAsyncErrorWithReported(vm, true)
+}
+
+func executionAsyncErrorWithReported(vm *goja.Runtime, includeReported bool) error {
 	if err := executionEnvironmentError(vm); err != nil {
 		return err
 	}
-	if err := executionPromiseError(vm); err != nil {
+	if err := executionPromiseError(vm, includeReported); err != nil {
 		return err
 	}
 	if fn, ok := goja.AssertFunction(vm.Get("__intersectionPending")); ok {
@@ -186,8 +190,12 @@ func executionEnvironmentError(vm *goja.Runtime) error {
 	return nil
 }
 
-func executionPromiseError(vm *goja.Runtime) error {
-	for _, name := range []string{"__executionReportedFatalReason", "__executionUnhandledFatalReason"} {
+func executionPromiseError(vm *goja.Runtime, includeReported bool) error {
+	names := []string{"__executionUnhandledFatalReason"}
+	if includeReported {
+		names = append([]string{"__executionReportedFatalReason"}, names...)
+	}
+	for _, name := range names {
 		if fn, ok := goja.AssertFunction(vm.Get(name)); ok {
 			value, err := fn(goja.Undefined())
 			if err != nil {
@@ -200,7 +208,7 @@ func executionPromiseError(vm *goja.Runtime) error {
 	}
 
 	geometryPending := ""
-	if fn, ok := goja.AssertFunction(vm.Get("__executionReportedReason")); ok {
+	if fn, ok := goja.AssertFunction(vm.Get("__executionReportedReason")); ok && includeReported {
 		value, err := fn(goja.Undefined())
 		if err != nil {
 			return err

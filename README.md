@@ -170,6 +170,9 @@ basecrawler -u https://target/ --no-chunk-graph       # 关掉
 
 **bundle 执行兜底（默认开启，`--no-route-exec` 关闭）**
 
+对于已观察到 Turbopack 启动入口的页面，执行链按文档顺序保留 classic 内联脚本，包括流式 HTML 的 DOM 补丁和初始化代码；排除外部脚本正文、JSON、module、template 与 noscript 中的代码。外部模块继续由原依赖加载流程处理。requestAnimationFrame 使用有界任务队列调度，不代表浏览器渲染。reportError 通知保留在最终诊断中，但不再提前取消其他已排定任务；实际抛出的异常、未处理拒绝和执行限额仍明确失败。
+
+
 路由表如果由运行时 `map` 生成（`sections.map(s => ({path:"/"+s}))`），静态解析拿不到，
 就把 bundle 在 goja 里跑一遍。这条能力**默认编在二进制里，且默认开启**：
 

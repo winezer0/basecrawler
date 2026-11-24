@@ -68,6 +68,13 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	opts.ExploreInteractions = len(opts.DocumentHTML) > 0 && os.Getenv("ROUTE_EXEC_EXPLORE_INTERACTIONS") != "0"
+	if manifest := os.Getenv("ROUTE_EXEC_RESPONSE_MANIFEST"); manifest != "" {
+		opts.HTTPResponses, err = loadReplayHTTPResponses(manifest)
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
 	for name, target := range map[string]*int{"ROUTE_EXEC_MAX_DEPENDENCIES": &opts.MaxDependencyModules, "ROUTE_EXEC_MAX_DEPENDENCY_BYTES": &opts.MaxDependencyBytes} {
 		if value := os.Getenv(name); value != "" {
 			n, e := strconv.Atoi(value)
@@ -102,6 +109,12 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 	pendingTasks := "[]"
 	state := map[string]int64{}
 	var diagnosticMu sync.Mutex
+	responseDependencies := []string{}
+	opts.OnResponseDependency = func(key string) {
+		diagnosticMu.Lock()
+		defer diagnosticMu.Unlock()
+		responseDependencies = append(responseDependencies, key)
+	}
 	opts.OnRuntimeDiagnostic = func(kind, message string) {
 		diagnosticMu.Lock()
 		defer diagnosticMu.Unlock()
@@ -196,7 +209,7 @@ func TestDownloadedRuntimeFixture(t *testing.T) {
 		if err != nil {
 			message = err.Error()
 		}
-		data, e := json.MarshalIndent(map[string]any{"status": status, "execution_stop_reason": stopReason, "captured_http_calls": httpCalls, "captured_navigation_calls": navigations, "error": message, "elapsed_seconds": time.Since(start).Seconds(), "dependencies": dependencies, "limits": limits, "environment_gaps": gaps, "runtime_diagnostics": diagnostics, "runtime_state": state, "pending_tasks": json.RawMessage(pendingTasks), "requests": got.Requests, "chunks": got.Chunks, "routes": got.Routes, "network_requests": 0, "coverage_accepted": false}, "", "  ")
+		data, e := json.MarshalIndent(map[string]any{"status": status, "execution_stop_reason": stopReason, "captured_http_calls": httpCalls, "captured_navigation_calls": navigations, "error": message, "elapsed_seconds": time.Since(start).Seconds(), "dependencies": dependencies, "limits": limits, "environment_gaps": gaps, "runtime_diagnostics": diagnostics, "runtime_state": state, "pending_tasks": json.RawMessage(pendingTasks), "response_dependencies": responseDependencies, "explore_interactions": opts.ExploreInteractions, "requests": got.Requests, "chunks": got.Chunks, "routes": got.Routes, "network_requests": 0, "coverage_accepted": false}, "", "  ")
 		if e != nil {
 			t.Fatal(e)
 		}
