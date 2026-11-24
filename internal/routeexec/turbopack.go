@@ -23,6 +23,36 @@ func executeTurbopack(vm *goja.Runtime, opts ExecOptions) (Result, error) {
 	var runtimeBase *url.URL
 	baseChecked := false
 	_ = vm.Set("__turboSourceURL", opts.SourceURL)
+	_ = vm.Set("__observedTurboAssetSuffix", func() string {
+		value := vm.Get("self").ToObject(vm).Get("TURBOPACK_ASSET_SUFFIX")
+		if value == nil || goja.IsUndefined(value) || goja.IsNull(value) {
+			value = vm.Get("TURBOPACK_ASSET_SUFFIX")
+		}
+		if value != nil && !goja.IsUndefined(value) && !goja.IsNull(value) {
+			return value.String()
+		}
+		if !baseChecked {
+			runtimeBase = observedTurboBase(vm, root, opts.Modules)
+			baseChecked = true
+		}
+		if runtimeBase != nil {
+			if runtimeBase.RawQuery != "" || runtimeBase.ForceQuery {
+				return "?" + runtimeBase.RawQuery
+			}
+			return ""
+		}
+		// A standalone emitted module uses its own script URL. Conflicting
+		// downloaded runtime contexts must not silently select a suffix.
+		for _, body := range opts.Modules {
+			if strings.Contains(string(body), "TURBOPACK_ASSET_SUFFIX") {
+				panic(vm.NewTypeError("Turbopack asset suffix lacks unambiguous runtime context"))
+			}
+		}
+		if root != nil && (root.RawQuery != "" || root.ForceQuery) {
+			return "?" + root.RawQuery
+		}
+		return ""
+	})
 	_ = vm.Set("__loadObservedTurboChunk", func(call goja.FunctionCall) goja.Value {
 		path := call.Argument(0).String()
 		if len(path) > 8192 || root == nil || root.Host == "" {
@@ -254,6 +284,9 @@ function __turboModule(id) {
     },
     v:function(value,other){destination(other).exports=value;},
     n:function(value,other){destination(other).exports=value;},
+    // The emitted browser runtime's q exports the asset string plus its
+    // deployment suffix. It neither resolves the path nor requests the asset.
+    q:function(value,other){destination(other).exports=String(value)+__observedTurboAssetSuffix();},
     l:function(chunk){__turboLoad(chunk,__turboOrigins.get(id));return Promise.resolve();},
     L:function(chunk){
       if(Array.isArray(chunk)) {
