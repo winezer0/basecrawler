@@ -787,3 +787,6 @@ The JSON report field completion.complete indicates whether actionable queue wor
 页面扫描中，静态请求的 URL 是否确定与执行分支是否已确定分别记录；新增可选 JSON 字段 `conditional`。默认启用噪音过滤和 JS 执行时，未知分支或事件处理器中的目标保留为 clue，实际执行获得页面、模块和组件参数后才能提升为请求，不提前占用 URL 去重集合。直接扫描 JS/Source Map 的接口枚举及 testfill 行为保持原有口径。
 
 具备完整页面快照时，JS 执行现会重放真实 DOM 中基本交互元素的点击，支持捕获和冒泡，并继续处理点击后的异步任务。禁用、hidden 和 aria-disabled 元素跳过；动态新增或启用的按钮也可进入队列。请求仍通过现有范围、限流、去重和发送策略；`--no-route-exec` 可关闭这条执行链。该能力不等同于完整浏览器交互，不覆盖复杂手势、可信用户事件或原生表单默认动作。
+
+
+HTML 中实际引用的外部 `script type=module` 现有按页面保存的执行入口。两页共用同一脚本时保留各自 DOM、document URL/base 与响应分区，资源正文仍按 URL 缓存并沿用请求去重；模板、noscript、数据脚本及范围外脚本不会成为这条新增执行入口。入口代码和文档快照共同受模块缓存上限约束；该机制不代表普通 classic 或内联 module 的通用执行已经完备。

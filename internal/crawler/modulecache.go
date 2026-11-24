@@ -87,7 +87,10 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 	}
 	if t, ok := c.moduleTasks[source]; ok {
 		options.DocumentHTML = t.documentHTML
-		options.ExploreInteractions = len(t.documentHTML) > 0
+		if len(options.DocumentHTML) == 0 && t.documentURL != nil && c.moduleDocumentScripts[t.documentURL.String()][source] {
+			options.DocumentHTML = c.moduleTasks[c.moduleDocumentEntries[t.documentURL.String()]].documentHTML
+		}
+		options.ExploreInteractions = len(options.DocumentHTML) > 0
 		if t.documentURL != nil {
 			options.DocumentURL = t.documentURL.String()
 		}
@@ -124,7 +127,7 @@ func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 				break
 			}
 		}
-		if ready && routeexec.LooksExecutable(body) {
+		if ready && (c.modulePageEntries[k] || routeexec.LooksExecutable(body)) {
 			keys = append(keys, k)
 		}
 	}

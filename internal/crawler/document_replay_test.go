@@ -1,6 +1,7 @@
 package crawler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"net/http"
@@ -10,8 +11,182 @@ import (
 	"testing"
 	"time"
 
+	"github.com/winezer0/basecrawler/fetcher"
 	"github.com/winezer0/basecrawler/internal/routeexec"
+	"golang.org/x/net/html"
 )
+
+func TestHTMLModuleEntryCannotBypassDocumentCacheBudget(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	u, _ := url.Parse("https://example.test/page")
+	c.frontier.AddSeed(u)
+	body := []byte(`<script type="module" src="/shared.mjs"></script>`)
+	doc, err := html.Parse(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.moduleBytes = maxCachedModuleBytes - 1
+	c.rememberHTMLModuleEntry(doc, &fetcher.Response{URL: u, Body: body, StatusCode: 200}, u, task{url: u})
+	if len(c.modulePageEntries) != 0 || len(c.moduleDocumentEntries) != 0 || len(c.moduleBodies) != 0 {
+		t.Fatal("uncached page acquired executable entry or document snapshot")
+	}
+	if c.moduleBytes != maxCachedModuleBytes-1 || c.completionReasons["module_cache_limit"] != 1 {
+		t.Fatal("missing bounded cache accounting/diagnostic")
+	}
+}
+
+func TestHTMLModuleEntryUsesOnlyActiveScopedModuleScripts(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	u, _ := url.Parse("https://example.test/page")
+	c.frontier.AddSeed(u)
+	body := []byte(`<script type="module" src="/active.mjs"></script><script type="module" src="/active.mjs"></script><template><script type="module" src="/inert.mjs"></script></template><noscript><script type="module" src="/noscript.mjs"></script></noscript><script type="application/json" src="/data.json"></script><script src="/classic.js"></script><script type="module" src="https://other.invalid/external.mjs"></script>`)
+	doc, err := html.Parse(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.rememberHTMLModuleEntry(doc, &fetcher.Response{URL: u, Body: body, StatusCode: 200}, u, task{url: u})
+	key := u.String() + "#basecrawler-html-module-entry"
+	if got := string(c.moduleBodies[key]); got != `import "https://example.test/active.mjs";` {
+		t.Fatalf("unexpected executable imports: %s", got)
+	}
+	for _, name := range []string{"active.mjs", "inert.mjs"} {
+		source := "https://example.test/" + name
+		c.rememberModuleBody(source, []byte("export const routes=[];"), task{documentURL: u})
+		if hasHTML := len(c.moduleExecOptions(source).DocumentHTML) > 0; hasHTML != (name == "active.mjs") {
+			t.Fatalf("unexpected document promotion for %s: %v", name, hasHTML)
+		}
+	}
+}
+
+func TestSharedHTMLModuleKeepsEachPageContext(t *testing.T) {
+	for _, concurrency := range []int{1, 4} {
+		t.Run(fmt.Sprint(concurrency), func(t *testing.T) {
+			var mu sync.Mutex
+			counts := map[string]int{}
+			var invalid []string
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				counts[r.URL.Path]++
+				mu.Unlock()
+				switch r.URL.Path {
+				case "/first", "/second":
+					w.Header().Set("Content-Type", "text/html")
+					fmt.Fprintf(w, `<main id="proof">%s</main><script type="module" src="/shared.js"></script>`, r.URL.Path[1:])
+				case "/shared.js":
+					w.Header().Set("Content-Type", "application/javascript")
+					fmt.Fprint(w, `export const routes=[];const page=location.pathname.slice(1);const proof=document.getElementById("proof");if(proof)fetch("/api/"+page,{headers:{"X-Page-Proof":proof.textContent}});`)
+				case "/api/first", "/api/second":
+					if r.Header.Get("X-Page-Proof") != r.URL.Path[len("/api/"):] {
+						mu.Lock()
+						invalid = append(invalid, r.URL.Path+":"+r.Header.Get("X-Page-Proof"))
+						mu.Unlock()
+						w.WriteHeader(http.StatusBadRequest)
+					}
+					fmt.Fprint(w, "ok")
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer server.Close()
+			opts := testNoProbeOptions()
+			opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+			opts.Concurrency, opts.MaxDepth = concurrency, 3
+			c, err := New(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+			defer cancel()
+			start := time.Now()
+			if _, err := c.Crawl(ctx, server.URL+"/first", server.URL+"/second"); err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			for _, path := range []string{"/first", "/second", "/shared.js", "/api/first", "/api/second"} {
+				if counts[path] != 1 {
+					t.Errorf("%s requests=%d; all=%v", path, counts[path], counts)
+				}
+			}
+			if len(counts) != 5 || len(invalid) != 0 {
+				t.Errorf("requests=%v invalid=%v", counts, invalid)
+			}
+			t.Logf("elapsed=%s requests=%v", time.Since(start), counts)
+		})
+	}
+}
+
+func TestSharedHTMLModuleResumesEachDocumentsOwnDependencies(t *testing.T) {
+	var mu sync.Mutex
+	counts := map[string]int{}
+	var invalid []string
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		counts[r.URL.Path]++
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/one/page", "/two/page":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprintf(w, `<base href="%s"><main id="proof">%s</main><script type="module" src="/assets/shared.mjs"></script>`, r.URL.Path, r.URL.Path[1:4])
+		case "/assets/shared.mjs":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, `import {endpoint} from "./data.mjs";const proof=document.getElementById("proof");if(proof){const headers={"X-Page-Proof":proof.textContent};fetch(new URL(endpoint,document.baseURI),{headers}).then(r=>r.json()).then(data=>fetch(new URL(data.next,document.baseURI),{headers}));}`)
+		case "/assets/data.mjs":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, `export const endpoint="input";`)
+		case "/one/input", "/two/input", "/one/one-finished", "/two/two-finished":
+			page := "one"
+			if r.URL.Path[:5] == "/two/" {
+				page = "two"
+			}
+			if r.Header.Get("X-Page-Proof") != page {
+				mu.Lock()
+				invalid = append(invalid, r.URL.Path+":"+r.Header.Get("X-Page-Proof"))
+				mu.Unlock()
+				w.WriteHeader(http.StatusBadRequest)
+			}
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprintf(w, `{"next":"%s-finished"}`, page)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer server.Close()
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.Concurrency, opts.MaxDepth = 4, 5
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	start := time.Now()
+	if _, err := c.Crawl(ctx, server.URL+"/two/page", server.URL+"/one/page"); err != nil {
+		t.Fatal(err)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for _, path := range []string{"/one/page", "/two/page", "/assets/shared.mjs", "/assets/data.mjs", "/one/input", "/two/input", "/one/one-finished", "/two/two-finished"} {
+		if counts[path] != 1 {
+			t.Errorf("%s requests=%d; all=%v", path, counts[path], counts)
+		}
+	}
+	if len(counts) != 8 || len(invalid) != 0 {
+		t.Errorf("requests=%v invalid=%v", counts, invalid)
+	}
+	t.Logf("elapsed=%s requests=%v", time.Since(start), counts)
+}
 
 func TestObservedBootstrapUsesItsOwnDocumentSnapshot(t *testing.T) {
 	for _, prefix := range []string{"/app/", "/other-deployment/"} {

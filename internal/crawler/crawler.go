@@ -58,6 +58,9 @@ type Crawler struct {
 	moduleBodies            map[string][]byte
 	moduleStyles            map[string]bool
 	moduleTasks             map[string]task
+	modulePageEntries       map[string]bool
+	moduleDocumentEntries   map[string]string
+	moduleDocumentScripts   map[string]map[string]bool
 	moduleBytes             int
 	moduleRevision          uint64
 	moduleReplayed          map[string]bool
@@ -547,6 +550,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 
 	nextDepth := t.depth + 1
 	reqs, doc, baseURL := c.extractAll(res)
+	c.rememberHTMLModuleEntry(doc, res, baseURL, t)
 	c.rememberTurbopackBootstrap(doc, res, baseURL, t)
 	reqs = append(reqs, c.contextRequests(res, t, doc, baseURL)...)
 	reqs = c.captureSvelteContext(reqs, res, t.url)
@@ -743,7 +747,10 @@ var errBundleTruncated = errors.New("打包产物超过词法扫描上限，chun
 // chunk 直接入队（它们是真实文件）；route 也入队，但带 Kind=route 标记——
 // 前端路由在服务端往往只是同一个 index.html，调用方可据此过滤。
 func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
-	if !c.opts.ExtractChunkGraph || !parse2.LooksLikeBundle(body) {
+	c.mu.Lock()
+	pageEntry := c.modulePageEntries[source]
+	c.mu.Unlock()
+	if !c.opts.ExtractChunkGraph || !pageEntry && !parse2.LooksLikeBundle(body) {
 		return nil
 	}
 	res := parse2.ParseBundle(body, c.opts.parseOptions(c.limits))
@@ -756,7 +763,7 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 	// 执行兜底与静态结果合并，而不是「静态为空才补跑」：
 	// 运行时 map 生成的路由常与显式路由共存，只补空结果会漏掉一半。
 	// 门槛是双签名粗筛（bundle + 运行时/路由构造特征），普通 JS 不进 VM。
-	if c.opts.RouteExec && routeexec2.LooksExecutable(body) {
+	if c.opts.RouteExec && (pageEntry || routeexec2.LooksExecutable(body)) {
 		execOptions := c.moduleExecOptions(source)
 		var styleDependencies []string
 		dependencyCallback := execOptions.OnDependency
