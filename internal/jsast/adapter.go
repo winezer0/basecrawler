@@ -25,13 +25,15 @@ var autoChain = []Engine{
 func Auto(src string) ([]base.Request, bool) {
 	var out []base.Request
 	parsed := false
-	for _, engine := range autoChain {
-		requests, ok := extract([]byte(src), []Engine{engine}, "js-ast")
-		if !ok {
-			continue
-		}
+	requests, ranges, err := goja.ExtractWithConstraints([]byte(src))
+	if err == nil {
 		parsed = true
-		out = append(out, requests...)
+		out = append(out, toRequests(requests, "js-ast:goja")...)
+	}
+	requests, err = treesitter.ExtractWithConstraints([]byte(src), ranges)
+	if err == nil {
+		parsed = true
+		out = append(out, toRequests(requests, "js-ast:treesitter")...)
 	}
 	return dedupRequests(out), parsed
 }

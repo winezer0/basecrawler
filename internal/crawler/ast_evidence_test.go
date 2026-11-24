@@ -180,3 +180,31 @@ func TestResponsiveSrcsetCandidateIsDeferred(t *testing.T) {
 		t.Fatal("deferred image alternative should not reserve its frontier URL")
 	}
 }
+
+func TestUntypedDataDoesNotDispatchOrReserveExplicitTargets(t *testing.T) {
+	opts := testNoProbeOptions()
+	opts.NoiseFilter = true
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	origin, _ := url.Parse("https://example.test/")
+	c.frontier.AddSeed(origin)
+	tasks := c.toTasks([]base.Request{
+		{Raw: "/internal/layout", Source: "js-ast:goja", Evidence: "data-literal"},
+		{Raw: "/assets/image", Source: "js-ast:treesitter", Evidence: "configuration-path"},
+		{Raw: "/internal/layout", Method: "GET", Source: "js-ast:goja", Evidence: "request-call"},
+		{Raw: "/genuine/route", Source: "bundle:route", Kind: "route"},
+	}, origin, 1, origin.String())
+	found := map[string]bool{}
+	for _, task := range tasks {
+		found[task.url.Path] = true
+	}
+	if len(tasks) != 2 || !found["/internal/layout"] || !found["/genuine/route"] {
+		t.Fatalf("data clues blocked real evidence or were dispatched: %+v", tasks)
+	}
+	if _, ok := c.frontier.Push("/assets/image", origin); !ok {
+		t.Fatal("configuration clue reserved frontier")
+	}
+}

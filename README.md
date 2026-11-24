@@ -779,3 +779,6 @@ The JSON report field completion.complete indicates whether actionable queue wor
 字体度量使用 [golang.org/x/image/font/sfnt](https://pkg.go.dev/golang.org/x/image/font/sfnt) 读取实际下载的 TTF/OTF 字节，仅支持明确字体、简单 ASCII 文本、明确行高且禁用 kerning/连字的子集。CSS @font-face 中实际需要的字体通过普通队列获取；字体缺失、WOFF2、复杂塑形、条件字体及不确定换行均不替换为估算尺寸。
 
 单行 Flex 布局支持 row/column 的增长、加权收缩、min/max 冻结迭代、部分自动最小尺寸、主轴分配和交叉轴对齐、auto margin、order 及嵌套 stretch。循环百分比在内在贡献计算与最终布局中分别处理，依据 [CSS Sizing](https://www.w3.org/TR/css-sizing-3/#cyclic-percentage-contribution) 和 [Flexbox 布局算法](https://www.w3.org/TR/css-flexbox-1/#resolve-flexible-lengths)。wrap、反向布局、baseline、复杂内在分配、滚动内在尺寸及不能确定的字体/文本尺寸仍明确 pending；不代表实现了完整浏览器布局。
+
+
+默认噪音过滤下，JS 普通变量或数组中的路径（`data-literal`）以及只有字符串 loader 的配置路径（`configuration-path`）保留为 `clue`，不自动请求；明确请求调用、导航和路由证据仍可调度同一 URL，模块依赖表仍可下载。关闭噪音过滤会扩大普通数据路径的请求范围，已识别的配置线索仍保留其线索语义。静态分析仅裁剪能够证明不可达的分支；未知组件参数及交互分支仍保留，不能将路径出现等同于当前页面实际发送。

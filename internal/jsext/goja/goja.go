@@ -34,6 +34,13 @@ var httpClients = map[string]bool{
 
 // Extract 解析 JS 源码并返回请求候选。解析失败时返回 error，由调用方决定是否回退正则。
 func Extract(src []byte) ([]jsext.Request, error) {
+	requests, _, err := ExtractWithConstraints(src)
+	return requests, err
+}
+
+// ExtractWithConstraints also exposes proven dead source ranges for the
+// companion parser. Unknown conditions never produce a pruning constraint.
+func ExtractWithConstraints(src []byte) ([]jsext.Request, []jsext.ByteRange, error) {
 	f, err := parser.ParseFile(nil, "", src, 0)
 	if err != nil {
 		// goja 的 parser 不支持 ESM 语法（import/export/import.meta/顶层 await）。
@@ -43,16 +50,21 @@ func Extract(src []byte) ([]jsext.Request, error) {
 		// 于是既不报错、也提取不到任何东西——自动兜底链完全不会触发。
 		// 因此这里明确拒绝，让上层（auto 链）交给 treesitter。
 		if looksLikeESM(src) {
-			return nil, ErrESMUnsupported
+			return nil, nil, ErrESMUnsupported
 		}
-		return nil, err
+		return nil, nil, err
 	}
 	e := &extractor{
-		vars: map[string]string{}, prefixVars: map[string]bool{},
+		prefixVars:  map[string]bool{},
 		httpClients: map[string]bool{}, clientBases: map[string]string{}, unknownBases: map[string]bool{},
 	}
+	if len(f.Body) == 0 {
+		e.collectComments(src)
+		return jsext.Dedup(e.out), nil, nil
+	}
 	e.collectParameterScopes(f)
-	e.collectConsts(f)
+	e.collectLexicalBindings(f)
+	e.collectDeadBranches(f)
 	e.collectScopedURLDefaults(f)
 	e.collectHTTPClients(f)
 	e.collectPrefixVars(f)
@@ -60,11 +72,17 @@ func Extract(src []byte) ([]jsext.Request, error) {
 	e.collectBinaries(f)
 	e.collectLiterals(f)
 	e.collectComments(src)
-	return jsext.Dedup(e.out), nil
+	ranges := make([]jsext.ByteRange, 0, len(e.deadRanges))
+	for _, r := range e.deadRanges {
+		ranges = append(ranges, jsext.ByteRange{Start: r.start - 1, End: r.end - 1})
+	}
+	return jsext.Dedup(e.out), ranges, nil
 }
 
 type extractor struct {
-	vars map[string]string
+	lexicalScopes []lexicalScope
+	deadRanges    []deadRange
+	evaluating    map[*lexicalBinding]bool
 	// prefixVars 记录「被当作拼接前缀使用」的变量名。
 	// var api = "/api/v3" 若后续出现 api + "/x"，它就是前缀而不是端点；
 	// 反之 var ep = "/api/hidden/endpoint" 从未参与拼接，本身就是一个地址。
@@ -113,7 +131,7 @@ func (e *extractor) collectHTTPClients(root ast.Node) {
 			}
 		}
 	}
-	walk(root, func(n any) {
+	e.walkStatic(root, func(n any) {
 		switch v := n.(type) {
 		case *ast.VariableStatement:
 			capture(v.List)
@@ -133,7 +151,7 @@ type parameterScope struct {
 }
 
 func (e *extractor) collectParameterScopes(root ast.Node) {
-	walk(root, func(n any) {
+	e.walkStatic(root, func(n any) {
 		var params *ast.ParameterList
 		var node ast.Node
 		switch v := n.(type) {
@@ -174,7 +192,7 @@ func (e *extractor) collectParameterScopes(root ast.Node) {
 func (e *extractor) collectScopedURLDefaults(root ast.Node) {
 	type sourceRange struct{ start, end int }
 	var functions []sourceRange
-	walk(root, func(n any) {
+	e.walkStatic(root, func(n any) {
 		switch fn := n.(type) {
 		case *ast.FunctionLiteral:
 			functions = append(functions, sourceRange{int(fn.Idx0()), int(fn.Idx1())})
@@ -234,7 +252,7 @@ func (e *extractor) collectScopedURLDefaults(root ast.Node) {
 			}
 		}
 	}
-	walk(root, func(n any) {
+	e.walkStatic(root, func(n any) {
 		var bindings []*ast.Binding
 		switch declaration := n.(type) {
 		case *ast.VariableStatement:
@@ -286,40 +304,13 @@ func (e *extractor) nearestParameterScope(name string, index int) (*parameterSco
 }
 
 // collectConsts 收集 `var X = "字面量"`，供常量传播使用。
-func (e *extractor) collectConsts(root ast.Node) {
-	record := func(list []*ast.Binding) {
-		for _, b := range list {
-			id, ok := b.Target.(*ast.Identifier)
-			if !ok || b.Initializer == nil {
-				continue
-			}
-			// 不只看纯字面量：`const u = c + "/orders"` 同样可静态确定。
-			// 按源码顺序遍历，被引用的常量此时已经入表。
-			if v, certain := e.eval(b.Initializer); certain && v != "" {
-				e.vars[id.Name.String()] = v
-			}
-		}
-	}
-	walk(root, func(n any) {
-		// goja 把 `var` 与 `const`/`let` 分成两种 AST 节点。
-		// 只处理 VariableStatement 会让 const 常量完全无法传播——
-		// 现代前端代码几乎只用 const，那等于传播能力整体失效。
-		switch v := n.(type) {
-		case *ast.VariableStatement:
-			record(v.List)
-		case *ast.LexicalDeclaration:
-			record(v.List)
-		}
-	})
-}
-
 // collectPrefixVars 记录被用作拼接前缀的变量。
 //
 // 判据是「出现在 + 的任一操作数位置，或出现在模板字符串的插值里」。
 // 这样 `var API="/api/v3"; fetch(API+"/users")` 中的 API 不会被当成端点，
 // 而 `var ep="/api/hidden/endpoint"`（从未参与拼接）会作为完整地址被收集。
 func (e *extractor) collectPrefixVars(root ast.Node) {
-	walk(root, func(n any) {
+	e.walkStatic(root, func(n any) {
 		switch v := n.(type) {
 		case *ast.BinaryExpression:
 			if v.Operator != token.PLUS {
@@ -375,7 +366,7 @@ func markIdent(set map[string]bool, x ast.Expression) {
 
 // collectCalls 从调用点提取 URL、方法、参数。这一类结果置信度更高，先入队。
 func (e *extractor) collectCalls(root ast.Node) {
-	walk(root, func(n any) {
+	e.walkStatic(root, func(n any) {
 		ce, ok := n.(*ast.CallExpression)
 		if !ok {
 			return
@@ -672,7 +663,7 @@ func (e *extractor) collectBinaries(root ast.Node) {
 	}
 	var cands []cand
 
-	walk(root, func(n any) {
+	e.walkStatic(root, func(n any) {
 		be, ok := n.(*ast.BinaryExpression)
 		if !ok || be.Operator != token.PLUS {
 			return
@@ -717,7 +708,7 @@ func (e *extractor) collectBinaries(root ast.Node) {
 // 只认「完全可确定」的字面量，且赋值只认成员赋值（a.x = ...），
 // 不认 `var base = "/api"` 这类通常作为前缀的常量，避免把 base 当成接口。
 func (e *extractor) collectLiterals(root ast.Node) {
-	emit := func(x ast.Expression) {
+	emit := func(x ast.Expression, evidence string) {
 		if x == nil {
 			return
 		}
@@ -725,7 +716,7 @@ func (e *extractor) collectLiterals(root ast.Node) {
 		if !certain || !standaloneURL(v) {
 			return
 		}
-		e.out = append(e.out, jsext.Request{URL: v, Confidence: jsext.Certain, Evidence: jsext.EvidenceLiteral})
+		e.out = append(e.out, jsext.Request{URL: v, Confidence: jsext.Certain, Evidence: evidence})
 	}
 	// emitBare 处理 var/let/const 直接赋一个完整地址（而非前缀）的情况：
 	// `var api = "/api/hidden/endpoint"` 只在正则时代能拿到，
@@ -742,10 +733,10 @@ func (e *extractor) collectLiterals(root ast.Node) {
 			if v, certain := e.eval(b.Initializer); !certain || !endpointShaped(v) {
 				continue
 			}
-			emit(b.Initializer)
+			emit(b.Initializer, jsext.EvidenceDataLiteral)
 		}
 	}
-	walk(root, func(n any) {
+	e.walkStatic(root, func(n any) {
 		switch v := n.(type) {
 		case *ast.AssignExpression:
 			// 只认「赋值给 URL 语义的成员」：a.href / f.src / cfg.url。
@@ -754,21 +745,25 @@ func (e *extractor) collectLiterals(root ast.Node) {
 			if !urlishMember(v.Left) {
 				return
 			}
-			emit(v.Right)
+			emit(v.Right, jsext.EvidenceLiteral)
 		case *ast.ObjectLiteral:
 			for _, prop := range v.Value {
 				if kv, ok := prop.(*ast.PropertyKeyed); ok {
 					value, certain := e.eval(kv.Value)
+					if keyName(kv.Key) == "path" && certain && standaloneURL(value) && e.stringLoaderConfiguration(v) {
+						e.out = append(e.out, jsext.Request{URL: value, Confidence: "clue", Evidence: jsext.EvidenceConfiguration})
+						continue
+					}
 					if !jsext.IsURLishName(keyName(kv.Key)) &&
 						(!certain || !endpointShaped(value) || jsext.IsSourceModulePath(value)) {
 						continue
 					}
-					emit(kv.Value)
+					emit(kv.Value, jsext.EvidenceLiteral)
 				}
 			}
 		case *ast.ArrayLiteral:
 			for _, el := range v.Value {
-				emit(el)
+				emit(el, jsext.EvidenceDataLiteral)
 			}
 		case *ast.VariableStatement:
 			emitBare(v.List)
@@ -972,9 +967,7 @@ func (e *extractor) eval(n ast.Expression) (string, bool) {
 		if hasBinding {
 			return binding.value, true
 		}
-		if s, ok := e.vars[v.Name.String()]; ok {
-			return s, true
-		}
+		return e.lexicalString(v.Name.String(), index)
 	case *ast.BinaryExpression:
 		if v.Operator == token.PLUS {
 			l, lok := e.eval(v.Left)

@@ -34,6 +34,12 @@ var httpClients = map[string]bool{
 
 // Extract 解析 JS 源码并返回请求候选。
 func Extract(src []byte) ([]jsext.Request, error) {
+	return ExtractWithConstraints(src, nil)
+}
+
+// ExtractWithConstraints keeps declarations available for scope resolution,
+// then omits extraction from source regions proven unreachable by the peer AST.
+func ExtractWithConstraints(src []byte, deadRanges []jsext.ByteRange) ([]jsext.Request, error) {
 	lang := jsgrammar.Language()
 	p := gotreesitter.NewParser(lang)
 	tree, err := p.Parse(src)
@@ -55,6 +61,7 @@ func Extract(src []byte) ([]jsext.Request, error) {
 	// 绑定先建：方法判定发生在收集调用点的当时，映射晚建等于没有。
 	e.collectImportBindings(root)
 	e.collectConsts(root)
+	e.deadRanges = deadRanges
 	e.collectHTTPClients(root)
 	e.collectCalls(root)
 	e.collectDatasetRequests(root)
@@ -124,8 +131,9 @@ func (e *extractor) collectDatasetRequests(root *gotreesitter.Node) {
 }
 
 type extractor struct {
-	src  []byte
-	lang *gotreesitter.Language
+	deadRanges []jsext.ByteRange
+	src        []byte
+	lang       *gotreesitter.Language
 	// scopes 是按作用域分层的常量表，见 scopes.go。
 	scopes *scopeTable
 	// curScope 是当前遍历位置所在的作用域，由 walk 维护。
@@ -589,6 +597,7 @@ func (e *extractor) objKeys(n *gotreesitter.Node) []string {
 		p := n.NamedChild(i)
 		switch p.Type(e.lang) {
 		case "pair":
+
 			if k := p.ChildByFieldName("key", e.lang); k != nil {
 				keys = jsext.AddParam(keys, strings.Trim(k.Text(e.src), `"'`))
 			}
@@ -725,7 +734,7 @@ func (e *extractor) literal(n *gotreesitter.Node) (string, bool) {
 // collectLiterals 收集独立字符串字面量（成员赋值 / 对象属性值 / 数组元素），
 // 与 goja 引擎保持同一套覆盖范围。
 func (e *extractor) collectLiterals(root *gotreesitter.Node) {
-	emit := func(n *gotreesitter.Node) {
+	emit := func(n *gotreesitter.Node, evidence string) {
 		if n == nil {
 			return
 		}
@@ -733,7 +742,7 @@ func (e *extractor) collectLiterals(root *gotreesitter.Node) {
 		if !certain || !standaloneURL(v) {
 			return
 		}
-		e.out = append(e.out, jsext.Request{URL: v, Confidence: jsext.Certain, Evidence: jsext.EvidenceLiteral})
+		e.out = append(e.out, jsext.Request{URL: v, Confidence: jsext.Certain, Evidence: evidence})
 	}
 	e.walk(root, func(n *gotreesitter.Node) {
 		switch n.Type(e.lang) {
@@ -747,17 +756,26 @@ func (e *extractor) collectLiterals(root *gotreesitter.Node) {
 				if !urlishMemberNode(left, e.src, e.lang) {
 					return
 				}
-				emit(n.ChildByFieldName("right", e.lang))
+				emit(n.ChildByFieldName("right", e.lang), jsext.EvidenceLiteral)
 			}
 		case "pair":
+			if key := n.ChildByFieldName("key", e.lang); key != nil && strings.Trim(key.Text(e.src), `"'`) == "path" {
+				object := n.Parent()
+				if object != nil && object.Type(e.lang) == "object" && e.stringLoaderConfiguration(object) {
+					if value, ok := e.eval(n.ChildByFieldName("value", e.lang)); ok && standaloneURL(value) {
+						e.out = append(e.out, jsext.Request{URL: value, Confidence: "clue", Evidence: jsext.EvidenceConfiguration})
+					}
+					return
+				}
+			}
 			// 对象属性值是最模糊的一类载体：`{url:"/api/orders"}` 是端点，
 			// `{STATIC:"/static/"}` 与 `{VUE_APP_API:"/api/v3"}` 是可拼接前缀。
 			if e.pairValueUsable(n) {
-				emit(n.ChildByFieldName("value", e.lang))
+				emit(n.ChildByFieldName("value", e.lang), jsext.EvidenceLiteral)
 			}
 		case "array":
 			for _, c := range namedChildren(n) {
-				emit(c)
+				emit(c, jsext.EvidenceDataLiteral)
 			}
 		case "variable_declarator":
 			// 裸变量赋值：排除前缀型常量，且要求形状像端点（见 endpointShaped）。
@@ -772,7 +790,7 @@ func (e *extractor) collectLiterals(root *gotreesitter.Node) {
 			if v, certain := e.eval(value); !certain || !endpointShaped(v) {
 				return
 			}
-			emit(value)
+			emit(value, jsext.EvidenceDataLiteral)
 		}
 	})
 }
@@ -901,6 +919,12 @@ func (e *extractor) calleeOf(n *gotreesitter.Node) (obj, name string) {
 func (e *extractor) walk(n *gotreesitter.Node, fn func(*gotreesitter.Node)) {
 	if n == nil {
 		return
+	}
+	start, end := int(n.StartByte()), int(n.EndByte())
+	for _, region := range e.deadRanges {
+		if region.Start <= start && end <= region.End {
+			return
+		}
 	}
 	prev := e.curScope
 	if id, ok := e.enterScope(n); ok {

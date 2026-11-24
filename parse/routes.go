@@ -34,6 +34,7 @@ const (
 	keySibling
 	keyChildren
 	keyAlias
+	keyLoader
 )
 
 // classifyKey 把 `:` 前的 token 归类。
@@ -52,7 +53,9 @@ func classifyKey(t Token, src []byte) keyClass {
 		return keyChildren
 	case "alias":
 		return keyAlias
-	case "components", "redirect", "meta", "loader",
+	case "loader":
+		return keyLoader
+	case "components", "redirect", "meta",
 		"handler", "controller", "middleware", "auth", "schema", "template",
 		"loadchildren", "canactivate", "routconfig":
 		return keySibling
@@ -125,6 +128,9 @@ func (tl *tokenList) routeTables() []Route {
 		if t.Kind == TokPunct {
 			switch {
 			case tl.is(i, "{"):
+				if pending == keyLoader && len(stack) > 0 {
+					frames[stack[len(stack)-1]].hasSibling = true
+				}
 				if pending == keyChildren {
 					pendingChildObj = true
 				}
@@ -174,6 +180,11 @@ func (tl *tokenList) routeTables() []Route {
 						// children 数组里的嵌套数组，不当作直接元素层。
 						top.arrayDepth++
 					}
+				}
+			case tl.is(i, "("):
+				if pending == keyLoader && len(stack) > 0 {
+					frames[stack[len(stack)-1]].hasSibling = true
+					pending = keyOther
 				}
 			case tl.is(i, "]"):
 				if len(ctxStack) > 0 {
@@ -226,7 +237,7 @@ func (tl *tokenList) routeTables() []Route {
 				case TokString, TokTemplate:
 					val, ok = t.Value(tl.src), true
 				case TokIdent:
-					if pending == keyComponent || pending == keyName || pending == keyMethod {
+					if pending == keyComponent || pending == keyName || pending == keyMethod || pending == keyLoader {
 						val, ok = t.Text(tl.src), true
 					}
 				}
@@ -244,6 +255,15 @@ func (tl *tokenList) routeTables() []Route {
 					case keyMethod:
 						if f.method == "" {
 							f.method = val
+						}
+						if isHTTPVerb(strings.ToLower(val)) {
+							f.hasSibling = true
+						}
+					case keyLoader:
+						// A string-valued loader is configuration (for example an
+						// image optimizer), not evidence of a navigable route.
+						if t.Kind == TokIdent {
+							f.hasSibling = true
 						}
 					case keySibling:
 						f.hasSibling = true

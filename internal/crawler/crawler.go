@@ -855,9 +855,12 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			// useful evidence, but does not prove the browser requests that URL.
 			r.Confidence = "clue"
 		}
+		if c.opts.NoiseFilter && (r.Evidence == "data-literal" || r.Evidence == "configuration-path") && !resourceRequest(r) {
+			r.Confidence = "clue"
+		}
 		routeTemplate := isRouteTemplateCandidate(r.Raw, r.Kind, r.Source, r.Evidence)
 		sourceModuleLiteral := c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") &&
-			r.Evidence == "literal" && crawlpolicy.SourceModulePath(r.Raw)
+			(r.Evidence == "literal" || r.Evidence == "data-literal") && crawlpolicy.SourceModulePath(r.Raw)
 		apiPathLiteral := strings.HasPrefix(r.Source, "js-ast:") &&
 			r.Evidence == "literal" && isAPIPathLiteral(r.Raw)
 		if apiPathLiteral {

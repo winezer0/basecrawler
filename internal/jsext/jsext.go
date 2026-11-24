@@ -17,6 +17,9 @@ import (
 )
 
 // Request 是从 JS 源码中识别出的一个请求候选。
+// ByteRange identifies a statically proven unreachable source region.
+type ByteRange struct{ Start, End int }
+
 type Request struct {
 	// URL 提取到的地址，可能是相对路径。
 	URL string
@@ -50,6 +53,10 @@ const (
 	EvidenceExpression = "expression"
 	// EvidenceLiteral marks a standalone path-shaped string without a request sink.
 	EvidenceLiteral = "literal"
+	// EvidenceDataLiteral is a bare constant or array item without a URL sink.
+	EvidenceDataLiteral = "data-literal"
+	// EvidenceConfiguration is a path in a non-callable loader configuration.
+	EvidenceConfiguration = "configuration-path"
 	// EvidenceComment marks a sourceMappingURL declaration.
 	EvidenceComment = "comment-reference"
 	// EvidenceNavigation marks a recognized client-side route navigation call.
@@ -151,7 +158,7 @@ func Dedup(in []Request) []Request {
 	if len(in) == 0 {
 		return nil
 	}
-	seen := make(map[string]struct{}, len(in))
+	seen := make(map[string]int, len(in))
 	out := make([]Request, 0, len(in))
 	explicit := make(map[string]bool)
 	for _, r := range in {
@@ -176,10 +183,13 @@ func Dedup(in []Request) []Request {
 		sort.Strings(jsonBody)
 		encoded, _ := json.Marshal([]any{r.URL, method, r.Kind, query, body, jsonBody})
 		key := string(encoded)
-		if _, ok := seen[key]; ok {
+		if index, ok := seen[key]; ok {
+			if out[index].Evidence == EvidenceDataLiteral && r.Evidence != EvidenceDataLiteral {
+				out[index] = r
+			}
 			continue
 		}
-		seen[key] = struct{}{}
+		seen[key] = len(out)
 		out = append(out, r)
 	}
 	return out
