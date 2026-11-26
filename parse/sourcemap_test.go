@@ -176,6 +176,80 @@ func TestFromSourceMapSkipsEmbeddedModuleChunksButKeepsAPIRequests(t *testing.T)
 	t.Fatalf("embedded API request was lost: %+v", got)
 }
 
+func TestFromSourceMapDropsUnverifiedImportedHelperCalls(t *testing.T) {
+	body, err := json.Marshal(map[string]any{
+		"version": 3,
+		"sources": []string{
+			"webpack://app/./src/page.ts",
+			"webpack://app/./src/labels.ts",
+		},
+		"sourcesContent": []string{
+			`import { label } from "./labels"; label("/_nuxt/ArrayReader"); label("/api/display-label"); fetch("/api/orders");`,
+			`export function label(value: string) { return value; }`,
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	opts := Options{JSMode: JSModeAST, JSExtract: jsast.Auto}
+	got := FromSourceMapWithOptionsAndLimits(body, opts, nil)
+	var directRequest bool
+	for _, req := range got {
+		if req.Raw == "/_nuxt/ArrayReader" || req.Raw == "/api/display-label" || req.Evidence == "call-candidate" {
+			t.Errorf("unverified imported helper leaked as a request clue: %+v", req)
+		}
+		if req.Raw == "/api/orders" && req.Evidence == "request-call" {
+			directRequest = true
+		}
+	}
+	if !directRequest {
+		t.Fatalf("direct network call was lost while filtering helper arguments: %+v", got)
+	}
+}
+
+func TestSourceMapLiteralClueDoesNotInventGET(t *testing.T) {
+	content := `<template><form action="/api/search" method="post"></form></template>`
+	requests := sourceMapAPILiterals(content, "src/page.vue")
+	if len(requests) != 1 || requests[0].Raw != "/api/search" {
+		t.Fatalf("form action clue = %+v, want one /api/search clue", requests)
+	}
+	if requests[0].Method != "" || requests[0].Confidence != "clue" {
+		t.Fatalf("standalone form action should not claim a request method: %+v", requests[0])
+	}
+
+	gotFromMap := FromSourceMapWithOptionsAndLimits(sourceMapBody(t, "src/page.vue", content), Options{
+		JSMode:    JSModeAST,
+		JSExtract: jsast.Auto,
+	}, nil)
+	if len(gotFromMap) != 1 || gotFromMap[0].Raw != "/api/search" || gotFromMap[0].Method != "" {
+		t.Fatalf("standalone API literal should remain methodless in the map result: %+v", gotFromMap)
+	}
+
+	extractor := &sourceMapExtractor{
+		seen:       make(map[string]struct{}),
+		seenRaw:    make(map[string]struct{}),
+		seenShapes: make(map[string]bool),
+	}
+	extractor.add(requests[0])
+	if extractor.out[0].Method != "" {
+		t.Fatalf("source-map aggregation invented a method: %+v", extractor.out[0])
+	}
+}
+
+func sourceMapBody(t *testing.T, sourceName, content string) []byte {
+	t.Helper()
+	body, err := json.Marshal(map[string]any{
+		"version":        3,
+		"sources":        []string{sourceName},
+		"sourcesContent": []string{content},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
 func TestFromSourceMapResolvesHTTPSourceRoot(t *testing.T) {
 	body := []byte(`{"version":3,"sourceRoot":"https://cdn.example.test/build/","sources":["app.js"],"sourcesContent":[null]}`)
 	got := raws(FromSourceMap(body))

@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/url"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -161,7 +162,15 @@ func TestLiveSourceMapURL(t *testing.T) {
 		}
 	}
 	t.Logf("live seed=%s status=200 elapsed=%s fetched=%d results=%d discoveries=%d sourceMapCandidates=%d API-like=%d templates=%d samples=%v", seed, elapsed.Round(time.Millisecond), fetchedRequests, len(results), len(discoveries), mapCandidates, apiCandidates, templates, samples)
-	if apiCandidates < 50 {
-		t.Fatalf("too few API-like candidates found from the live map: %d", apiCandidates)
+	minimum := 50
+	if raw := strings.TrimSpace(os.Getenv("BASECRAWLER_SOURCE_MAP_MIN_API_CANDIDATES")); raw != "" {
+		parsed, parseErr := strconv.Atoi(raw)
+		if parseErr != nil || parsed < 1 {
+			t.Fatalf("BASECRAWLER_SOURCE_MAP_MIN_API_CANDIDATES must be a positive integer, got %q", raw)
+		}
+		minimum = parsed
+	}
+	if apiCandidates < minimum {
+		t.Fatalf("too few API-like candidates found from the live map: got %d, want at least %d", apiCandidates, minimum)
 	}
 }
