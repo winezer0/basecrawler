@@ -71,6 +71,119 @@ func TestNoDocumentDoesNotInventWindowLocation(t *testing.T) {
 	}
 }
 
+func TestURLSearchParamsContextInRegisteredCallbacks(t *testing.T) {
+	for _, tc := range []struct {
+		name, query, want string
+	}{
+		{name: "query value", query: "site=framework-vue", want: "framework-vue"},
+		{name: "first repeated value", query: "site=first&site=second", want: "first"},
+		{name: "fallback on missing key", query: "other=ignored", want: "fallback"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			document, _ := url.Parse("https://app.invalid/?" + tc.query)
+			src := `const site = new URLSearchParams(location.search).get("site") || "fallback";
+async function search(event) {
+  event.preventDefault();
+  await fetch("/api/"+site+"/search", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({query:new FormData(event.target).get("query")})});
+}
+createElement("form", {onSubmit: search});`
+			got := Extract([]byte(src), document, document)
+			if len(got) != 1 {
+				t.Fatalf("requests = %+v, want one registered handler request", got)
+			}
+			request := got[0]
+			if request.Raw != "https://app.invalid/api/"+tc.want+"/search" || request.Method != "POST" {
+				t.Fatalf("request = %+v", request)
+			}
+			if len(request.JSONBodyParams) != 1 || request.JSONBodyParams[0] != "query" {
+				t.Fatalf("body fields = %v, request=%+v, want [query]", request.JSONBodyParams, request)
+			}
+			if request.Headers["Content-Type"] != "application/json" {
+				t.Fatalf("headers = %v", request.Headers)
+			}
+		})
+	}
+}
+
+func TestContextCallbacksDoNotGuessUnregisteredOrMutatedValues(t *testing.T) {
+	document, _ := url.Parse("https://app.invalid/?site=actual")
+	for _, src := range []string{
+		`let site = new URLSearchParams(location.search).get("site"); if (unknown) site = "changed"; const form={onSubmit:()=>fetch("/api/"+site,{method:"POST"})};`,
+		`function unused(){fetch("/api/not-registered",{method:"POST"})}`,
+		`const site = new URLSearchParams(location.search).get("site"); const form={onSubmit:()=>{if(unknown)fetch("/api/"+site,{method:"POST"})}};`,
+	} {
+		if got := Extract([]byte(src), document, document); len(got) != 0 {
+			t.Errorf("speculative callback request for %s: %+v", src, got)
+		}
+	}
+}
+
+func TestContextScansNestedComponentEventHandlers(t *testing.T) {
+	document, _ := url.Parse("https://app.invalid/?site=alpha")
+	src := `function Component(){
+ const site = new URLSearchParams(window.location.search).get("site") || "fallback";
+ async function search(event){event.preventDefault(); await fetch("/api/"+site+"/search",{method:"POST"});}
+ return createElement("form",{onSubmit:search});
+}`
+	got := Extract([]byte(src), document, document)
+	if len(got) != 1 || got[0].Raw != "https://app.invalid/api/alpha/search" || got[0].Method != "POST" {
+		t.Fatalf("nested component request = %+v", got)
+	}
+}
+
+func TestContextScansClassRequestMethodsWithLocationValues(t *testing.T) {
+	document, _ := url.Parse("https://app.invalid:4301/")
+	src := `const site = location.port === "4301" ? "shop" : "guide";
+class HomeComponent {
+ async search(event) {
+  event.preventDefault();
+  await fetch("/api/"+site+"/search", {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify({query:"blue"})});
+ }
+}`
+	got := Extract([]byte(src), document, document)
+	if len(got) != 1 {
+		t.Fatalf("class request methods = %+v", got)
+	}
+	request := got[0]
+	if request.Raw != "https://app.invalid:4301/api/shop/search" || request.Method != "POST" {
+		t.Fatalf("class method request = %+v", request)
+	}
+	if len(request.JSONBodyParams) != 1 || request.JSONBodyParams[0] != "query" || request.Headers["Content-Type"] != "application/json" {
+		t.Fatalf("request metadata = %+v", request)
+	}
+}
+
+func TestContextScansReturnedRequestHandlersAndEventWrappers(t *testing.T) {
+	document, _ := url.Parse("https://app.invalid/?site=vue-app")
+	for _, src := range []string{
+		`function setup(){const site=new URLSearchParams(location.search).get("site");async function search(event){event.preventDefault();await fetch("/api/"+site+"/search",{method:"POST"})}return {site,search}}`,
+		`const site=new URLSearchParams(location.search).get("site");async function search(event){event.preventDefault();await fetch("/api/"+site+"/search",{method:"POST"})}listen(form,"submit",search);`,
+	} {
+		got := Extract([]byte(src), document, document)
+		if len(got) != 1 || got[0].Raw != "https://app.invalid/api/vue-app/search" || got[0].Method != "POST" {
+			t.Errorf("registered/returned handler request = %+v", got)
+		}
+	}
+	if got := Extract([]byte(`log("click",()=>fetch("/api/not-an-event",{method:"POST"}))`), document, document); len(got) != 0 {
+		t.Fatalf("unrelated string/callback call was treated as an event: %+v", got)
+	}
+}
+
+func TestContextResolvesQueryValueInSetupReturnObject(t *testing.T) {
+	document, _ := url.Parse("https://app.invalid/?site=vue-app")
+	src := `const _sfc_main = { setup() {
+ const site = new URLSearchParams(location.search).get("site") || import.meta.env.VITE_SITE_ID || "fallback";
+ async function search(event) { event.preventDefault(); await fetch("/api/"+site+"/search", {method:"POST", body:JSON.stringify({query:"blue"})}); }
+ const __returned__ = {site, search};
+ return __returned__;
+} };
+function render(_ctx) { return createElementVNode("form", {onSubmit:_ctx.search}); }`
+	got := Extract([]byte(src), document, document)
+	if len(got) != 1 || got[0].Raw != "https://app.invalid/api/vue-app/search" || got[0].Method != "POST" || len(got[0].JSONBodyParams) != 1 || got[0].JSONBodyParams[0] != "query" {
+		t.Fatalf("setup return handler request = %+v", got)
+	}
+}
+
 func TestDownloadedContextScript(t *testing.T) {
 	path := os.Getenv("JS_CONTEXT_FIXTURE")
 	if path == "" {

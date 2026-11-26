@@ -5,6 +5,7 @@ package jscontext
 import (
 	"net/url"
 	"reflect"
+	"sort"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -14,16 +15,18 @@ import (
 	"github.com/dop251/goja/token"
 	"github.com/evanw/esbuild/pkg/api"
 	"github.com/winezer0/basecrawler/base"
+	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
 type value struct {
-	kind string
-	s    string
-	n    int
-	b    bool
-	obj  map[string]value
-	arr  []value
-	fn   *function
+	kind  string
+	s     string
+	n     int
+	b     bool
+	obj   map[string]value
+	arr   []value
+	query url.Values
+	fn    *function
 }
 type function struct {
 	params *ast.ParameterList
@@ -97,15 +100,15 @@ func Extract(src []byte, document, resolutionBase *url.URL) []base.Request {
 			return nil
 		}
 	}
-	loc := value{kind: "object", obj: map[string]value{"href": text(document.String()), "origin": text(document.Scheme + "://" + document.Host), "host": text(document.Host), "hostname": text(document.Hostname()), "pathname": text(document.EscapedPath()), "search": text(""), "hash": text("")}}
+	loc := value{kind: "object", obj: map[string]value{"href": text(document.String()), "origin": text(document.Scheme + "://" + document.Host), "host": text(document.Host), "hostname": text(document.Hostname()), "port": text(document.Port()), "pathname": text(document.EscapedPath()), "search": text(""), "hash": text("")}}
 	if document.RawQuery != "" {
 		loc.obj["search"] = text("?" + document.RawQuery)
 	}
 	if document.Fragment != "" {
 		loc.obj["hash"] = text("#" + document.Fragment)
 	}
-	globals := &scope{vars: map[string]value{"location": loc, "fetch": {kind: "builtin", s: "fetch"}, "XMLHttpRequest": {kind: "builtin", s: "xhr"}, "URL": {kind: "builtin", s: "URL"}}}
-	globals.vars["window"] = value{kind: "object", obj: map[string]value{"location": loc, "fetch": globals.vars["fetch"], "XMLHttpRequest": globals.vars["XMLHttpRequest"]}}
+	globals := &scope{vars: map[string]value{"location": loc, "fetch": {kind: "builtin", s: "fetch"}, "XMLHttpRequest": {kind: "builtin", s: "xhr"}, "URL": {kind: "builtin", s: "URL"}, "URLSearchParams": {kind: "builtin", s: "url-search-params"}, "JSON": {kind: "object", obj: map[string]value{"stringify": {kind: "builtin", s: "json-stringify"}}}}}
+	globals.vars["window"] = value{kind: "object", obj: map[string]value{"location": loc, "fetch": globals.vars["fetch"], "XMLHttpRequest": globals.vars["XMLHttpRequest"], "URL": globals.vars["URL"], "URLSearchParams": globals.vars["URLSearchParams"]}}
 	local := &scope{vars: map[string]value{}, parent: globals}
 	e := evaluator{base: resolutionBase, seen: map[string]bool{}}
 	if e.base == nil {
@@ -122,7 +125,9 @@ func Extract(src []byte, document, resolutionBase *url.URL) []base.Request {
 	// initialization must not starve finite-domain request discovery.
 	enum := evaluator{base: e.base, seen: e.seen, out: e.out}
 	enum.enumerated(program)
-	return enum.out
+	callbacks := evaluator{base: e.base, seen: e.seen, out: enum.out}
+	callbacks.eventCallbacks(program, local)
+	return callbacks.out
 }
 
 func (e *evaluator) spend() bool { e.steps++; return e.steps <= 20000 && e.depth < 16 }
@@ -284,6 +289,8 @@ func (e *evaluator) eval(expr ast.Expression, s *scope) value {
 			v = e.eval(x, s)
 		}
 		return v
+	case *ast.AwaitExpression:
+		return e.eval(n.Argument, s)
 	case *ast.ObjectLiteral:
 		v := value{kind: "object", obj: map[string]value{}}
 		for _, p := range n.Value {
@@ -424,6 +431,17 @@ func (e *evaluator) eval(expr ast.Expression, s *scope) value {
 		if callee.kind == "builtin" && callee.s == "xhr" {
 			return value{kind: "xhr"}
 		}
+		if callee.kind == "builtin" && callee.s == "url-search-params" {
+			query := url.Values{}
+			if len(n.ArgumentList) > 0 {
+				input := e.eval(n.ArgumentList[0], s)
+				if input.kind != "string" {
+					return value{}
+				}
+				query, _ = url.ParseQuery(strings.TrimPrefix(input.s, "?"))
+			}
+			return value{kind: "search-params", query: query}
+		}
 		if callee.kind == "builtin" && callee.s == "URL" {
 			args := e.args(n.ArgumentList, s)
 			if len(args) > 0 && args[0].kind == "string" {
@@ -482,6 +500,28 @@ func (e *evaluator) call(n *ast.CallExpression, s *scope) value {
 			e.emit(args[0], args[1])
 			return value{}
 		}
+		if receiver.kind == "search-params" && len(args) == 1 && args[0].kind == "string" {
+			switch name {
+			case "get":
+				values := receiver.query[args[0].s]
+				if len(values) == 0 {
+					return value{kind: "null"}
+				}
+				return text(values[0])
+			case "getAll":
+				values := receiver.query[args[0].s]
+				out := value{kind: "array"}
+				for _, item := range values {
+					out.arr = append(out.arr, text(item))
+				}
+				return out
+			case "has":
+				return value{kind: "bool", b: len(receiver.query[args[0].s]) > 0}
+			case "delete":
+				receiver.query.Del(args[0].s)
+				return value{}
+			}
+		}
 		if receiver.kind == "string" {
 			return stringCall(receiver.s, name, args)
 		}
@@ -496,6 +536,9 @@ func (e *evaluator) call(n *ast.CallExpression, s *scope) value {
 			return text(strings.Join(parts, args[0].s))
 		}
 		callee := member(receiver, name)
+		if callee.kind == "builtin" && callee.s == "json-stringify" && len(args) == 1 && args[0].kind == "object" {
+			return value{kind: "json-body", obj: args[0].obj}
+		}
 		if callee.kind != "function" {
 			taintObject(receiver)
 			e.unknownArgs(args)
@@ -504,17 +547,22 @@ func (e *evaluator) call(n *ast.CallExpression, s *scope) value {
 	}
 	callee := e.eval(n.Callee, s)
 	args := e.args(n.ArgumentList, s)
+	if callee.kind == "builtin" && callee.s == "json-stringify" && len(args) == 1 && args[0].kind == "object" {
+		return value{kind: "json-body", obj: args[0].obj}
+	}
 	if callee.kind == "builtin" && callee.s == "fetch" && len(args) > 0 {
 		method := text("GET")
+		var options value
 		if len(args) > 1 {
 			if args[1].kind != "object" {
 				return value{}
 			}
+			options = args[1]
 			if m, exists := args[1].obj["method"]; exists {
 				method = m
 			}
 		}
-		e.emit(method, args[0])
+		e.emit(method, args[0], options)
 		return value{}
 	}
 	if callee.kind != "function" {
@@ -637,7 +685,7 @@ func (e *evaluator) invoke(v value, args []value) value {
 	}
 	return value{}
 }
-func (e *evaluator) emit(method, target value) {
+func (e *evaluator) emit(method, target value, options ...value) {
 	if method.kind != "string" || target.kind != "string" {
 		return
 	}
@@ -660,7 +708,24 @@ func (e *evaluator) emit(method, target value) {
 		return
 	}
 	e.seen[key] = true
-	e.out = append(e.out, base.Request{Raw: u.String(), Method: m, Source: "js-context:request"})
+	request := base.Request{Raw: u.String(), Method: m, Source: "js-context:request"}
+	if len(options) > 0 {
+		if body := options[0].obj["body"]; body.kind == "json-body" {
+			for key := range body.obj {
+				request.JSONBodyParams = append(request.JSONBodyParams, key)
+			}
+			sort.Strings(request.JSONBodyParams)
+			request.Params = append(request.Params, request.JSONBodyParams...)
+		}
+		if headers := options[0].obj["headers"]; headers.kind == "object" {
+			for name, value := range headers.obj {
+				if value.kind == "string" {
+					request.Headers = jsext.SetStaticHeader(request.Headers, name, value.s)
+				}
+			}
+		}
+	}
+	e.out = append(e.out, request)
 }
 
 func stringCall(str, name string, args []value) value {
