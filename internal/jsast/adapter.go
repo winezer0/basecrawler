@@ -2,6 +2,8 @@
 package jsast
 
 import (
+	"encoding/json"
+
 	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/internal/jsext"
 	"github.com/winezer0/basecrawler/internal/jsext/goja"
@@ -42,7 +44,8 @@ func dedupRequests(requests []base.Request) []base.Request {
 	seen := make(map[string]int, len(requests))
 	out := make([]base.Request, 0, len(requests))
 	for _, request := range requests {
-		key := request.Method + "\x00" + request.Raw + "\x00" + request.Kind
+		headerKey, _ := json.Marshal(request.Headers)
+		key := request.Method + "\x00" + request.Raw + "\x00" + request.Kind + "\x00" + string(headerKey)
 		if index, exists := seen[key]; exists {
 			if out[index].Conditional && !request.Conditional {
 				out[index] = request
@@ -114,7 +117,19 @@ func toRequests(reqs []jsext.Request, source string) []base.Request {
 			Confidence:     req.Confidence,
 			Params:         params,
 			JSONBodyParams: append([]string(nil), req.JSONBodyParams...),
+			Headers:        cloneHeaders(req.Headers),
 		})
 	}
 	return out
+}
+
+func cloneHeaders(headers map[string]string) map[string]string {
+	if len(headers) == 0 {
+		return nil
+	}
+	cloned := make(map[string]string, len(headers))
+	for name, value := range headers {
+		cloned[name] = value
+	}
+	return cloned
 }

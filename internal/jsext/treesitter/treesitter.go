@@ -11,6 +11,7 @@ package treesitter
 
 import (
 	"regexp"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -64,6 +65,7 @@ func ExtractWithConstraints(src []byte, deadRanges []jsext.ByteRange) ([]jsext.R
 	e.deadRanges = deadRanges
 	e.collectConditionalBranches(root)
 	e.collectHTTPClients(root)
+	e.xhrHeaders = e.collectXHRHeaders(root)
 	e.collectCalls(root)
 	e.collectDatasetRequests(root)
 	e.collectBinaries(root)
@@ -145,6 +147,7 @@ type extractor struct {
 	httpClients  map[string]bool
 	clientBases  map[string]string
 	unknownBases map[string]bool
+	xhrHeaders   map[uint32]map[string]string
 	// imports 把 import 绑定还原成「本地名 → 来源」，供方法判定使用。
 	imports map[string]importRef
 	out     []jsext.Request
@@ -399,6 +402,7 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 				return jsext.Request{
 					URL: raw, Method: method,
 					QueryParams: queryParams, BodyParams: bodyParams,
+					Headers:    e.headersForCall(n),
 					Confidence: conf,
 					Evidence:   evidence,
 				}, true
@@ -457,9 +461,171 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 		URL: raw, Method: method,
 		QueryParams: query, BodyParams: body,
 		JSONBodyParams: e.jsonParamsOf(obj, name, args),
+		Headers:        e.headersForCall(n),
 		Confidence:     conf,
 		Evidence:       evidence,
 	}, true
+}
+
+func (e *extractor) headersForCall(call *gotreesitter.Node) map[string]string {
+	function := call.ChildByFieldName("function", e.lang)
+	argsNode := call.ChildByFieldName("arguments", e.lang)
+	obj, name := e.calleeOf(function)
+	lower := strings.ToLower(name)
+	if lower == "open" {
+		return cloneHeaders(e.xhrHeaders[call.StartByte()])
+	}
+	args := namedChildren(argsNode)
+	if len(args) == 0 {
+		return nil
+	}
+	switch lower {
+	case "fetch", "$fetch", "ofetch", "usefetch":
+		if len(args) > 1 {
+			return e.headersFromOptions(args[1])
+		}
+	case "ajax":
+		if obj == "$" || obj == "jQuery" {
+			return e.headersFromOptions(args[0])
+		}
+	case "request":
+		if e.isHTTPClient(obj) {
+			return e.headersFromOptions(args[0])
+		}
+	}
+	if obj == "" && e.isHTTPClient(name) {
+		return e.headersFromOptions(args[0])
+	}
+	if e.isHTTPClient(obj) && obj != "$" && obj != "jQuery" {
+		optionIndex := 1
+		switch lower {
+		case "post", "put", "patch":
+			optionIndex = 2
+		case "get", "delete", "head", "options":
+			optionIndex = 1
+		default:
+			return nil
+		}
+		if optionIndex < len(args) {
+			return e.headersFromOptions(args[optionIndex])
+		}
+	}
+	return nil
+}
+
+func (e *extractor) headersFromOptions(options *gotreesitter.Node) map[string]string {
+	return e.staticHeaders(e.objField(options, "headers"))
+}
+
+func (e *extractor) staticHeaders(value *gotreesitter.Node) map[string]string {
+	if value == nil {
+		return nil
+	}
+	if value.Type(e.lang) == "new_expression" {
+		constructor := value.ChildByFieldName("constructor", e.lang)
+		obj, name := e.calleeOf(constructor)
+		if obj == "" && name == "Headers" {
+			args := namedChildren(value.ChildByFieldName("arguments", e.lang))
+			if len(args) > 0 {
+				value = args[0]
+			}
+		}
+	}
+	if value.Type(e.lang) != "object" {
+		return nil
+	}
+	var headers map[string]string
+	for _, property := range namedChildren(value) {
+		switch property.Type(e.lang) {
+		case "pair":
+			key := property.ChildByFieldName("key", e.lang)
+			value := property.ChildByFieldName("value", e.lang)
+			if key == nil || value == nil || key.Type(e.lang) == "computed_property_name" {
+				continue
+			}
+			name := strings.Trim(key.Text(e.src), `"'`)
+			headerValue, certain := e.eval(value)
+			if certain {
+				headers = jsext.SetStaticHeader(headers, name, headerValue)
+			}
+		case "shorthand_property_identifier":
+			name := property.Text(e.src)
+			headerValue, certain := e.eval(property)
+			if certain {
+				headers = jsext.SetStaticHeader(headers, name, headerValue)
+			}
+		}
+	}
+	return headers
+}
+
+func (e *extractor) collectXHRHeaders(root *gotreesitter.Node) map[uint32]map[string]string {
+	type callInfo struct {
+		node   *gotreesitter.Node
+		object string
+		name   string
+		start  uint32
+		scope  uint32
+	}
+	var calls []callInfo
+	e.walk(root, func(node *gotreesitter.Node) {
+		if node.Type(e.lang) != "call_expression" {
+			return
+		}
+		object, name := e.calleeOf(node.ChildByFieldName("function", e.lang))
+		if name != "" {
+			calls = append(calls, callInfo{node: node, object: object, name: strings.ToLower(name), start: node.StartByte(), scope: e.curScope})
+		}
+	})
+	sort.Slice(calls, func(i, j int) bool { return calls[i].start < calls[j].start })
+	result := make(map[uint32]map[string]string)
+	for i, open := range calls {
+		if open.name != "open" || open.object == "" {
+			continue
+		}
+		end := ^uint32(0)
+		for j := i + 1; j < len(calls); j++ {
+			candidate := calls[j]
+			if candidate.object != open.object || candidate.scope != open.scope {
+				continue
+			}
+			if candidate.name == "open" || candidate.name == "send" {
+				end = candidate.start
+				break
+			}
+		}
+		var headers map[string]string
+		for j := i + 1; j < len(calls) && calls[j].start < end; j++ {
+			candidate := calls[j]
+			if candidate.object != open.object || candidate.scope != open.scope || candidate.name != "setrequestheader" {
+				continue
+			}
+			args := namedChildren(candidate.node.ChildByFieldName("arguments", e.lang))
+			if len(args) < 2 {
+				continue
+			}
+			name, nameCertain := e.eval(args[0])
+			value, valueCertain := e.eval(args[1])
+			if nameCertain && valueCertain {
+				headers = jsext.AppendStaticHeader(headers, name, value)
+			}
+		}
+		if len(headers) > 0 {
+			result[open.start] = headers
+		}
+	}
+	return result
+}
+
+func cloneHeaders(headers map[string]string) map[string]string {
+	if len(headers) == 0 {
+		return nil
+	}
+	cloned := make(map[string]string, len(headers))
+	for name, value := range headers {
+		cloned[name] = value
+	}
+	return cloned
 }
 
 // collectBinaries 处理调用参数之外的字符串拼接。

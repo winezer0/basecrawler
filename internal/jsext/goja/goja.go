@@ -12,6 +12,7 @@ import (
 	"errors"
 	"reflect"
 	"regexp"
+	"sort"
 	"strings"
 
 	"github.com/dop251/goja/ast"
@@ -68,6 +69,7 @@ func ExtractWithConstraints(src []byte) ([]jsext.Request, []jsext.ByteRange, err
 	e.collectScopedURLDefaults(f)
 	e.collectHTTPClients(f)
 	e.collectPrefixVars(f)
+	e.xhrHeaders = e.collectXHRHeaders(f)
 	e.collectCalls(f)
 	e.collectBinaries(f)
 	e.collectLiterals(f)
@@ -91,6 +93,7 @@ type extractor struct {
 	httpClients       map[string]bool
 	clientBases       map[string]string
 	unknownBases      map[string]bool
+	xhrHeaders        map[int]map[string]string
 	out               []jsext.Request
 	parameterScopes   []parameterScope
 	scopedURLDefaults []scopedURLDefault
@@ -482,13 +485,13 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 				if method == "" && strings.EqualFold(name, "ajax") {
 					method = "GET"
 				}
-			dataParams := e.objKeys(e.objField(args[0], "data"))
-			var queryParams, bodyParams []string
-			if strings.EqualFold(method, "GET") {
-				queryParams = dataParams
-			} else {
-				bodyParams = dataParams
-			}
+				dataParams := e.objKeys(e.objField(args[0], "data"))
+				var queryParams, bodyParams []string
+				if strings.EqualFold(method, "GET") {
+					queryParams = dataParams
+				} else {
+					bodyParams = dataParams
+				}
 				conf := jsext.Certain
 				if !certain {
 					conf = jsext.Template
@@ -496,6 +499,7 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 				return jsext.Request{
 					URL: raw, Method: method,
 					QueryParams: queryParams, BodyParams: bodyParams,
+					Headers:    e.headersForCall(ce),
 					Confidence: conf,
 					Evidence:   evidence,
 				}, true
@@ -555,9 +559,174 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 		QueryParams:    query,
 		BodyParams:     body,
 		JSONBodyParams: e.jsonParamsOf(obj, name, args),
+		Headers:        e.headersForCall(ce),
 		Confidence:     conf,
 		Evidence:       evidence,
 	}, true
+}
+
+func (e *extractor) headersForCall(call *ast.CallExpression) map[string]string {
+	obj, name := calleeOf(call.Callee)
+	lower := strings.ToLower(name)
+	if lower == "open" {
+		return cloneHeaders(e.xhrHeaders[int(call.Idx0())])
+	}
+	args := call.ArgumentList
+	if len(args) == 0 {
+		return nil
+	}
+	switch lower {
+	case "fetch", "$fetch", "ofetch", "usefetch":
+		if len(args) > 1 {
+			return e.headersFromOptions(args[1])
+		}
+	case "ajax":
+		if obj == "$" || obj == "jQuery" {
+			return e.headersFromOptions(args[0])
+		}
+	case "request":
+		if e.isHTTPClient(obj) {
+			return e.headersFromOptions(args[0])
+		}
+	}
+	if obj == "" && e.isHTTPClient(name) {
+		return e.headersFromOptions(args[0])
+	}
+	if e.isHTTPClient(obj) && obj != "$" && obj != "jQuery" {
+		optionIndex := 1
+		switch lower {
+		case "post", "put", "patch":
+			optionIndex = 2
+		case "get", "delete", "head", "options":
+			optionIndex = 1
+		default:
+			return nil
+		}
+		if optionIndex < len(args) {
+			return e.headersFromOptions(args[optionIndex])
+		}
+	}
+	return nil
+}
+
+func (e *extractor) headersFromOptions(options ast.Expression) map[string]string {
+	return e.staticHeaders(e.objField(options, "headers"))
+}
+
+func (e *extractor) staticHeaders(value ast.Expression) map[string]string {
+	if value == nil {
+		return nil
+	}
+	if constructor, ok := value.(*ast.NewExpression); ok {
+		obj, name := calleeOf(constructor.Callee)
+		if obj == "" && name == "Headers" && len(constructor.ArgumentList) > 0 {
+			value = constructor.ArgumentList[0]
+		}
+	}
+	object, ok := value.(*ast.ObjectLiteral)
+	if !ok {
+		return nil
+	}
+	var headers map[string]string
+	for _, property := range object.Value {
+		keyed, ok := property.(*ast.PropertyKeyed)
+		if !ok {
+			continue
+		}
+		name := keyName(keyed.Key)
+		headerValue, certain := e.eval(keyed.Value)
+		if !certain {
+			continue
+		}
+		headers = jsext.SetStaticHeader(headers, name, headerValue)
+	}
+	return headers
+}
+
+func (e *extractor) collectXHRHeaders(root ast.Node) map[int]map[string]string {
+	type sourceRange struct{ start, end int }
+	type callInfo struct {
+		call       *ast.CallExpression
+		object     string
+		name       string
+		start      int
+		scopeStart int
+		scopeEnd   int
+	}
+	var scopes []sourceRange
+	var calls []callInfo
+	e.walkStatic(root, func(node any) {
+		switch value := node.(type) {
+		case *ast.FunctionLiteral:
+			scopes = append(scopes, sourceRange{int(value.Idx0()), int(value.Idx1())})
+		case *ast.ArrowFunctionLiteral:
+			scopes = append(scopes, sourceRange{int(value.Idx0()), int(value.Idx1())})
+		case *ast.CallExpression:
+			object, name := calleeOf(value.Callee)
+			if name == "" {
+				return
+			}
+			index := int(value.Idx0())
+			info := callInfo{call: value, object: object, name: strings.ToLower(name), start: index, scopeStart: -1}
+			bestSpan := int(^uint(0) >> 1)
+			for _, scope := range scopes {
+				if scope.start <= index && index < scope.end && scope.end-scope.start < bestSpan {
+					info.scopeStart, info.scopeEnd = scope.start, scope.end
+					bestSpan = scope.end - scope.start
+				}
+			}
+			calls = append(calls, info)
+		}
+	})
+	sort.Slice(calls, func(i, j int) bool { return calls[i].start < calls[j].start })
+	result := make(map[int]map[string]string)
+	for i, open := range calls {
+		if open.name != "open" || open.object == "" {
+			continue
+		}
+		end := int(^uint(0) >> 1)
+		for j := i + 1; j < len(calls); j++ {
+			candidate := calls[j]
+			if candidate.object != open.object || candidate.scopeStart != open.scopeStart || candidate.scopeEnd != open.scopeEnd {
+				continue
+			}
+			if candidate.name == "open" || candidate.name == "send" {
+				end = candidate.start
+				break
+			}
+		}
+		var headers map[string]string
+		for j := i + 1; j < len(calls) && calls[j].start < end; j++ {
+			candidate := calls[j]
+			if candidate.object != open.object || candidate.scopeStart != open.scopeStart || candidate.scopeEnd != open.scopeEnd || candidate.name != "setrequestheader" {
+				continue
+			}
+			args := candidate.call.ArgumentList
+			if len(args) < 2 {
+				continue
+			}
+			name, nameCertain := e.eval(args[0])
+			value, valueCertain := e.eval(args[1])
+			if nameCertain && valueCertain {
+				headers = jsext.AppendStaticHeader(headers, name, value)
+			}
+		}
+		if len(headers) > 0 {
+			result[open.start] = headers
+		}
+	}
+	return result
+}
+
+func cloneHeaders(headers map[string]string) map[string]string {
+	if len(headers) == 0 {
+		return nil
+	}
+	cloned := make(map[string]string, len(headers))
+	for name, value := range headers {
+		cloned[name] = value
+	}
+	return cloned
 }
 
 // fetcherCallbackMethod recognizes data-fetch hooks such as useSWR(key,

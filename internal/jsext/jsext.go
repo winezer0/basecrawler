@@ -11,6 +11,7 @@ package jsext
 
 import (
 	"encoding/json"
+	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -38,6 +39,8 @@ type Request struct {
 	BodyParams []string
 	// JSONBodyParams carries explicit JSON encoding evidence independently of generic body keys.
 	JSONBodyParams []string
+	// Headers contains only request-scoped headers whose names and values were statically resolved.
+	Headers map[string]string
 	// Confidence 见 Certain / Template。
 	Confidence string
 }
@@ -189,7 +192,7 @@ func Dedup(in []Request) []Request {
 		}
 		jsonBody := append([]string(nil), r.JSONBodyParams...)
 		sort.Strings(jsonBody)
-		encoded, _ := json.Marshal([]any{r.URL, method, r.Kind, queryKey, body, jsonBody})
+		encoded, _ := json.Marshal([]any{r.URL, method, r.Kind, queryKey, body, jsonBody, r.Headers})
 		key := string(encoded)
 		if index, ok := seen[key]; ok {
 			if out[index].Evidence == EvidenceDataLiteral && r.Evidence != EvidenceDataLiteral || out[index].Conditional && !r.Conditional && r.Evidence == EvidenceCall {
@@ -201,6 +204,51 @@ func Dedup(in []Request) []Request {
 		out = append(out, r)
 	}
 	return out
+}
+
+// SetStaticHeader adds a validated, statically known request header.
+func SetStaticHeader(headers map[string]string, name, value string) map[string]string {
+	key := canonicalStaticHeaderName(name)
+	if key == "" || strings.ContainsAny(value, "\r\n\x00") {
+		return headers
+	}
+	if headers == nil {
+		headers = make(map[string]string)
+	}
+	headers[key] = value
+	return headers
+}
+
+// AppendStaticHeader appends a validated XHR setRequestHeader value.
+func AppendStaticHeader(headers map[string]string, name, value string) map[string]string {
+	key := canonicalStaticHeaderName(name)
+	if key == "" || strings.ContainsAny(value, "\r\n\x00") {
+		return headers
+	}
+	if headers == nil {
+		headers = make(map[string]string)
+	}
+	if previous, ok := headers[key]; ok {
+		headers[key] = previous + ", " + value
+	} else {
+		headers[key] = value
+	}
+	return headers
+}
+
+func canonicalStaticHeaderName(name string) string {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return ""
+	}
+	for i := 0; i < len(name); i++ {
+		c := name[i]
+		if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || strings.ContainsRune("!#$%&'*+-.^_`|~", rune(c)) {
+			continue
+		}
+		return ""
+	}
+	return http.CanonicalHeaderKey(name)
 }
 
 // AddParam 向切片追加不重复的参数名。
