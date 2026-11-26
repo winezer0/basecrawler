@@ -208,6 +208,144 @@ func TestFromSourceMapDropsUnverifiedImportedHelperCalls(t *testing.T) {
 	}
 }
 
+func TestFromSourceMapResolvesVerifiedImportedHelper(t *testing.T) {
+	body := sourceMapMultiModuleBody(t, map[string]string{
+		"src/page.ts":    `import { submit as sendOrder } from "./helpers"; sendOrder("/api/orders", {id: 7});`,
+		"src/helpers.ts": `export const submit = (path, payload) => { return fetch(path, {method: "POST", body: JSON.stringify(payload)}); };`,
+	})
+	got := FromSourceMapWithOptionsAndLimits(body, Options{JSMode: JSModeAST, JSExtract: jsast.Auto}, nil)
+	var found *base.Request
+	for i := range got {
+		if got[i].Raw == "/api/orders" && got[i].Method == "POST" && got[i].Evidence == "request-call" {
+			found = &got[i]
+		}
+	}
+	if found == nil {
+		t.Fatalf("verified imported request was not promoted: %+v", got)
+	}
+	if len(found.JSONBodyParams) != 1 || found.JSONBodyParams[0] != "id" {
+		t.Fatalf("JSON body evidence was not preserved: %+v", *found)
+	}
+}
+
+func TestFromSourceMapResolvesReexportedHelperAndKeepsUnknownMethod(t *testing.T) {
+	body := sourceMapMultiModuleBody(t, map[string]string{
+		"src/page.ts":      `import load from "./aliases"; load("/api/report");`,
+		"src/aliases.ts":   `import { read } from "./transport"; export { read as default };`,
+		"src/transport.ts": `export function read(path) { return axios.request({url: path}); }`,
+	})
+	got := FromSourceMapWithOptionsAndLimits(body, Options{JSMode: JSModeAST, JSExtract: jsast.Auto}, nil)
+	for _, req := range got {
+		if req.Raw == "/api/report" && req.Evidence == "request-call" {
+			if req.Method != "" {
+				t.Fatalf("unknown helper method was guessed as %q: %+v", req.Method, req)
+			}
+			return
+		}
+	}
+	t.Fatalf("re-exported verified helper was not promoted: %+v", got)
+}
+
+func TestFromSourceMapResolvesNestedHelperAndQueryParams(t *testing.T) {
+	body := sourceMapMultiModuleBody(t, map[string]string{
+		"src/page.ts":      `import load from "./loader"; load("/api/search", {page: 3});`,
+		"src/loader.ts":    `import { send } from "./transport"; export default function load(path, query) { return send(path, query); }`,
+		"src/transport.ts": `export function send(path, query) { return axios.get(path, {params: query}); }`,
+	})
+	got := FromSourceMapWithOptionsAndLimits(body, Options{JSMode: JSModeAST, JSExtract: jsast.Auto}, nil)
+	for _, req := range got {
+		if req.Raw == "/api/search" && req.Method == "GET" && req.Evidence == "request-call" {
+			if len(req.Params) != 1 || req.Params[0] != "page" {
+				t.Fatalf("query parameter evidence was not propagated: %+v", req)
+			}
+			return
+		}
+	}
+	t.Fatalf("nested imported request helper was not resolved: %+v", got)
+}
+
+func TestFromSourceMapBindsConfiguredClientInsideImportedHelper(t *testing.T) {
+	body := sourceMapMultiModuleBody(t, map[string]string{
+		"src/page.ts":   `import { load } from "./api"; load("/orders");`,
+		"src/api.ts":    `import { client } from "./client"; export function load(path) { return client.get(path); }`,
+		"src/client.ts": `import axios from "axios"; const api = axios.create({baseURL: "https://api.example.test/v1"}); export {api as client};`,
+	})
+	got := FromSourceMapWithOptionsAndLimits(body, Options{JSMode: JSModeAST, JSExtract: jsast.Auto}, nil)
+	for _, req := range got {
+		if req.Raw == "https://api.example.test/v1/orders" && req.Method == "GET" && req.Evidence == "request-call" {
+			return
+		}
+	}
+	t.Fatalf("configured client base was not applied to imported helper: %+v", got)
+}
+
+func TestFromSourceMapDoesNotTreatApplicationGetAsNetworkSink(t *testing.T) {
+	body := sourceMapMultiModuleBody(t, map[string]string{
+		"src/page.ts":   `import { label } from "./labels"; label("/api/display-label");`,
+		"src/labels.ts": `export function label(path) { return routeStore.get(path); }`,
+	})
+	got := FromSourceMapWithOptionsAndLimits(body, Options{JSMode: JSModeAST, JSExtract: jsast.Auto}, nil)
+	for _, req := range got {
+		if req.Raw == "/api/display-label" || req.Evidence == "call-candidate" {
+			t.Fatalf("application data lookup was misclassified as a request: %+v", req)
+		}
+	}
+}
+
+func TestFromSourceMapSuppressesUnresolvedAmbiguousAndCyclicHelpers(t *testing.T) {
+	cases := []struct {
+		name string
+		doc  map[string]string
+	}{
+		{
+			name: "missing source",
+			doc:  map[string]string{"src/page.ts": `import { load } from "./missing"; load("/api/missing");`},
+		},
+		{
+			name: "ambiguous source",
+			doc: map[string]string{
+				"src/page.ts":   `import { load } from "./helper"; load("/api/ambiguous");`,
+				"src/helper.js": `export function load(path) { return fetch(path); }`,
+				"src/helper.ts": `export function load(path) { return path; }`,
+			},
+		},
+		{
+			name: "cyclic reexport",
+			doc: map[string]string{
+				"src/page.ts":   `import { load } from "./first"; load("/api/cycle");`,
+				"src/first.ts":  `export { load } from "./second";`,
+				"src/second.ts": `export { load } from "./first";`,
+			},
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			body := sourceMapMultiModuleBody(t, tc.doc)
+			got := FromSourceMapWithOptionsAndLimits(body, Options{JSMode: JSModeAST, JSExtract: jsast.Auto}, nil)
+			for _, req := range got {
+				if req.Evidence == "call-candidate" || req.Raw == "/api/missing" || req.Raw == "/api/ambiguous" || req.Raw == "/api/cycle" {
+					t.Fatalf("unverified helper was retained: %+v", req)
+				}
+			}
+		})
+	}
+}
+
+func sourceMapMultiModuleBody(t *testing.T, contents map[string]string) []byte {
+	t.Helper()
+	sources := make([]string, 0, len(contents))
+	values := make([]string, 0, len(contents))
+	for source, content := range contents {
+		sources = append(sources, source)
+		values = append(values, content)
+	}
+	body, err := json.Marshal(map[string]any{"version": 3, "sources": sources, "sourcesContent": values})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return body
+}
+
 func TestSourceMapLiteralClueDoesNotInventGET(t *testing.T) {
 	content := `<template><form action="/api/search" method="post"></form></template>`
 	requests := sourceMapAPILiterals(content, "src/page.vue")

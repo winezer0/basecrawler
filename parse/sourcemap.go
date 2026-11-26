@@ -123,6 +123,9 @@ func (x *sourceMapExtractor) parse(body []byte, opts Options, depth int) {
 
 	var literalCandidates []base.Request
 	clientModules := mapClientModules(doc)
+	var helperModules map[string]*sourceMapHelperModule
+	helperModulesBuilt := false
+	helperBudget := &sourceMapHelperBudget{}
 	for i, content := range doc.SourcesContent {
 		if content == nil || strings.TrimSpace(*content) == "" {
 			continue
@@ -141,6 +144,19 @@ func (x *sourceMapExtractor) parse(body []byte, opts Options, depth int) {
 		} else {
 			reqs = FromJS(*content, opts)
 			literals = sourceMapAPILiterals(*content, sourceName)
+		}
+		var helperRequests []base.Request
+		if !strings.EqualFold(path.Ext(sourceName), ".css") {
+			for _, req := range reqs {
+				if req.Evidence == "call-candidate" {
+					if !helperModulesBuilt {
+						helperModules = sourceMapHelperModules(doc, clientModules)
+						helperModulesBuilt = true
+					}
+					helperRequests = sourceMapResolveImportedHelpers(sourceName, []byte(*content), reqs, opts, helperModules, helperBudget)
+					break
+				}
+			}
 		}
 		for _, req := range reqs {
 			// An imported helper receiving a URL-shaped value is not enough to
@@ -183,6 +199,12 @@ func (x *sourceMapExtractor) parse(body []byte, opts Options, depth int) {
 			for _, bound := range bindMapClient(req, clientModules[path.Clean(strings.ReplaceAll(sourceName, `\`, "/"))]) {
 				x.add(bound)
 			}
+		}
+		for _, req := range helperRequests {
+			req.Source = "sourcemap:content"
+			req.Attribute = "sourcesContent"
+			req.Tag = sourceName
+			x.add(req)
 		}
 		literalCandidates = append(literalCandidates, literals...)
 	}
@@ -229,7 +251,7 @@ func (x *sourceMapExtractor) add(req base.Request) {
 	if req.Raw == "" {
 		return
 	}
-	if req.Method == "" && !(req.Confidence == "clue" && req.Attribute == "api-literal") {
+	if req.Method == "" && req.Evidence != "request-call" && !(req.Confidence == "clue" && req.Attribute == "api-literal") {
 		req.Method = http.MethodGet
 	}
 	key := req.Method + "\x00" + req.Raw + "\x00" + req.Confidence
