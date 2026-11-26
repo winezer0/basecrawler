@@ -1359,7 +1359,7 @@ func walk(n any, fn func(any)) {
 func walkField(f reflect.Value, fn func(any)) {
 	switch f.Kind() {
 	case reflect.Ptr, reflect.Interface:
-		if !f.IsNil() {
+		if f.CanInterface() && !f.IsNil() {
 			walk(f.Interface(), fn)
 		}
 	case reflect.Slice, reflect.Array:

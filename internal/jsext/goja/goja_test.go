@@ -77,6 +77,19 @@ func TestExtractBoundaries(t *testing.T) {
 	}
 }
 
+func TestWalkSkipsUnexportedFields(t *testing.T) {
+	type node struct {
+		hidden  *int
+		Visible *int
+	}
+	value := 1
+	visited := 0
+	walk(node{hidden: &value, Visible: &value}, func(any) { visited++ })
+	if visited != 1 {
+		t.Fatalf("walk visited %d interface fields, want 1 exported field", visited)
+	}
+}
+
 // TestExtractInfersParams 锁定调用参数推断：query 参数名与 body 字段名
 // 从调用上下文（{params:{...}} / {data:{...}}）的对象键推断。
 func TestExtractInfersParams(t *testing.T) {
