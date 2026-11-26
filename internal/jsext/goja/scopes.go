@@ -178,13 +178,30 @@ func (e *extractor) collectLexicalBindings(root ast.Node) {
 				target = v.Operand
 			}
 		}
-		if id, ok := target.(*ast.Identifier); ok {
+		if id := rootIdentifier(target); id != nil {
 			if b := e.lexicalBindingAt(id.Name.String(), int(id.Idx0())); b != nil {
 				b.invalid = true
 			}
 		}
 	})
 }
+
+func rootIdentifier(target ast.Expression) *ast.Identifier {
+	for depth := 0; target != nil && depth < 32; depth++ {
+		switch value := target.(type) {
+		case *ast.Identifier:
+			return value
+		case *ast.DotExpression:
+			target = value.Left
+		case *ast.BracketExpression:
+			target = value.Left
+		default:
+			return nil
+		}
+	}
+	return nil
+}
+
 func (e *extractor) lexicalScopeAt(index int) int {
 	i := sort.Search(len(e.lexicalScopes), func(i int) bool { return e.lexicalScopes[i].start > index }) - 1
 	for i >= 0 {

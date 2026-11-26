@@ -623,6 +623,7 @@ func (e *extractor) staticHeaders(value ast.Expression) map[string]string {
 			value = constructor.ArgumentList[0]
 		}
 	}
+	value = e.objectLiteral(value)
 	object, ok := value.(*ast.ObjectLiteral)
 	if !ok {
 		return nil
@@ -1135,6 +1136,7 @@ func (e *extractor) paramsOf(obj, name string, args []ast.Expression) (query, bo
 
 // objKeys 取对象字面量的键名。
 func (e *extractor) objKeys(x ast.Expression) []string {
+	x = e.objectLiteral(x)
 	ol, ok := x.(*ast.ObjectLiteral)
 	if !ok {
 		return nil
@@ -1155,14 +1157,42 @@ func (e *extractor) objKeys(x ast.Expression) []string {
 
 // objField 取对象字面量中指定字段的值。
 func (e *extractor) objField(x ast.Expression, field string) ast.Expression {
+	x = e.objectLiteral(x)
 	ol, ok := x.(*ast.ObjectLiteral)
 	if !ok {
 		return nil
 	}
 	for _, p := range ol.Value {
-		if kv, ok := p.(*ast.PropertyKeyed); ok && keyName(kv.Key) == field {
-			return kv.Value
+		switch property := p.(type) {
+		case *ast.PropertyKeyed:
+			if keyName(property.Key) == field {
+				return property.Value
+			}
+		case *ast.PropertyShort:
+			if property.Name.Name.String() == field {
+				return &property.Name
+			}
 		}
+	}
+	return nil
+}
+
+// objectLiteral resolves only an unmodified, in-scope local binding. Keeping
+// this proof narrow lets request options and body objects be declared once and
+// reused without guessing values for function parameters or reassigned vars.
+func (e *extractor) objectLiteral(x ast.Expression) ast.Expression {
+	seen := map[*lexicalBinding]bool{}
+	for depth := 0; depth < 32; depth++ {
+		id, ok := x.(*ast.Identifier)
+		if !ok {
+			return x
+		}
+		binding := e.lexicalBindingAt(id.Name.String(), int(id.Idx0()))
+		if binding == nil || binding.invalid || binding.init == nil || binding.index > int(id.Idx0()) || seen[binding] {
+			return nil
+		}
+		seen[binding] = true
+		x = binding.init
 	}
 	return nil
 }
