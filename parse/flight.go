@@ -106,36 +106,50 @@ func fromFlightModelJSON(body []byte) []base.Request {
 		return nil
 	}
 	var out []base.Request
-	walkFlightModelJSON(value, &out, 0, "")
+	walkFlightModelJSON(value, &out, 0, "", "")
 	return out
 }
 
-func walkFlightModelJSON(value any, out *[]base.Request, depth int, field string) {
+func walkFlightModelJSON(value any, out *[]base.Request, depth int, field, actionMethod string) {
 	if depth > 24 || len(*out) >= maxJSONURLs {
 		return
 	}
 	switch item := value.(type) {
 	case map[string]any:
+		if method := flightFormMethod(item); method != "" && strings.EqualFold(field, "action") {
+			actionMethod = method
+		}
 		if flightURLField(field) {
 			if raw, ok := ResolveNextURLObject(item); ok {
-				*out = append(*out, base.Request{Raw: raw, Method: "GET", Evidence: "bound-route-parameters"})
+				method := actionMethod
+				if method == "" {
+					method = http.MethodGet
+				}
+				*out = append(*out, base.Request{Raw: raw, Method: method, Evidence: "bound-route-parameters"})
 				return
 			}
 		}
+		siblingActionMethod := flightFormMethod(item)
 		keys := make([]string, 0, len(item))
 		for key := range item {
 			keys = append(keys, key)
 		}
 		sort.Strings(keys)
 		for _, key := range keys {
-			walkFlightModelJSON(item[key], out, depth+1, key)
+			childActionMethod := ""
+			if strings.EqualFold(key, "action") {
+				childActionMethod = siblingActionMethod
+			} else if actionMethod != "" {
+				childActionMethod = actionMethod
+			}
+			walkFlightModelJSON(item[key], out, depth+1, key, childActionMethod)
 			if len(*out) >= maxJSONURLs {
 				return
 			}
 		}
 	case []any:
 		for _, child := range item {
-			walkFlightModelJSON(child, out, depth+1, field)
+			walkFlightModelJSON(child, out, depth+1, field, actionMethod)
 			if len(*out) >= maxJSONURLs {
 				return
 			}
@@ -147,7 +161,11 @@ func walkFlightModelJSON(value any, out *[]base.Request, depth int, field string
 		if !base.JSONURL(item) {
 			return
 		}
-		request := base.Request{Raw: item, Method: "GET"}
+		method := actionMethod
+		if method == "" {
+			method = http.MethodGet
+		}
+		request := base.Request{Raw: item, Method: method}
 		// A URL-shaped field does not supply missing dynamic route parameters.
 		if flightTextField(field) {
 			request.Confidence = "clue"
@@ -166,6 +184,25 @@ func walkFlightModelJSON(value any, out *[]base.Request, depth int, field string
 		}
 		*out = append(*out, request)
 	}
+}
+
+func flightFormMethod(object map[string]any) string {
+	for key, value := range object {
+		if !strings.EqualFold(key, "method") {
+			continue
+		}
+		method, ok := value.(string)
+		if !ok {
+			return ""
+		}
+		switch strings.ToUpper(strings.TrimSpace(method)) {
+		case http.MethodGet, http.MethodPost:
+			return strings.ToUpper(strings.TrimSpace(method))
+		default:
+			return ""
+		}
+	}
+	return ""
 }
 
 func flightTextField(field string) bool {

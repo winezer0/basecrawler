@@ -138,7 +138,11 @@ func FromNextFlightWithLimits(script string, r *base.LimitReport) []base.Request
 		seen[key] = struct{}{}
 		candidates++
 		request := input
-		request.Raw, request.Method, request.Source, request.Kind = p, "GET", "next-flight", kind
+		method := request.Method
+		if method == "" {
+			method = "GET"
+		}
+		request.Raw, request.Method, request.Source, request.Kind = p, method, "next-flight", kind
 		if isFlightRouteTemplate(p) {
 			request.Confidence = "clue"
 			request.Evidence = "route-template-metadata"

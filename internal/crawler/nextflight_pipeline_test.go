@@ -221,6 +221,55 @@ func TestFlightTextAndFilenameDoNotSendRequests(t *testing.T) {
 	}
 }
 
+func TestNextFlightFormActionDoesNotCreateGETRequest(t *testing.T) {
+	model := `0:{"action":"/submit","method":"post"}` + "\n"
+	encoded, err := json.Marshal(model)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var getRequests atomic.Int32
+	var childRequests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprintf(w, `<html><body><form action="/submit" method="post"></form><a href="/child">child</a><script>self.__next_f.push([1,%s])</script></body></html>`, encoded)
+		case "/submit":
+			if r.Method == http.MethodGet {
+				getRequests.Add(1)
+			}
+			w.WriteHeader(http.StatusMethodNotAllowed)
+		case "/child":
+			childRequests.Add(1)
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<html><body>child</body></html>`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.MaxDepth, opts.Concurrency = 1, 1
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if _, err := c.Crawl(ctx, srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	if getRequests.Load() != 0 {
+		t.Fatalf("RSC form action caused %d invalid GET requests", getRequests.Load())
+	}
+	if childRequests.Load() != 1 {
+		t.Fatalf("ordinary GET link fetched %d times, want once", childRequests.Load())
+	}
+}
+
 func TestExecutedRequestObjectFlightRoundTrip(t *testing.T) {
 	var flights, children atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

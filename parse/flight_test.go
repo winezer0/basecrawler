@@ -112,3 +112,17 @@ func TestFlightExplicitURLFieldsDoNotInstantiateDynamicRoutes(t *testing.T) {
 		}
 	}
 }
+
+func TestFlightFormActionRetainsSiblingMethod(t *testing.T) {
+	got := ParseFlight([]byte(`0:{"form":{"action":"/submit","method":"post"},"href":"/child"}`))
+	byURL := make(map[string]base.Request, len(got))
+	for _, request := range got {
+		byURL[request.Raw] = request
+	}
+	if action, ok := byURL["/submit"]; !ok || action.Method != http.MethodPost || action.Evidence != "explicit-url-field" {
+		t.Fatalf("form action = %+v, want explicit POST URL", action)
+	}
+	if link, ok := byURL["/child"]; !ok || link.Method != http.MethodGet {
+		t.Fatalf("ordinary link = %+v, want GET", link)
+	}
+}

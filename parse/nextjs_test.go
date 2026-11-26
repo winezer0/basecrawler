@@ -71,6 +71,20 @@ self.__next_f.push([1,"2:\"/_next/static/chunks/a.js\"\n3:\"static/chunks/b.js\"
 	}
 }
 
+func TestFromNextFlightPreservesFormActionMethod(t *testing.T) {
+	const script = `self.__next_f.push([1,"1:{\"action\":\"/submit\",\"method\":\"post\"}\n"])`
+	got := FromNextFlight(script)
+	for _, request := range got {
+		if request.Raw == "/submit" {
+			if request.Method != "POST" || request.Source != "next-flight" {
+				t.Fatalf("form action request = %+v, want POST next-flight request", request)
+			}
+			return
+		}
+	}
+	t.Fatalf("POST form action missing from %v", got)
+}
+
 // TestLooksLikeNextFlight 确认只对 RSC 脚本启用专用解析。
 func TestLooksLikeNextFlight(t *testing.T) {
 	if !LooksLikeNextFlight(`self.__next_f=self.__next_f||[]`) {
