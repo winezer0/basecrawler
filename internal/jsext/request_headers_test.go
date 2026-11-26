@@ -19,6 +19,9 @@ $.ajax({url: "/api/jquery", headers: {"X-Request-Context": "jquery"}});
 fetch("/api/headers-constructor", {headers: new Headers({"X-Request-Context": "headers-constructor"})});
 const dynamicHeaders = getHeaders();
 fetch("/api/dynamic", {headers: dynamicHeaders});
+fetch("/api/dynamic-expression", {headers: {"X-Request-Context": variant + ":" + label}});
+const componentHeaders = {"X-Request-Context": variant + ":" + label};
+fetch("/api/dynamic-object", {headers: componentHeaders});
 
 function firstXHR() {
   const xhr = new XMLHttpRequest();
@@ -77,8 +80,15 @@ function secondXHR() {
 			if request, ok := found["/api/jquery"]; !ok || request.Method != "GET" {
 				t.Errorf("jQuery default method request = %+v", request)
 			}
-			if request, ok := found["/api/dynamic"]; ok && len(request.Headers) != 0 {
-				t.Errorf("dynamic headers were guessed: %v", request.Headers)
+			for _, raw := range []string{"/api/dynamic", "/api/dynamic-expression", "/api/dynamic-object"} {
+				request, ok := found[raw]
+				if !ok {
+					t.Errorf("missing dynamic-header request call %q", raw)
+					continue
+				}
+				if len(request.Headers) != 0 {
+					t.Errorf("dynamic headers for %q were guessed: %v", raw, request.Headers)
+				}
 			}
 		})
 	}

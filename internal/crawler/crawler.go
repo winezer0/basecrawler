@@ -966,7 +966,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		var ok bool
 		if r.Confidence == "template" || r.Method != "" && r.Method != "GET" || routeTemplate {
 			u, ok = c.frontier.Resolve(r.Raw, baseURL)
-		} else if r.Evidence == "request-call" && len(r.Headers) > 0 {
+		} else if r.Evidence == "request-call" {
 			// Explicit request calls can target one URL with distinct headers.
 			// Let the scheduler deduplicate by full request context after URL
 			// normalization instead of dropping later variants in the frontier.

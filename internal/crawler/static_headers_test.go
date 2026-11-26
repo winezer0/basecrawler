@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"testing"
@@ -95,6 +96,7 @@ xhr.send();
 func TestSameURLWithDifferentStaticHeadersDispatchesBothContexts(t *testing.T) {
 	const source = `
 fetch("/api/shared", {headers: {"X-Request-Context": "first"}});
+fetch("/api/shared", {headers: {"X-Request-Context": "first"}});
 fetch("/api/shared", {headers: {"X-Request-Context": "second"}});
 `
 	want := map[string]bool{"first": true, "second": true}
@@ -167,6 +169,92 @@ fetch("/api/shared", {headers: {"X-Request-Context": "second"}});
 	}
 	if !found["first"] || !found["second"] {
 		t.Errorf("results omitted a header context: found %v", found)
+	}
+}
+
+func TestHeaderAndNoHeaderContextsAreOrderIndependent(t *testing.T) {
+	cases := []struct {
+		name   string
+		source string
+	}{
+		{
+			name: "no header first",
+			source: `fetch("/api/shared");
+fetch("/api/shared", {headers: {"X-Request-Context": "auth"}});`,
+		},
+		{
+			name: "header first",
+			source: `fetch("/api/shared", {headers: {"X-Request-Context": "auth"}});
+fetch("/api/shared");`,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			received := make(map[string]int)
+			totalRequests := 0
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				totalRequests++
+				mu.Unlock()
+				switch r.URL.Path {
+				case "/":
+					w.Header().Set("Content-Type", "text/html")
+					fmt.Fprint(w, `<script src="/app.js"></script>`)
+				case "/app.js":
+					w.Header().Set("Content-Type", "application/javascript")
+					fmt.Fprint(w, tc.source)
+				case "/api/shared":
+					value := r.Header.Get("X-Request-Context")
+					mu.Lock()
+					received[value]++
+					mu.Unlock()
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, `{"ok":true}`)
+				default:
+					http.NotFound(w, r)
+				}
+			}))
+			defer srv.Close()
+
+			opts := testNoProbeOptions()
+			opts.MaxDepth, opts.MaxURLs, opts.Concurrency = 2, 10, 1
+			opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+			opts.RouteExec, opts.Deobfuscate, opts.DeobfExec = false, false, false
+			c, err := New(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			results, err := c.Crawl(context.Background(), srv.URL)
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			mu.Lock()
+			gotReceived := map[string]int{"": received[""], "auth": received["auth"]}
+			gotTotal := totalRequests
+			mu.Unlock()
+			if gotReceived[""] != 1 || gotReceived["auth"] != 1 || gotTotal != 4 {
+				t.Fatalf("received contexts = %v, total requests = %d; want one per context and 4 local requests; results = %+v", gotReceived, gotTotal, results)
+			}
+		})
+	}
+}
+
+func TestDispatchTaskKeyTreatsHeaderNamesCaseInsensitively(t *testing.T) {
+	u, err := url.Parse("https://example.test/api/shared")
+	if err != nil {
+		t.Fatal(err)
+	}
+	first := dispatchTaskKey(task{url: u, headers: map[string]string{"X-Request-Context": "auth"}})
+	caseVariant := dispatchTaskKey(task{url: u, headers: map[string]string{"x-request-context": "auth"}})
+	differentValue := dispatchTaskKey(task{url: u, headers: map[string]string{"X-Request-Context": "guest"}})
+	if first != caseVariant {
+		t.Errorf("header name case created duplicate dispatch keys: %q != %q", first, caseVariant)
+	}
+	if first == differentValue {
+		t.Errorf("different header values shared dispatch key %q", first)
 	}
 }
 

@@ -105,7 +105,6 @@ func (c *Crawler) reserveTaskDispatch(t task) bool {
 	}
 	c.dispatched[key] = struct{}{}
 	c.dispatched[inputKey] = struct{}{}
-	c.dispatched[t.url.String()] = struct{}{}
 	return true
 }
 
