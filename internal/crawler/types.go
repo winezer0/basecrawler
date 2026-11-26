@@ -59,7 +59,7 @@ type Result struct {
 	// 只报告不请求的情报线索（CSP 允许域、robots Disallow/Allow 等）。
 	// template/interface 会生成测试请求；clue 与路由形状不会。
 	Confidence string `json:"confidence,omitempty"`
-	// Kind 标记资产类别："chunk"（打包分片）、"route"（前端路由），空为普通 URL。
+	// Kind 标记类别："chunk"（打包分片）、"route"（前端路由）、"icon"（明确声明的页面图标）；空为普通 URL。
 	Kind string `json:"kind,omitempty"`
 	// Evidence distinguishes an observed request sink from a path-shaped string.
 	Evidence string `json:"evidence,omitempty"`

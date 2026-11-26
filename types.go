@@ -60,7 +60,7 @@ type Result struct {
 	// Confidence is empty for a directly testable URL; template/interface/clue
 	// identify route shapes, non-GET endpoints, and informational hints.
 	Confidence string `json:"confidence,omitempty"`
-	// Kind marks special assets such as bundle chunks, routes, or curl examples.
+	// Kind marks special values such as bundle chunks, routes, declared icons, or curl examples.
 	Kind string `json:"kind,omitempty"`
 	// Evidence records whether an item came from a request sink or a path-shaped string.
 	Evidence string `json:"evidence,omitempty"`

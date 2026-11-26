@@ -630,6 +630,8 @@ basecrawler -u https://target/ --no-fuzz --no-probe-openapi \
 
 ## 结果模型
 
+HTML 中声明的 `<link rel="icon">` 会作为图标资源抓取。Basecrawler 不合成浏览器自动请求的 `/favicon.ico`；该请求属于无页面声明的浏览器默认行为。
+
 ```go
 type Result struct {
 	URL         string
@@ -642,7 +644,7 @@ type Result struct {
 	ContentType string
 	Referer     string
 	Confidence  string // 空 | template（含占位符）| interface（非 GET 接口形状）| clue（只报告的情报线索）
-	Kind        string // 空 | chunk（打包分片）| route（前端路由）
+	Kind        string // 空 | chunk（打包分片）| route（前端路由）| icon（图标资源）
 	Params      []string  // 推断出的参数名（表单控件、JS 调用参数对象、OpenAPI spec）
 	ParamValues []ParamValue // 控件的静态候选值（hidden/select/radio/checkbox）与 input type
 }

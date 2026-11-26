@@ -912,7 +912,9 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			// us whether the application sends GET, POST, or any request at all.
 			r.Confidence = "clue"
 		}
-		if base.IsStaticAsset(r.Raw) && !sourceModuleLiteral {
+		// Explicit page icons are browser-linked resources; keep this narrow
+		// exception while continuing to filter other low-value static assets.
+		if base.IsStaticAsset(r.Raw) && !sourceModuleLiteral && r.Kind != iconResourceKind {
 			continue
 		}
 		if c.deferSelfGeneratedPathRequest(r, baseURL, depth, referer) {
@@ -1316,7 +1318,7 @@ func shouldSuppressResult(r Result) bool {
 		r.Evidence == "literal" && crawlpolicy.SourceModulePath(r.URL) {
 		return false
 	}
-	if base.IsStaticAsset(r.URL) {
+	if base.IsStaticAsset(r.URL) && r.Kind != iconResourceKind {
 		return true
 	}
 	path := r.URL

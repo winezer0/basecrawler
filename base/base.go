@@ -21,7 +21,7 @@ type Request struct {
 	Conditional bool
 	// Confidence 为空表示地址可确定；"template" 表示含 EXPR 占位符，不可直接访问。
 	Confidence string
-	// Kind 标记来源类别，目前用于区分 "chunk"（打包产物分片）与 "route"（前端路由）。
+	// Kind 标记语义类别，例如 "chunk"（打包产物分片）、"route"（前端路由）与 "icon"（页面图标）。
 	// 为空表示普通提取结果。
 	Kind string
 	// Params 是从上下文推断出的参数名（表单控件、JS 调用参数对象）。

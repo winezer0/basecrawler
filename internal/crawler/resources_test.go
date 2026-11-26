@@ -79,6 +79,67 @@ func TestCanonicalLinkIsNotAResourceDependency(t *testing.T) {
 	}
 }
 
+func TestIconRequestsUseResourceLane(t *testing.T) {
+	request := priorityTask("/favicon.ico", "link", false)
+	request.kind = iconResourceKind
+	if !resourceTask(request) {
+		t.Fatal("icon request was not classified as a resource")
+	}
+}
+
+func TestSeedCrawlsFetchDeclaredIcon(t *testing.T) {
+	seen := make(map[string]int)
+	var mu sync.Mutex
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		seen[r.URL.Path]++
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<html><head><link rel="shortcut icon" href="/custom.ico"></head><body></body></html>`)
+		case "/custom.ico":
+			w.Header().Set("Content-Type", "image/x-icon")
+			fmt.Fprint(w, "icon")
+		default:
+			t.Errorf("unexpected request %s", r.URL.Path)
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.MaxDepth = 1
+	opts.MaxURLs = 10
+	opts.Concurrency = 1
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	results, err := c.Crawl(context.Background(), srv.URL+"/")
+	c.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	if seen["/custom.ico"] != 1 || seen["/favicon.ico"] != 0 {
+		t.Errorf("declared icon requests = %v", seen)
+	}
+	mu.Unlock()
+
+	for _, result := range results {
+		if result.URL == srv.URL+"/custom.ico" {
+			if result.StatusCode != http.StatusOK || result.Source != "link" || result.Kind != iconResourceKind {
+				t.Errorf("icon result = %+v", result)
+			}
+			return
+		}
+	}
+	t.Errorf("missing icon result in %+v", results)
+}
+
 func TestMediaElementRequestsUseResourceLane(t *testing.T) {
 	cases := []struct {
 		source    string

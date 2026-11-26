@@ -70,6 +70,31 @@ func TestResponsiveSrcsetAlternativesRemainClues(t *testing.T) {
 	}
 }
 
+func TestHTMLIconLinksAreMarkedAsIconResources(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		rel  string
+	}{
+		{name: "icon", rel: "icon"},
+		{name: "shortcut icon", rel: "shortcut icon"},
+		{name: "case insensitive", rel: "Shortcut ICON"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `<html><head><link rel="` + tc.rel + `" href="/site-icon.svg"></head></html>`
+			for _, request := range FromHTML(parseHTML(t, body), DefaultOptions()) {
+				if request.Raw != "/site-icon.svg" {
+					continue
+				}
+				if request.Kind != "icon" || request.Source != "link" {
+					t.Fatalf("icon request = %+v, want link source and icon kind", request)
+				}
+				return
+			}
+			t.Fatal("icon link was not extracted")
+		})
+	}
+}
+
 func TestFromHTML(t *testing.T) {
 	// 覆盖各类容易漏掉的载体：老式 applet/object、表单、htmx、meta refresh、内联样式
 	const body = `<!DOCTYPE html>

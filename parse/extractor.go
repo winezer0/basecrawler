@@ -342,6 +342,10 @@ func FromHTML(doc *html.Node, o Options) []Request {
 					if tag == "link" && a == "href" {
 						if rel, ok := base.AttrVal(n, "rel"); ok {
 							for _, word := range strings.Fields(strings.ToLower(rel)) {
+								if word == "icon" {
+									r.Kind = "icon"
+									break
+								}
 								if word == "import" || word == "stylesheet" || word == "modulepreload" {
 									r.Kind = "resource"
 								}
