@@ -382,13 +382,23 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 						}
 					}
 				}
+				if method == "" && strings.EqualFold(name, "ajax") {
+					method = "GET"
+				}
+				dataParams := e.objKeys(e.objField(args[0], "data"))
+				var queryParams, bodyParams []string
+				if strings.EqualFold(method, "GET") {
+					queryParams = dataParams
+				} else {
+					bodyParams = dataParams
+				}
 				conf := jsext.Certain
 				if !certain {
 					conf = jsext.Template
 				}
 				return jsext.Request{
 					URL: raw, Method: method,
-					BodyParams: e.objKeys(e.objField(args[0], "data")),
+					QueryParams: queryParams, BodyParams: bodyParams,
 					Confidence: conf,
 					Evidence:   evidence,
 				}, true
@@ -427,6 +437,9 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 	}
 	if method == "" {
 		method = e.methodOf(obj, name, args)
+	}
+	if method == "" && evidence == jsext.EvidenceNavigation {
+		method = "GET"
 	}
 	query, body := e.paramsOf(obj, name, args)
 
@@ -536,6 +549,7 @@ func (e *extractor) methodOf(obj, name string, args []*gotreesitter.Node) string
 				}
 			}
 		}
+		return "GET"
 	}
 	return ""
 }
@@ -651,6 +665,22 @@ func (e *extractor) eval(n *gotreesitter.Node) (string, bool) {
 		if c := namedChildren(n); len(c) == 1 {
 			return e.eval(c[0])
 		}
+	case "new_expression":
+		constructor := n.ChildByFieldName("constructor", e.lang)
+		obj, name := e.calleeOf(constructor)
+		if !jsext.IsURLConstructor(obj, name) {
+			return "EXPR", false
+		}
+		args := namedChildren(n.ChildByFieldName("arguments", e.lang))
+		if len(args) == 0 {
+			return "EXPR", false
+		}
+		input, inputCertain := e.eval(args[0])
+		base, baseCertain := "", false
+		if len(args) > 1 {
+			base, baseCertain = e.eval(args[1])
+		}
+		return jsext.ResolveURLConstructor(input, inputCertain, base, baseCertain)
 	case "call_expression":
 		fn := n.ChildByFieldName("function", e.lang)
 		args := namedChildren(n.ChildByFieldName("arguments", e.lang))
@@ -752,6 +782,19 @@ func (e *extractor) collectLiterals(root *gotreesitter.Node) {
 		case "assignment_expression":
 			left := n.ChildByFieldName("left", e.lang)
 			if left == nil {
+				return
+			}
+			if jsext.IsNavigationAssignmentPath(e.memberPath(left)) {
+				value, certain := e.eval(n.ChildByFieldName("right", e.lang))
+				if urlLike(value) {
+					confidence := jsext.Certain
+					if !certain {
+						confidence = jsext.Template
+					}
+					e.out = append(e.out, jsext.Request{
+						URL: value, Method: "GET", Confidence: confidence, Evidence: jsext.EvidenceNavigation,
+					})
+				}
 				return
 			}
 			switch left.Type(e.lang) {
@@ -913,6 +956,25 @@ func (e *extractor) calleeOf(n *gotreesitter.Node) (obj, name string) {
 		return obj, propNode.Text(e.src)
 	}
 	return "", ""
+}
+
+func (e *extractor) memberPath(n *gotreesitter.Node) string {
+	if n == nil {
+		return ""
+	}
+	switch n.Type(e.lang) {
+	case "identifier":
+		return n.Text(e.src)
+	case "member_expression":
+		object := e.memberPath(n.ChildByFieldName("object", e.lang))
+		property := n.ChildByFieldName("property", e.lang)
+		if object == "" || property == nil {
+			return ""
+		}
+		return object + "." + property.Text(e.src)
+	default:
+		return ""
+	}
 }
 
 // walk 深度优先遍历所有节点（含未命名节点），沿路维护作用域上下文。

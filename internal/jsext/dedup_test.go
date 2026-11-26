@@ -14,3 +14,23 @@ func TestDedupPreservesRequestContracts(t *testing.T) {
 		t.Fatalf("lost contract or duplicated key order: %+v", got)
 	}
 }
+
+func TestDedupIncludesURLQueryParameterNames(t *testing.T) {
+	got := Dedup([]Request{{
+		URL:         "/api/search?q=EXPR&page=2&EXPR=ignored",
+		Method:      "GET",
+		QueryParams: []string{"page", "filter"},
+	}})
+	if len(got) != 1 {
+		t.Fatalf("got %d requests, want 1: %+v", len(got), got)
+	}
+	want := []string{"q", "page", "filter"}
+	if len(got[0].QueryParams) != len(want) {
+		t.Fatalf("query params = %v, want %v", got[0].QueryParams, want)
+	}
+	for i := range want {
+		if got[0].QueryParams[i] != want[i] {
+			t.Fatalf("query params = %v, want %v", got[0].QueryParams, want)
+		}
+	}
+}

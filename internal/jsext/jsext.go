@@ -11,6 +11,7 @@ package jsext
 
 import (
 	"encoding/json"
+	"net/url"
 	"sort"
 	"strings"
 	"unicode"
@@ -173,8 +174,13 @@ func Dedup(in []Request) []Request {
 		if r.Method == "" && explicit[r.URL] {
 			continue
 		}
-		query := append([]string(nil), r.QueryParams...)
-		sort.Strings(query)
+		query := URLQueryParams(r.URL)
+		for _, name := range r.QueryParams {
+			query = AddParam(query, name)
+		}
+		r.QueryParams = append([]string(nil), query...)
+		queryKey := append([]string(nil), query...)
+		sort.Strings(queryKey)
 		body := append([]string(nil), r.BodyParams...)
 		sort.Strings(body)
 		method := strings.ToUpper(r.Method)
@@ -183,7 +189,7 @@ func Dedup(in []Request) []Request {
 		}
 		jsonBody := append([]string(nil), r.JSONBodyParams...)
 		sort.Strings(jsonBody)
-		encoded, _ := json.Marshal([]any{r.URL, method, r.Kind, query, body, jsonBody})
+		encoded, _ := json.Marshal([]any{r.URL, method, r.Kind, queryKey, body, jsonBody})
 		key := string(encoded)
 		if index, ok := seen[key]; ok {
 			if out[index].Evidence == EvidenceDataLiteral && r.Evidence != EvidenceDataLiteral || out[index].Conditional && !r.Conditional && r.Evidence == EvidenceCall {
@@ -221,6 +227,69 @@ func JoinBaseURL(baseURL, endpoint string) string {
 		return endpoint
 	}
 	return strings.TrimRight(baseURL, "/") + "/" + strings.TrimLeft(endpoint, "/")
+}
+
+// IsURLConstructor reports whether a callee is the standard URL constructor in a known global context.
+func IsURLConstructor(object, name string) bool {
+	if name != "URL" {
+		return false
+	}
+	switch object {
+	case "", "window", "globalThis", "self":
+		return true
+	default:
+		return false
+	}
+}
+
+// ResolveURLConstructor statically resolves a URL constructor's input and optional base.
+func ResolveURLConstructor(input string, inputCertain bool, base string, baseCertain bool) (string, bool) {
+	parsedInput, err := url.Parse(input)
+	if err != nil || input == "" {
+		return "", false
+	}
+	if parsedInput.IsAbs() {
+		return parsedInput.String(), inputCertain
+	}
+	if baseCertain {
+		parsedBase, err := url.Parse(base)
+		if err != nil || !parsedBase.IsAbs() || parsedBase.Host == "" {
+			return "", false
+		}
+		return parsedBase.ResolveReference(parsedInput).String(), inputCertain
+	}
+	if strings.HasPrefix(input, "/") {
+		return input, inputCertain
+	}
+	return "", false
+}
+
+// IsNavigationAssignmentPath recognizes standard browser location assignment targets.
+func IsNavigationAssignmentPath(path string) bool {
+	for _, location := range []string{"location", "window.location", "document.location", "globalThis.location", "self.location"} {
+		if path == location || path == location+".href" {
+			return true
+		}
+	}
+	return false
+}
+
+// URLQueryParams returns distinct query parameter names in source order.
+func URLQueryParams(raw string) []string {
+	u, err := url.Parse(raw)
+	if err != nil || u.RawQuery == "" {
+		return nil
+	}
+	var params []string
+	for _, part := range strings.Split(u.RawQuery, "&") {
+		key, _, _ := strings.Cut(part, "=")
+		name, err := url.QueryUnescape(key)
+		if err != nil || name == "" || name == "EXPR" {
+			continue
+		}
+		params = AddParam(params, name)
+	}
+	return params
 }
 
 // IsSymbolKeyCall recognizes the global Symbol constructor and registry calls.

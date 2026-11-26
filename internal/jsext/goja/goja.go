@@ -479,13 +479,23 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 						}
 					}
 				}
+				if method == "" && strings.EqualFold(name, "ajax") {
+					method = "GET"
+				}
+			dataParams := e.objKeys(e.objField(args[0], "data"))
+			var queryParams, bodyParams []string
+			if strings.EqualFold(method, "GET") {
+				queryParams = dataParams
+			} else {
+				bodyParams = dataParams
+			}
 				conf := jsext.Certain
 				if !certain {
 					conf = jsext.Template
 				}
 				return jsext.Request{
 					URL: raw, Method: method,
-					BodyParams: e.objKeys(e.objField(args[0], "data")),
+					QueryParams: queryParams, BodyParams: bodyParams,
 					Confidence: conf,
 					Evidence:   evidence,
 				}, true
@@ -523,6 +533,9 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 
 	if method == "" {
 		method = e.methodOf(obj, name, args)
+	}
+	if method == "" && evidence == jsext.EvidenceNavigation {
+		method = "GET"
 	}
 	query, body := e.paramsOf(obj, name, args)
 
@@ -746,6 +759,19 @@ func (e *extractor) collectLiterals(root ast.Node) {
 	e.walkStatic(root, func(n any) {
 		switch v := n.(type) {
 		case *ast.AssignExpression:
+			if jsext.IsNavigationAssignmentPath(expressionPath(v.Left)) {
+				value, certain := e.eval(v.Right)
+				if urlLike(value) {
+					confidence := jsext.Certain
+					if !certain {
+						confidence = jsext.Template
+					}
+					e.out = append(e.out, jsext.Request{
+						URL: value, Method: "GET", Confidence: confidence, Evidence: jsext.EvidenceNavigation,
+					})
+				}
+				return
+			}
 			// 只认「赋值给 URL 语义的成员」：a.href / f.src / cfg.url。
 			// 不加这层会把打包器的 o.p = "/static/js/"（publicPath）
 			// 当成一个地址，凭空多出一条 /static/js/ 的 404。
@@ -821,6 +847,21 @@ func urlishMember(left ast.Expression) bool {
 	return false
 }
 
+func expressionPath(expression ast.Expression) string {
+	switch value := expression.(type) {
+	case *ast.Identifier:
+		return value.Name.String()
+	case *ast.DotExpression:
+		left := expressionPath(value.Left)
+		if left == "" {
+			return ""
+		}
+		return left + "." + value.Identifier.Name.String()
+	default:
+		return ""
+	}
+}
+
 // methodOf 从调用点推断 HTTP 方法。
 func (e *extractor) methodOf(obj, name string, args []ast.Expression) string {
 	lower := strings.ToLower(name)
@@ -866,6 +907,7 @@ func (e *extractor) methodOf(obj, name string, args []ast.Expression) string {
 				}
 			}
 		}
+		return "GET"
 	}
 	return ""
 }
@@ -999,6 +1041,17 @@ func (e *extractor) eval(n ast.Expression) (string, bool) {
 			}
 		}
 		return sb.String(), certain
+	case *ast.NewExpression:
+		obj, name := calleeOf(v.Callee)
+		if !jsext.IsURLConstructor(obj, name) || len(v.ArgumentList) == 0 {
+			break
+		}
+		input, inputCertain := e.eval(v.ArgumentList[0])
+		base, baseCertain := "", false
+		if len(v.ArgumentList) > 1 {
+			base, baseCertain = e.eval(v.ArgumentList[1])
+		}
+		return jsext.ResolveURLConstructor(input, inputCertain, base, baseCertain)
 	}
 	return "EXPR", false
 }
