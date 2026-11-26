@@ -126,6 +126,23 @@ func (f *Frontier) Push(raw string, base *url.URL) (*url.URL, bool) {
 	return f.enqueueLocked(u)
 }
 
+// PushWithContext registers a URL once while allowing callers to schedule
+// additional request contexts for an already-seen URL. The caller must
+// deduplicate those contexts after normalization. MaxSeen continues to count
+// unique URLs and still rejects a new URL after the limit is reached.
+func (f *Frontier) PushWithContext(raw string, base *url.URL) (*url.URL, bool) {
+	u, ok := f.Resolve(raw, base)
+	if !ok {
+		return nil, false
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, seen := f.seen[u.String()]; seen {
+		return u, true
+	}
+	return f.enqueueLocked(u)
+}
+
 // Resolve normalizes and checks a candidate without touching navigation state.
 // Discovery evidence must survive even when its destination was already queued.
 func (f *Frontier) Resolve(raw string, base *url.URL) (*url.URL, bool) {

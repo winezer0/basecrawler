@@ -42,7 +42,10 @@ func dispatchTaskKey(t task) string {
 	if t.responseInput {
 		return "\x00response\n" + responsePartition(t) + routeexec.ResponseKey("GET", t.url.String(), t.headers)
 	}
-	return t.url.String()
+	if len(t.headers) == 0 {
+		return t.url.String()
+	}
+	return routeexec.ResponseKey("GET", t.url.String(), t.headers)
 }
 
 // The response-input task supersedes an otherwise identical ordinary task.

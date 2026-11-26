@@ -91,3 +91,142 @@ xhr.send();
 		}
 	}
 }
+
+func TestSameURLWithDifferentStaticHeadersDispatchesBothContexts(t *testing.T) {
+	const source = `
+fetch("/api/shared", {headers: {"X-Request-Context": "first"}});
+fetch("/api/shared", {headers: {"X-Request-Context": "second"}});
+`
+	want := map[string]bool{"first": true, "second": true}
+	var mu sync.Mutex
+	received := make(map[string]int)
+	targetRequests := 0
+	totalRequests := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		totalRequests++
+		mu.Unlock()
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<script src="/app.js"></script>`)
+		case "/app.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, source)
+		case "/api/shared":
+			value := r.Header.Get("X-Request-Context")
+			mu.Lock()
+			targetRequests++
+			received[value]++
+			mu.Unlock()
+			w.Header().Set("Content-Type", "application/json")
+			if !want[value] {
+				w.WriteHeader(http.StatusBadRequest)
+			}
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.MaxDepth, opts.MaxURLs, opts.Concurrency = 2, 10, 1
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.RouteExec, opts.Deobfuscate, opts.DeobfExec = false, false, false
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	results, err := c.Crawl(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	gotTargetRequests, gotTotalRequests := targetRequests, totalRequests
+	gotReceived := map[string]int{"first": received["first"], "second": received["second"]}
+	mu.Unlock()
+	if gotTargetRequests != 2 || gotReceived["first"] != 1 || gotReceived["second"] != 1 {
+		t.Fatalf("target requests = %d, received contexts = %v; want one request per header context; results = %+v", gotTargetRequests, gotReceived, results)
+	}
+	if gotTotalRequests != 4 {
+		t.Fatalf("local HTTP requests = %d, want 4 (entry, script, two request contexts)", gotTotalRequests)
+	}
+	found := make(map[string]bool)
+	for _, result := range results {
+		if !strings.HasSuffix(result.URL, "/api/shared") {
+			continue
+		}
+		value := result.Headers["X-Request-Context"]
+		found[value] = true
+		if result.StatusCode != http.StatusOK {
+			t.Errorf("result for header context %q returned HTTP %d", value, result.StatusCode)
+		}
+	}
+	if !found["first"] || !found["second"] {
+		t.Errorf("results omitted a header context: found %v", found)
+	}
+}
+
+func TestStaticPOSTHeadersAreReportedWithoutReplayingPOST(t *testing.T) {
+	const source = `
+axios.post("/api/post", {item: 1}, {headers: {"X-Request-Context": "post"}});
+`
+	var mu sync.Mutex
+	var targetMethods []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<script src="/app.js"></script>`)
+		case "/app.js":
+			w.Header().Set("Content-Type", "application/javascript")
+			fmt.Fprint(w, source)
+		case "/api/post":
+			mu.Lock()
+			targetMethods = append(targetMethods, r.Method)
+			mu.Unlock()
+			w.WriteHeader(http.StatusNoContent)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.MaxDepth, opts.MaxURLs, opts.Concurrency = 2, 10, 1
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.FollowFormActions = false
+	opts.RouteExec, opts.Deobfuscate, opts.DeobfExec = false, false, false
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	results, err := c.Crawl(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	mu.Lock()
+	methods := append([]string(nil), targetMethods...)
+	mu.Unlock()
+	if len(methods) != 0 {
+		t.Fatalf("non-GET interface was replayed with methods %v", methods)
+	}
+	found := false
+	for _, result := range results {
+		if !strings.HasSuffix(result.URL, "/api/post") || result.Method != http.MethodPost {
+			continue
+		}
+		found = true
+		if result.Confidence != "interface" || result.StatusCode != 0 || result.Headers["X-Request-Context"] != "post" {
+			t.Errorf("POST interface result = %+v", result)
+		}
+	}
+	if !found {
+		t.Fatalf("POST interface was not reported: %+v", results)
+	}
+}

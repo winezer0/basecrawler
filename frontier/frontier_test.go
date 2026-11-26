@@ -50,6 +50,24 @@ func TestNormalize(t *testing.T) {
 	}
 }
 
+func TestPushWithContextAllowsSeenURLButStillEnforcesMaxSeen(t *testing.T) {
+	f := New(Options{Scope: Any, MaxSeen: 1})
+	base := mustURL(t, "https://example.test/")
+
+	if _, ok := f.Push("/api/shared", base); !ok {
+		t.Fatal("first URL was rejected")
+	}
+	if _, ok := f.PushWithContext("/api/shared", base); !ok {
+		t.Fatal("a request context for an existing URL was rejected")
+	}
+	if _, ok := f.PushWithContext("/api/new", base); ok {
+		t.Fatal("a new URL bypassed MaxSeen")
+	}
+	if got := f.Len(); got != 1 {
+		t.Fatalf("frontier length = %d, want unique URL count 1", got)
+	}
+}
+
 func TestNormalizeEmptyPath(t *testing.T) {
 	u, ok := Normalize("https://example.com", nil)
 	if !ok || u.Path != "/" {
