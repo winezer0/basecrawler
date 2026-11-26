@@ -40,7 +40,7 @@ globalThis.Request = class Request {
     options=options||{};
     if(input instanceof URL)input=input.href;
     if(input instanceof Request) {
-      this.url=input.url;this.method=input.method;this.headers=new Headers(input.headers);this.signal=input.signal;
+      this.url=input.url;this.method=input.method;this.headers=new Headers(input.headers);this.signal=input.signal;this.__body=input.__body;
     } else {
       if(typeof input!=="string")throw new TypeError("unsupported request target");
       this.url=input;this.method="GET";this.headers=new Headers();
@@ -48,6 +48,7 @@ globalThis.Request = class Request {
     if(options.method!==undefined)this.method=String(options.method).toUpperCase();
     if(options.headers!==undefined)this.headers=new Headers(options.headers);
     if(options.signal!==undefined)this.signal=options.signal;
+    if(options.body!==undefined)this.__body=options.body;
     if(this.signal!=null&&!(this.signal instanceof AbortSignal))throw new TypeError("invalid request signal");
   }
   clone() {return new Request(this);}

@@ -276,6 +276,19 @@ func fromPlain(r basecrawler.Result, cfg Config, src ValueSource) TestRequest {
 	for k, v := range r.Headers {
 		tr.Headers[k] = v
 	}
+	if r.Confidence == "template" {
+		if parsed, err := url.Parse(r.URL); err == nil && strings.Contains(parsed.Path, "EXPR") &&
+			strings.Trim(strings.ReplaceAll(parsed.Path, "EXPR", ""), "/") == "" {
+			tr.UnresolvedReason = "anonymous path expression has no literal route context"
+			return tr
+		}
+	}
+	if r.Evidence == "executed-request-call" && r.RequestBody != nil {
+		tr.Body = *r.RequestBody
+		tr.Notes = append(tr.Notes, "Observed runtime text payload preserved without replacement")
+		applyAuth(&tr, cfg)
+		return tr
+	}
 	tr.URL, tr.UnresolvedReason = fillURLTemplate(tr.URL, src)
 	if r.Source == "sourcemap:content" && r.Attribute == "api-literal" {
 		tr.Notes = append(tr.Notes, "GET probe inferred from an API path literal; source method is unknown")

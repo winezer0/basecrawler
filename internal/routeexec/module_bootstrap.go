@@ -14,6 +14,9 @@ import (
 // Only an entry actually observed in this document can replay its scripts;
 // arbitrary downloaded dependencies must not inherit unrelated page code.
 func installModuleDocumentBootstrap(vm *goja.Runtime, opts ExecOptions) error {
+	if opts.SourceURL == opts.DocumentURL+"#basecrawler-html-classic-entry" {
+		return installClassicDocumentBootstrap(vm, opts)
+	}
 	if len(opts.DocumentHTML) == 0 {
 		return nil
 	}

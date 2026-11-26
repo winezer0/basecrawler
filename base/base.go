@@ -37,6 +37,8 @@ type Request struct {
 	DefaultQuery *string
 	// Headers belong to the discovered request, not to global crawler options.
 	Headers map[string]string
+	// RequestBody is a bounded text payload observed during actual execution.
+	RequestBody *string
 }
 
 // NewRequest 是 Request 的语法糖：多数解析器只填 Raw / Method / Source 三件套。

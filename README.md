@@ -325,7 +325,7 @@ CLI 的 `-h` 把这些开关统一收在 `Active actions` 分组下。
 | 简单 DOM、事件、固定像素定位和响应驱动 JS 请求 | 有界支持 | 保留明确定位盒与 IntersectionObserver；普通流/Flex/Grid、字体测量、ResizeObserver 已移除 |
 | 依赖完整布局、水合及复杂交互的 RSC 预取链 | **无浏览器模式难以完整实现，当前未通过验收** | **建议使用 Browcrawler 浏览器方案补充**；本轮停止追加字体、文字整形及布局兼容扩展 |
 
-冻结 Next Docs 的 18 个 RSC 目标：Katana 无浏览器 0/18，Katana 浏览器 18/18（记录 HTTP 200）；两种模式均发现对应的 17 个普通页面链接。Basecrawler 本轮 q 修复没有增加有效 URL，不能标记完整框架覆盖。Katana 冻结记录与保存页面的部署不同且缺少响应正文，精确哈希差异与有效响应覆盖不能混为一谈。Browcrawler 补充路径已于 2026-11-24 使用配置的 Obscura 实测：本地样例合并覆盖通过，但公网 Next Docs 单页未录到 RSC 请求，尚不能认定已补齐该缺口。
+冻结 Next Docs 的 18 个 RSC 目标：Katana 无浏览器 0/18，Katana 浏览器 18/18（记录 HTTP 200）；两种模式均发现对应的 17 个普通页面链接。Basecrawler 的 q 修复没有增加有效 URL，不能标记完整框架覆盖。冻结记录与保存页面的部署不同且缺少响应正文，历史 18 项精确哈希仍不标记通过。修正生产采集代理后，Obscura 公网单页已记录 39 个不同 RSC URL。2026-11-26 同构建本地对照中，Browcrawler 覆盖 Katana headless 的全部 4 个 RSC 请求变体，保留 Rsc 请求头和 text/x-component 正文；Basecrawler 尚缺这 4 项。
 
 实验收缩保留已独立验证的通用执行、DOM、样式、观察器和响应输入能力；移除源码探针注入、旧内联脚本选择对照和未使用的转译导出。Basecrawler 公共 CLI/API 与 testfill 行为不变。离线重放工具移除 --probe-manifest、--include-inline-scripts/--no-include-inline-scripts，始终与生产入口一样保留实际 classic 内联脚本；历史带探针报告仅供追溯。
 
@@ -864,3 +864,16 @@ Next 独立矩阵 7/7、上下文矩阵 5/5 通过；835 个 Nuxt 冻结非请�
 - Browcrawler 差异定位：旧比较脚本强制 --upstream none，而独立成功实验使用本机代理。修复工具参数透传：默认保留配置，可用 --browser-upstream 显式选择代理或 none。未修改浏览器核心来掩盖网络差异。相同本机代理下，2 秒与 25 秒 settle 均录到 39 个不同 RSC URL、41 条 HTTP 200 响应；延长等待本例没有增加覆盖。修正脚本的生产扫描耗时 29.824 秒，41 条均为 text/x-component 且保存正文，关闭 Basecrawler 引导。不同部署的历史 18 项精确哈希验收仍不据此关闭。
 - 验证：Basecrawler 相关三包 578 项、Browcrawler 相关三包 52 项、Python 两模块 16 项通过；未执行 workspace 全量，未重扫 Katana。完整证据：artifacts/crawler-comparison/bounded-execution-production-20261124/verification.json。单轮耗时含测试并发影响，不当作稳定性能倍率。
 - 保留边界：Nuxt 的 6 项布局待输入及未来定时任务、Next 的 2 项布局待输入仍如实报告 limited；金集覆盖通过，完整水合与跨站全面覆盖不等同于通过。布局、字体和 ResizeObserver 模拟未恢复。
+
+
+### 普通页面脚本与执行请求体（2026-11-26）
+
+无模块签名的普通页面脚本也可以作为有界执行入口：只执行当前 HTML 中实际出现的同步/defer classic 脚本，沿用真实 DOM、正常作用域下载和响应重放。脚本共享全局环境，defer 保持相对顺序；缺少外部输入时先暂停，不伪造初始化。模块和已有 Turbopack 入口保持原有路径，不复制文档快照。async classic 脚本的完整调度不在本轮支持范围。
+
+结果新增可选 request_body 字段，保留实际 fetch/Request/clone 或 XHR.send 产生的文本请求体及显式请求头，最多 64 KiB。空串与未知分别记录；超限有诊断。testfill 对 executed-request-call 的已知请求体按原值发送，不用示例值替换响应 token；静态参数填充和每接口默认最多 3 个不同用例保持。二进制、Blob 和流式请求体未声明支持。
+
+纯运行时双路径样例中，Basecrawler 两组均从 0/7 提升到 5/7，点击、二级菜单、分页、响应链和延迟调用已通过服务端 token/header/body 校验；两项滚动仍缺失。Browcrawler 与 Katana headless 均为 7/7，Katana hybrid 为 2/7，Katana standard 为 0/7。完全未知的匿名路径已跳过发送；每组错误 POST 为 0，仍有 3 次已知端点的无效查询枚举（400），与 URL 误解析分别记录。未恢复字体、Flex/Grid、ResizeObserver。
+
+证据：artifacts/crawler-comparison/runtime-proof-accepted-20261126/；框架复验 artifacts/crawler-comparison/katana-base-final-20261126/ 仍为 Nuxt 9/9、React 8/8、Next 8/8。覆盖通过不代表完整水合和全部 Katana 能力通过。
+
+匿名 EXPR 整段路径没有固定路由锚点时保留未解析并跳过发送；带固定前缀和具名根路由参数仍可填充。

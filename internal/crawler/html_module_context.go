@@ -17,6 +17,8 @@ func (c *Crawler) rememberHTMLModuleEntry(doc *html.Node, res *fetcher.Response,
 		return
 	}
 	var scripts []string
+	classic := false
+	asyncExternal := false
 	seen := map[string]bool{}
 	var visit func(*html.Node)
 	visit = func(n *html.Node) {
@@ -25,20 +27,29 @@ func (c *Crawler) rememberHTMLModuleEntry(doc *html.Node, res *fetcher.Response,
 		}
 		if n.Type == html.ElementNode && n.Data == "script" {
 			var kind, src string
+			async, nomodule := false, false
 			for _, a := range n.Attr {
 				switch a.Key {
 				case "type":
-					kind = strings.TrimSpace(a.Val)
+					kind = strings.ToLower(strings.TrimSpace(a.Val))
 				case "src":
 					src = a.Val
+				case "async":
+					async = true
+				case "nomodule":
+					nomodule = true
 				}
 			}
+			asyncExternal = asyncExternal || async && src != ""
 			if kind == "module" && src != "" {
 				if u, ok := c.frontier.Resolve(src, baseURL); ok && !seen[u.String()] {
 					seen[u.String()] = true
 					literal, _ := json.Marshal(u.String())
 					scripts = append(scripts, "import "+string(literal)+";")
 				}
+			}
+			if !async && !nomodule && (kind == "" || kind == "text/javascript" || kind == "application/javascript") {
+				classic = true
 			}
 			return
 		}
@@ -47,11 +58,24 @@ func (c *Crawler) rememberHTMLModuleEntry(doc *html.Node, res *fetcher.Response,
 		}
 	}
 	visit(doc)
-	if len(scripts) == 0 {
+	classicEntry := len(scripts) == 0 && classic && !asyncExternal
+	if classicEntry {
+		c.mu.Lock()
+		_, existing := c.moduleBodies[res.URL.String()+"#basecrawler-turbopack-bootstrap"]
+		c.mu.Unlock()
+		if existing {
+			return // Retain the already observed execution entry and its snapshot.
+		}
+	}
+	if len(scripts) == 0 && !classicEntry {
 		return
 	}
 	t.documentURL, t.documentBase, t.documentHTML = res.URL, baseURL, res.Body
 	key := res.URL.String() + "#basecrawler-html-module-entry"
+	if classicEntry {
+		key = res.URL.String() + "#basecrawler-html-classic-entry"
+		scripts = []string{"export const documentEntry = true;"}
+	}
 	c.rememberModuleBody(key, []byte(strings.Join(scripts, "\n")), t)
 	c.mu.Lock()
 	defer c.mu.Unlock()

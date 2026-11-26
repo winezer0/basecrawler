@@ -54,6 +54,8 @@ type Result struct {
 	ContentType string            `json:"content_type,omitempty"`
 	Referer     string            `json:"referer,omitempty"`
 	Headers     map[string]string `json:"headers,omitempty"`
+	// RequestBody preserves an actual executed text payload; nil means unknown.
+	RequestBody *string `json:"request_body,omitempty"`
 
 	// Confidence is empty for a directly testable URL; template/interface/clue
 	// identify route shapes, non-GET endpoints, and informational hints.

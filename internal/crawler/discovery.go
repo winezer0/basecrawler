@@ -34,11 +34,12 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 		Depth: depth, Kind: r.Kind, Confidence: confidence, Evidence: r.Evidence, Conditional: r.Conditional, Tag: r.Tag, Attribute: r.Attribute,
 		Params: r.Params, JSONBodyParams: r.JSONBodyParams, ParamValues: r.ParamValues}
 	result.Headers = maps.Clone(r.Headers)
+	result.RequestBody = r.RequestBody
 	params := append([]string(nil), r.Params...)
 	sort.Strings(params)
 	body := append([]string(nil), r.JSONBodyParams...)
 	sort.Strings(body)
-	key, _ := json.Marshal([]any{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute, r.Evidence, params, body, r.ParamValues, result.Headers, confidence, r.Conditional})
+	key, _ := json.Marshal([]any{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute, r.Evidence, params, body, r.ParamValues, result.Headers, result.RequestBody, confidence, r.Conditional})
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	if c.discoveries == nil {

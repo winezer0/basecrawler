@@ -82,6 +82,11 @@ func generateInterfaceCases(results []basecrawler.Result, cfg Config) []TestRequ
 	// discovery of the same endpoint. Preserve stable order within each class.
 	for _, group := range groups {
 		sort.SliceStable(group.results, func(i, j int) bool {
+			iObserved := group.results[i].Evidence == "executed-request-call" && group.results[i].RequestBody != nil
+			jObserved := group.results[j].Evidence == "executed-request-call" && group.results[j].RequestBody != nil
+			if iObserved != jObserved {
+				return iObserved
+			}
 			return len(group.results[i].JSONBodyParams) > 0 && len(group.results[j].JSONBodyParams) == 0
 		})
 	}

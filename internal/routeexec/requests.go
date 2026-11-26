@@ -101,6 +101,10 @@ globalThis.fetch = function(target, options) {
       options&&options.headers!==undefined?options.headers:target.headers);
   } else if(typeof target==="string")record=__captureRequest(options&&options.method,target,options&&options.headers);
   if(record&&signal)__onAbort(signal,()=>{record.Cancelled=true;});
+  var body=options&&options.body!==undefined?options.body:target instanceof Request?target.__body:undefined;
+  if(record&&typeof body==="string") {
+    if(body.length<=65536)record.RequestBody=body;else __captureRequestLimited=true;
+  }
   if(typeof __observedDocumentFetch!=="undefined"&&__observedDocumentFetch)return __observedFetchResult(record,signal);
   return __stub;
 };
@@ -108,7 +112,7 @@ globalThis.window.fetch=globalThis.self.fetch=globalThis.fetch;
 globalThis.XMLHttpRequest = function(){this.__headers={};};
 globalThis.XMLHttpRequest.prototype.open=function(method,target){this.__method=method;this.__target=target;};
 globalThis.XMLHttpRequest.prototype.setRequestHeader=function(name,value){this.__headers[String(name)]=String(value);};
-globalThis.XMLHttpRequest.prototype.send=function(){__captureRequest(this.__method,this.__target,this.__headers);};
+globalThis.XMLHttpRequest.prototype.send=function(body){var r=__captureRequest(this.__method,this.__target,this.__headers);if(r&&typeof body==="string"){if(body.length<=65536)r.RequestBody=body;else __captureRequestLimited=true;}};
 globalThis.window.XMLHttpRequest=globalThis.XMLHttpRequest;
 globalThis.location.assign=function(target){__captureRequest("GET",target,undefined,"navigation");};
 globalThis.location.replace=function(target){__captureRequest("GET",target,undefined,"navigation");};
@@ -134,6 +138,12 @@ func capturedRequests(vm *goja.Runtime, opts ExecOptions) []base.Request {
 	var out []base.Request
 	seen := map[string]bool{}
 	for _, request := range requests {
+		if request.RequestBody != nil && len(*request.RequestBody) > 65536 {
+			request.RequestBody = nil
+			if opts.OnLimit != nil {
+				opts.OnLimit("request_capture_limit")
+			}
+		}
 		u, err := url.Parse(request.Raw)
 		if err != nil || request.Raw == "" || strings.ContainsAny(request.Raw, "\r\n") || u.User != nil || (u.Scheme != "" && u.Scheme != "http" && u.Scheme != "https") {
 			continue
@@ -165,7 +175,8 @@ func capturedRequests(vm *goja.Runtime, opts ExecOptions) []base.Request {
 			request.Kind = "rsc"
 		}
 		encoded, _ := json.Marshal(request.Headers)
-		key := request.Method + " " + request.Raw + " " + string(encoded) + " " + request.Kind
+		payload, _ := json.Marshal(request.RequestBody)
+		key := request.Method + " " + request.Raw + " " + string(encoded) + " " + request.Kind + " " + string(payload)
 		if seen[key] {
 			continue
 		}
