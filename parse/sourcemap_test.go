@@ -264,6 +264,23 @@ func TestFromSourceMapResolvesNestedHelperAndQueryParams(t *testing.T) {
 	t.Fatalf("nested imported request helper was not resolved: %+v", got)
 }
 
+func TestFromSourceMapResolvesImportedHelperWithNonFirstURLParameter(t *testing.T) {
+	body := sourceMapMultiModuleBody(t, map[string]string{
+		"src/page.ts":   `import { load } from "./loader"; load({page: 3}, "/api/search");`,
+		"src/loader.ts": `export function load(query, path) { return axios.get(path, {params: query}); }`,
+	})
+	got := FromSourceMapWithOptionsAndLimits(body, Options{JSMode: JSModeAST, JSExtract: jsast.Auto}, nil)
+	for _, req := range got {
+		if req.Raw == "/api/search" && req.Method == "GET" && req.Evidence == "request-call" {
+			if len(req.Params) != 1 || req.Params[0] != "page" {
+				t.Fatalf("query parameters were not preserved for a non-first URL argument: %+v", req)
+			}
+			return
+		}
+	}
+	t.Fatalf("imported request helper with a non-first URL argument was not resolved: %+v", got)
+}
+
 func TestFromSourceMapBindsConfiguredClientInsideImportedHelper(t *testing.T) {
 	body := sourceMapMultiModuleBody(t, map[string]string{
 		"src/page.ts":   `import { load } from "./api"; load("/orders");`,
@@ -289,6 +306,23 @@ func TestFromSourceMapDoesNotTreatApplicationGetAsNetworkSink(t *testing.T) {
 		if req.Raw == "/api/display-label" || req.Evidence == "call-candidate" {
 			t.Fatalf("application data lookup was misclassified as a request: %+v", req)
 		}
+	}
+}
+
+func TestFromSourceMapDoesNotTreatGenericClientNamesAsNetworkSinks(t *testing.T) {
+	for _, receiver := range []string{"api", "client"} {
+		t.Run(receiver, func(t *testing.T) {
+			body := sourceMapMultiModuleBody(t, map[string]string{
+				"src/page.ts":   `import { label } from "./labels"; label("/api/display-label");`,
+				"src/labels.ts": `export function label(path) { return ` + receiver + `.get(path); }`,
+			})
+			got := FromSourceMapWithOptionsAndLimits(body, Options{JSMode: JSModeAST, JSExtract: jsast.Auto}, nil)
+			for _, req := range got {
+				if req.Raw == "/api/display-label" && req.Evidence == "request-call" {
+					t.Fatalf("ordinary %s.get helper was misclassified as a network sink: %+v", receiver, req)
+				}
+			}
+		})
 	}
 }
 

@@ -147,15 +147,19 @@ func (x *sourceMapExtractor) parse(body []byte, opts Options, depth int) {
 		}
 		var helperRequests []base.Request
 		if !strings.EqualFold(path.Ext(sourceName), ".css") {
+			hasCallCandidate := false
 			for _, req := range reqs {
 				if req.Evidence == "call-candidate" {
-					if !helperModulesBuilt {
-						helperModules = sourceMapHelperModules(doc, clientModules)
-						helperModulesBuilt = true
-					}
-					helperRequests = sourceMapResolveImportedHelpers(sourceName, []byte(*content), reqs, opts, helperModules, helperBudget)
+					hasCallCandidate = true
 					break
 				}
+			}
+			if hasCallCandidate || sourceMapHasStaticImports([]byte(*content)) {
+				if !helperModulesBuilt {
+					helperModules = sourceMapHelperModules(doc, clientModules)
+					helperModulesBuilt = true
+				}
+				helperRequests = sourceMapResolveImportedHelpers(sourceName, []byte(*content), reqs, opts, helperModules, helperBudget)
 			}
 		}
 		for _, req := range reqs {

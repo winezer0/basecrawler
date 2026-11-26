@@ -2,6 +2,7 @@ package parse
 
 import (
 	"path"
+	"sort"
 	"strconv"
 	"strings"
 
@@ -34,16 +35,21 @@ func sourceMapResolveHelperCalls(module *sourceMapHelperModule, src []byte, star
 			continue
 		}
 		_, target, fn, resolved := sourceMapResolveHelperExport(module.name, ref, modules, make(map[string]bool), 0)
-		if !resolved || !sourceMapHelperParameterReachesNetwork(target, fn, 0, modules, make(map[string]bool)) {
+		if !resolved {
 			continue
 		}
-		probe := sourceMapHelperProbe(src, call, baseline, opts, module.imports)
-		if len(probe) == 0 {
-			continue
-		}
-		budget.calls++
-		for _, candidate := range probe {
-			out = append(out, sourceMapResolveHelperTarget(module.name, ref, call.args, candidate, opts, modules, budget, stack)...)
+		for _, urlParamIndex := range sourceMapHelperNetworkParameters(target, fn, modules) {
+			if budget.calls >= maxSourceMapHelperCalls || urlParamIndex >= len(call.args) {
+				break
+			}
+			probe := sourceMapHelperProbe(src, call, urlParamIndex, baseline, opts, module.imports)
+			if len(probe) == 0 {
+				continue
+			}
+			budget.calls++
+			for _, candidate := range probe {
+				out = append(out, sourceMapResolveHelperTarget(module.name, ref, call.args, urlParamIndex, candidate, opts, modules, budget, stack)...)
+			}
 		}
 	}
 	return out
@@ -83,7 +89,7 @@ func sourceMapHelperCalls(src []byte, imports map[string]sourceMapHelperRef, sta
 			continue
 		}
 		args, ranges := sourceMapCallArguments(ts, src, open, close)
-		out = append(out, sourceMapHelperCall{local: local, start: int(ts[i].Start), end: int(ts[i].End), args: args, argRanges: ranges})
+		out = append(out, sourceMapHelperCall{local: local, start: int(ts[i].Start), callEnd: int(ts[close].End), args: args, argRanges: ranges})
 		i = close
 	}
 	return out
@@ -124,8 +130,8 @@ func sourceMapCallArguments(ts []Token, src []byte, open, close int) ([]string, 
 	return args, ranges
 }
 
-func sourceMapHelperProbe(src []byte, call sourceMapHelperCall, baseline []base.Request, opts Options, imports map[string]sourceMapHelperRef) []base.Request {
-	if len(call.args) == 0 || call.args[0] == "" {
+func sourceMapHelperProbe(src []byte, call sourceMapHelperCall, urlParamIndex int, baseline []base.Request, opts Options, imports map[string]sourceMapHelperRef) []base.Request {
+	if urlParamIndex < 0 || urlParamIndex >= len(call.args) || strings.TrimSpace(call.args[urlParamIndex]) == "" || call.callEnd <= call.start {
 		return nil
 	}
 	sink := ""
@@ -138,10 +144,13 @@ func sourceMapHelperProbe(src []byte, call sourceMapHelperCall, baseline []base.
 	if sink == "" {
 		return nil
 	}
-	probeSrc := make([]byte, 0, len(src)+len(sink)-len(call.local))
+	probeSrc := make([]byte, 0, len(src)+len(sink)+len(call.args[urlParamIndex])+2-(call.callEnd-call.start))
 	probeSrc = append(probeSrc, src[:call.start]...)
 	probeSrc = append(probeSrc, sink...)
-	probeSrc = append(probeSrc, src[call.end:]...)
+	probeSrc = append(probeSrc, '(')
+	probeSrc = append(probeSrc, call.args[urlParamIndex]...)
+	probeSrc = append(probeSrc, ')')
+	probeSrc = append(probeSrc, src[call.callEnd:]...)
 	probeOpts := opts
 	probeOpts.Limits = nil
 	probed := FromJS(string(probeSrc), probeOpts)
@@ -189,7 +198,7 @@ func sourceMapHelperRequestKey(req base.Request) string {
 	return req.Raw + "\x00" + req.Method + "\x00" + strings.Join(req.Params, "\x00") + "\x00" + strings.Join(req.JSONBodyParams, "\x00") + "\x00" + req.Kind
 }
 
-func sourceMapResolveHelperTarget(from string, ref sourceMapHelperRef, args []string, candidate base.Request, opts Options, modules map[string]*sourceMapHelperModule, budget *sourceMapHelperBudget, stack map[string]bool) []base.Request {
+func sourceMapResolveHelperTarget(from string, ref sourceMapHelperRef, args []string, urlParamIndex int, candidate base.Request, opts Options, modules map[string]*sourceMapHelperModule, budget *sourceMapHelperBudget, stack map[string]bool) []base.Request {
 	if stack == nil {
 		stack = make(map[string]bool)
 	}
@@ -197,10 +206,10 @@ func sourceMapResolveHelperTarget(from string, ref sourceMapHelperRef, args []st
 		return nil
 	}
 	targetName, target, fn, ok := sourceMapResolveHelperExport(from, ref, modules, make(map[string]bool), 0)
-	if !ok || fn == nil || len(fn.params) == 0 || candidate.Raw == "" {
+	if !ok || fn == nil || urlParamIndex < 0 || urlParamIndex >= len(fn.params) || candidate.Raw == "" {
 		return nil
 	}
-	if !sourceMapHelperParameterReachesNetwork(target, fn, 0, modules, make(map[string]bool)) {
+	if !sourceMapHelperParameterReachesNetwork(target, fn, urlParamIndex, modules, make(map[string]bool)) {
 		return nil
 	}
 	key := targetName + "\x00" + fn.name
@@ -213,13 +222,13 @@ func sourceMapResolveHelperTarget(from string, ref sourceMapHelperRef, args []st
 	baseOpts := opts
 	baseOpts.Limits = nil
 	baseline := FromJS(string(target.src), baseOpts)
-	urlOnly, replaced := sourceMapSubstituteHelper(target, fn, args, candidate, true)
+	urlOnly, replaced := sourceMapSubstituteHelper(target, fn, args, urlParamIndex, candidate, true)
 	if !replaced {
 		return nil
 	}
 	urlRequests := FromJS(string(urlOnly), baseOpts)
 	proof := sourceMapNewRequestCalls(baseline, urlRequests)
-	allParams, _ := sourceMapSubstituteHelper(target, fn, args, candidate, false)
+	allParams, _ := sourceMapSubstituteHelper(target, fn, args, urlParamIndex, candidate, false)
 	resolved := FromJS(string(allParams), baseOpts)
 	newRequests := sourceMapNewRequestCalls(baseline, resolved)
 	clientContext := target.clientMap
@@ -264,7 +273,7 @@ func sourceMapHelperMatchesProof(req base.Request, proof []base.Request) bool {
 	return false
 }
 
-func sourceMapSubstituteHelper(module *sourceMapHelperModule, fn *sourceMapHelperFunction, args []string, candidate base.Request, urlOnly bool) ([]byte, bool) {
+func sourceMapSubstituteHelper(module *sourceMapHelperModule, fn *sourceMapHelperFunction, args []string, urlParamIndex int, candidate base.Request, urlOnly bool) ([]byte, bool) {
 	if module == nil || fn == nil || fn.bodyStart < 0 || fn.bodyEnd > len(module.src) || fn.bodyStart > fn.bodyEnd {
 		return nil, false
 	}
@@ -276,12 +285,12 @@ func sourceMapSubstituteHelper(module *sourceMapHelperModule, fn *sourceMapHelpe
 	var replacements []replacement
 	urlReplaced := false
 	for paramIndex, name := range fn.params {
-		if urlOnly && paramIndex != 0 {
+		if urlOnly && paramIndex != urlParamIndex {
 			continue
 		}
 		var value string
 		switch {
-		case paramIndex == 0:
+		case paramIndex == urlParamIndex:
 			value = strconv.Quote(candidate.Raw)
 		case paramIndex < len(args) && sourceMapSafeArgument(args[paramIndex]):
 			value = args[paramIndex]
@@ -296,7 +305,7 @@ func sourceMapSubstituteHelper(module *sourceMapHelperModule, fn *sourceMapHelpe
 				return nil, false
 			}
 			replacements = append(replacements, replacement{start: int(token.Start), end: int(token.End), value: value})
-			if paramIndex == 0 {
+			if paramIndex == urlParamIndex {
 				urlReplaced = true
 			}
 		}
@@ -307,6 +316,7 @@ func sourceMapSubstituteHelper(module *sourceMapHelperModule, fn *sourceMapHelpe
 	if len(replacements) == 0 {
 		return nil, false
 	}
+	sort.Slice(replacements, func(i, j int) bool { return replacements[i].start < replacements[j].start })
 	var out strings.Builder
 	out.Grow(len(src) + len(replacements)*16)
 	position := 0

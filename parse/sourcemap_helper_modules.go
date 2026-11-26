@@ -44,7 +44,7 @@ type sourceMapHelperModule struct {
 type sourceMapHelperCall struct {
 	local     string
 	start     int
-	end       int
+	callEnd   int
 	args      []string
 	argRanges [][2]int
 }
@@ -98,6 +98,16 @@ func sourceMapModuleName(name string) string {
 		return ""
 	}
 	return path.Clean(name)
+}
+
+func sourceMapHasStaticImports(src []byte) bool {
+	ts := literalTokens(src)
+	for i := 0; i+1 < len(ts); i++ {
+		if ts[i].Text(src) == "import" && ts[i+1].Text(src) != "(" && ts[i+1].Text(src) != "." {
+			return true
+		}
+	}
+	return false
 }
 
 func parseSourceMapHelperFunctions(module *sourceMapHelperModule) {

@@ -6,6 +6,19 @@ import (
 	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
+func sourceMapHelperNetworkParameters(module *sourceMapHelperModule, fn *sourceMapHelperFunction, modules map[string]*sourceMapHelperModule) []int {
+	if fn == nil {
+		return nil
+	}
+	var indexes []int
+	for index := range fn.params {
+		if sourceMapHelperParameterReachesNetwork(module, fn, index, modules, make(map[string]bool)) {
+			indexes = append(indexes, index)
+		}
+	}
+	return indexes
+}
+
 func sourceMapHelperParameterReachesNetwork(module *sourceMapHelperModule, fn *sourceMapHelperFunction, paramIndex int, modules map[string]*sourceMapHelperModule, visited map[string]bool) bool {
 	if module == nil || fn == nil || paramIndex < 0 || paramIndex >= len(fn.params) || len(visited) >= maxSourceMapHelperDepth {
 		return false
@@ -138,7 +151,7 @@ func sourceMapHelperHTTPClient(name string, module *sourceMapHelperModule) bool 
 		return true
 	}
 	switch name {
-	case "axios", "$", "jquery", "http", "request", "client", "api", "req":
+	case "axios", "$", "jquery", "http":
 		return true
 	default:
 		return false
