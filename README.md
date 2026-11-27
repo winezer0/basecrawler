@@ -121,12 +121,11 @@ testfill 生成测试请求时默认把这些静态值替换为占位测试值�
 从脚本源码里捞绝对 URL、引号包裹的绝对路径、相对路径。
 文件末尾的 `//# sourceMappingURL=` 声明会作为 `source` 单独输出并抓取
 （本身是 `.map` 时，其中的 `sources` 也一并提取）。
-CSS 由专用解析器提取 `url(...)` 引用。样式表会被抓取和解析，但 CSS URL 本身不作为 API 结果输出；
-JS 与 CSS 的 source map 声明都可触发解析，`.map` 文件也独立识别，不依赖 CSS。
+CSS URL（包括带查询参数的 `.css` 路径）会进入 discovery 记录，但请求调度和最终结果都按后缀过滤；因此外部 CSS 正文中的 `url(...)`、`@import` 与 CSS source map 不会被递归提取。HTML 内联样式仍由专用解析器提取 `url(...)` 引用。JS source map 声明仍可触发解析，`.map` 文件也独立识别。
 
 **静态资源后缀过滤**
 爬虫在统一入队边界复用 `base.IsStaticAsset` 后缀表，过滤发现的图片、字体、音视频、压缩包和文档等低价值资源，避免它们占用抓取与 `MaxSeen` 配额；结果出口也有统一过滤。JS/JSON 字符串提取器沿用同一判定。
-公开的 `parse.ParseHTML` 和 `parse.ParseCSS` 保持完整引用提取语义；静态后缀过滤属于爬虫调度策略。CSS 仍作为解析输入，`.map`、`.js` 和 `.json` 不在静态资源表中。
+公开的 `parse.ParseHTML` 和 `parse.ParseCSS` 保持完整引用提取语义；CSS 请求后缀过滤属于爬虫调度策略。`.map`、`.js` 和 `.json` 不在静态资源表中。
 `--no-noise-filter` 仍只关闭 JS AST 来源的路径噪音规则，不会关闭静态资源后缀过滤。
 
 **ESM 部署形态（`<script type="importmap">`）**
