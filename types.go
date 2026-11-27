@@ -41,7 +41,7 @@ const (
 	KindCSPReport = "csp-report"
 )
 
-// Result describes a discovered URL or endpoint.
+// Result describes a crawl result, which may be a fetched response or an unfetched clue.
 type Result struct {
 	URL         string            `json:"url"`
 	Method      string            `json:"method,omitempty"`
@@ -79,6 +79,27 @@ type Result struct {
 	APIBaseURL      string `json:"api_base_url,omitempty"`
 	APIBaseEvidence string `json:"api_base_evidence,omitempty"`
 	OriginalURL     string `json:"original_url,omitempty"`
+}
+
+// Discovery describes one source edge before request scheduling and deduplication.
+// It carries the request contract and provenance without HTTP response status.
+type Discovery struct {
+	URL            string            `json:"url"`
+	Method         string            `json:"method,omitempty"`
+	Params         []string          `json:"params,omitempty"`
+	JSONBodyParams []string          `json:"json_body_params,omitempty"`
+	ParamValues    []base.ParamValue `json:"param_values,omitempty"`
+	Headers        map[string]string `json:"headers,omitempty"`
+	RequestBody    *string           `json:"request_body,omitempty"`
+	Source         string            `json:"source,omitempty"`
+	Attribute      string            `json:"attribute,omitempty"`
+	Tag            string            `json:"tag,omitempty"`
+	Depth          int               `json:"depth"`
+	Referer        string            `json:"referer,omitempty"`
+	Confidence     string            `json:"confidence,omitempty"`
+	Kind           string            `json:"kind,omitempty"`
+	Evidence       string            `json:"evidence,omitempty"`
+	Conditional    bool              `json:"conditional,omitempty"`
 }
 
 // Options is the public configuration for one crawler instance.
@@ -144,8 +165,9 @@ type Options struct {
 	ProbeOpenAPI       bool // Probe standard OpenAPI and Swagger locations.
 
 	// Request generation and callbacks.
-	AllowUnsafeSend bool                        // Allow generated non-idempotent test requests to be sent.
-	OnDiscovery     func(Result)                // Serialized source-edge callback before navigation dedup; no request status.
-	OnResult        func(Result)                // Called after a URL has been fetched and processed.
-	OnError         func(url string, err error) // Called when a crawl request fails.
+	AllowUnsafeSend  bool                        // Allow generated non-idempotent test requests to be sent.
+	OnDiscovery      func(Result)                // Serialized source-edge callback before navigation dedup; no request status.
+	OnDiscoveryEvent func(Discovery)             // Typed source-edge callback; additive replacement for OnDiscovery.
+	OnResult         func(Result)                // Called after a URL has been fetched and processed.
+	OnError          func(url string, err error) // Called when a crawl request fails.
 }

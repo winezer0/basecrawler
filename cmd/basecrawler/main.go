@@ -59,7 +59,7 @@ func main() {
 			os.Exit(1)
 		}
 		defer discoveryFile.file.Close()
-		opts.OnDiscovery = discoveryFile.write
+		opts.OnDiscoveryEvent = discoveryFile.write
 	}
 	// 混淆探测链、string-array 沙箱、路径探测、spec 探测、路由展开都在
 	// parseArgs 里按默认开启 / --no-* 关闭映射完毕，这里不再二次赋值。

@@ -47,7 +47,7 @@ type Crawler struct {
 	fetched                    int
 	routeExpanded              int
 	results                    []Result
-	discoveries                map[string]struct{}
+	discoveries                map[[32]byte]struct{}
 	discoveryDropped           bool
 	completionMu               sync.Mutex
 	completionReasons          map[string]int
@@ -921,6 +921,9 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			// us whether the application sends GET, POST, or any request at all.
 			r.Confidence = "clue"
 		}
+		// Preserve every parsed URL candidate in discovery evidence before
+		// scheduler policy filters static assets or suffixes.
+		c.recordDiscovery(r, baseURL, depth, referer)
 		// Explicit page icons are browser-linked resources; keep this narrow
 		// exception while continuing to filter other low-value static assets.
 		if base.IsStaticAsset(r.Raw) && !sourceModuleLiteral && r.Kind != iconResourceKind {
@@ -929,7 +932,6 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		if c.deferSelfGeneratedPathRequest(r, baseURL, depth, referer) {
 			continue
 		}
-		c.recordDiscovery(r, baseURL, depth, referer)
 		if hasCSSSuffix(r.Raw) {
 			c.noteCompletion("request_filtered_css_suffix", 1)
 			continue

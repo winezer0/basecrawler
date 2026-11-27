@@ -545,8 +545,9 @@ basecrawler -u https://target/ --testdata curl --no-testfill -o test.sh
 
 常用参数（GNU 风格：多字符一律 `--xx`，单字符短名保留 `-u/-d/-c/-o/-O/-s/-v/-k/-i/-H`）：
 深度限制只限制后续导航。已抓取的最大深度页面仍解析链接，并通过
-`--discoveries discoveries.jsonl` 保留未访问候选及来源；这些候选没有 HTTP 状态码，
-不会因边界解析而自动发送 testfill。完成报告以 `depth_boundary` 标记深度限制。
+`--discoveries discoveries.jsonl` 流式保留进入调度层的请求候选及来源，包括被静态资源后缀过滤、导航去重或深度预算挡下的候选；这些记录没有 HTTP 状态码，不会因边界解析而自动发送 testfill。JSONL 每行是独立的结构化发现事件，包含 URL、方法、参数、请求头和来源证据。CLI 逐行写盘，不累积完整记录；爬虫只为去重保留固定长度摘要，数量受 `--max-seen` 限制（默认 200000，设为 0 时不限制）。完成报告以 `depth_boundary` 标记深度限制。
+
+库调用可用 `Options.OnDiscoveryEvent` 接收同一结构化事件；旧的 `OnDiscovery(Result)` 暂时保留兼容。`OnResult` 仍表示爬取结果，响应字段只在请求实际完成后出现。
 
 请求证据审计：`request-call` 表示 AST 识别到请求 sink，不代表 JS 已执行；
 `js-exec:request / executed-request-call` 才表示执行中实际到达调用。

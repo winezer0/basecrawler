@@ -27,13 +27,17 @@ func TestOptionsConversionCoversEveryField(t *testing.T) {
 
 	publicType := reflect.TypeOf(*options)
 	engineValue := reflect.ValueOf(converted).Elem()
-	if publicType.NumField() != engineValue.NumField() {
+	adapterOnlyFields := map[string]bool{"OnDiscoveryEvent": true}
+	if publicType.NumField()-len(adapterOnlyFields) != engineValue.NumField() {
 		t.Fatalf("public Options has %d fields; engine Options has %d", publicType.NumField(), engineValue.NumField())
 	}
 
 	publicValue := reflect.ValueOf(options).Elem()
 	for i := 0; i < publicType.NumField(); i++ {
 		name := publicType.Field(i).Name
+		if adapterOnlyFields[name] {
+			continue
+		}
 		source := publicValue.Field(i)
 		target := engineValue.FieldByName(name)
 		if !target.IsValid() {
@@ -57,22 +61,28 @@ func TestOptionsConversionCoversEveryField(t *testing.T) {
 
 func TestOptionsConversionAdaptsCallbacks(t *testing.T) {
 	var (
-		callbackResult Result
-		errorURL       string
+		callbackResult    Result
+		callbackDiscovery Discovery
+		errorURL          string
 	)
 	options := &Options{
-		OnResult: func(result Result) { callbackResult = result },
-		OnError:  func(url string, _ error) { errorURL = url },
+		OnResult:         func(result Result) { callbackResult = result },
+		OnDiscoveryEvent: func(discovery Discovery) { callbackDiscovery = discovery },
+		OnError:          func(url string, _ error) { errorURL = url },
 	}
 	converted := toEngineOptions(options)
 
 	input := engine.Result{
-		URL:         "https://example.test/items",
-		Source:      "js",
-		Params:      []string{"id"},
-		ParamValues: []base.ParamValue{{Name: "token", Values: []string{"one"}}},
+		URL:            "https://example.test/items",
+		Method:         http.MethodPost,
+		Source:         "js",
+		Params:         []string{"id"},
+		JSONBodyParams: []string{"id"},
+		Headers:        map[string]string{"X-Mode": "test"},
+		ParamValues:    []base.ParamValue{{Name: "token", Values: []string{"one"}}},
 	}
 	converted.OnResult(input)
+	converted.OnDiscovery(input)
 	converted.OnError("https://example.test/fail", nil)
 
 	if callbackResult.URL != input.URL || callbackResult.Source != input.Source {
@@ -81,10 +91,16 @@ func TestOptionsConversionAdaptsCallbacks(t *testing.T) {
 	if errorURL != "https://example.test/fail" {
 		t.Fatalf("OnError received URL %q", errorURL)
 	}
+	if callbackDiscovery.URL != input.URL || callbackDiscovery.Method != input.Method || callbackDiscovery.Params[0] != "id" || callbackDiscovery.Headers["X-Mode"] != "test" {
+		t.Fatalf("OnDiscoveryEvent received an incomplete discovery: %#v", callbackDiscovery)
+	}
 	input.Params[0] = "mutated"
 	input.ParamValues[0].Values[0] = "mutated"
 	if callbackResult.Params[0] != "id" || callbackResult.ParamValues[0].Values[0] != "one" {
 		t.Fatal("callback result shares mutable slices with the engine result")
+	}
+	if callbackDiscovery.Params[0] != "id" || callbackDiscovery.ParamValues[0].Values[0] != "one" {
+		t.Fatal("discovery callback shares mutable slices with the engine result")
 	}
 }
 
@@ -175,6 +191,8 @@ func optionSentinels() *Options {
 		case reflect.Func:
 			if field.Type() == reflect.TypeOf((func(Result))(nil)) {
 				field.Set(reflect.ValueOf(func(Result) {}))
+			} else if field.Type() == reflect.TypeOf((func(Discovery))(nil)) {
+				field.Set(reflect.ValueOf(func(Discovery) {}))
 			} else {
 				field.Set(reflect.ValueOf(func(string, error) {}))
 			}

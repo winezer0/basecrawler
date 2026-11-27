@@ -5,11 +5,47 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+
+	"github.com/winezer0/basecrawler/base"
 )
+
+func TestDiscoveryDedupStorageIsOptionalAndBounded(t *testing.T) {
+	opts := testNoProbeOptions()
+	opts.MaxSeen = 1
+	var emitted atomic.Int32
+	opts.OnDiscovery = func(Result) { emitted.Add(1) }
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	seed, _ := url.Parse("https://example.test/")
+	c.frontier.AddSeed(seed)
+
+	c.recordDiscovery(base.NewRequest("https://example.test/one", "test"), nil, 0, "")
+	c.recordDiscovery(base.NewRequest("https://example.test/two", "test"), nil, 0, "")
+	if emitted.Load() != 1 || len(c.discoveries) != 1 {
+		t.Fatalf("discovery cap not enforced: emitted=%d stored=%d", emitted.Load(), len(c.discoveries))
+	}
+	if c.completionReasons["source_edge_limit"] != 1 {
+		t.Fatalf("discovery overflow was not reported: %#v", c.completionReasons)
+	}
+
+	withoutSink, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer withoutSink.Close()
+	withoutSink.recordDiscovery(base.NewRequest("https://example.test/one", "test"), nil, 0, "")
+	if withoutSink.discoveries != nil {
+		t.Fatalf("discovery dedup state allocated without a sink: %d entries", len(withoutSink.discoveries))
+	}
+}
 
 func TestDiscoveryKeepsParentsAndMethodsWithoutDuplicateFetch(t *testing.T) {
 	var fetched atomic.Int32

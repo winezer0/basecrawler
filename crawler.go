@@ -134,8 +134,15 @@ func (c *Crawler) Close() error {
 
 func toEngineOptions(options *Options) *engine.Options {
 	var onDiscovery func(engine.Result)
-	if callback := options.OnDiscovery; callback != nil {
-		onDiscovery = func(result engine.Result) { callback(resultFromEngine(result)) }
+	if options.OnDiscovery != nil || options.OnDiscoveryEvent != nil {
+		onDiscovery = func(result engine.Result) {
+			if options.OnDiscovery != nil {
+				options.OnDiscovery(resultFromEngine(result))
+			}
+			if options.OnDiscoveryEvent != nil {
+				options.OnDiscoveryEvent(discoveryFromResult(resultFromEngine(result)))
+			}
+		}
 	}
 	var onResult func(engine.Result)
 	if callback := options.OnResult; callback != nil {
@@ -199,6 +206,39 @@ func toEngineOptions(options *Options) *engine.Options {
 		OnDiscovery:          onDiscovery,
 		OnError:              options.OnError,
 	}
+}
+
+func discoveryFromResult(result Result) Discovery {
+	discovery := Discovery{
+		URL:            result.URL,
+		Method:         result.Method,
+		Params:         append([]string(nil), result.Params...),
+		JSONBodyParams: append([]string(nil), result.JSONBodyParams...),
+		ParamValues:    append([]base.ParamValue(nil), result.ParamValues...),
+		Source:         result.Source,
+		Attribute:      result.Attribute,
+		Tag:            result.Tag,
+		Depth:          result.Depth,
+		Referer:        result.Referer,
+		Confidence:     result.Confidence,
+		Kind:           result.Kind,
+		Evidence:       result.Evidence,
+		Conditional:    result.Conditional,
+	}
+	for i := range discovery.ParamValues {
+		discovery.ParamValues[i].Values = append([]string(nil), result.ParamValues[i].Values...)
+	}
+	if result.Headers != nil {
+		discovery.Headers = make(map[string]string, len(result.Headers))
+		for name, value := range result.Headers {
+			discovery.Headers[name] = value
+		}
+	}
+	if result.RequestBody != nil {
+		body := *result.RequestBody
+		discovery.RequestBody = &body
+	}
+	return discovery
 }
 
 func resultFromEngine(result engine.Result) Result {
