@@ -120,7 +120,7 @@ type cliSpec struct {
 
 	Proxy       string `kong:"name=proxy,default=,help='proxy URL, e.g. http://127.0.0.1:8080'"`
 	Output      string `kong:"name=o,short=o,default=,help=output file (parent dirs auto-created); default: <sanitized-seed-url>_<timestamp>.<ext>"`
-	Discoveries string `kong:"name=discoveries,help='optional JSONL source edges before navigation deduplication (no request status)'"`
+	Discoveries string `kong:"name=discoveries,help='optional streamed JSONL request candidates before scheduler filtering (no response status)'"`
 	OutType     string `kong:"name=O,short=O,default=json,help=output format: json (JSONL) | csv | txt (plain URLs)"`
 	AsJSONL     bool   `kong:"name=jsonl,help=legacy alias for -O json"`
 	Insecure    bool   `kong:"name=k,short=k,help=skip TLS verification"`

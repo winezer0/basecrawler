@@ -173,14 +173,20 @@ func TestCrawlerFiltersCSSBeforeRequestButKeepsDiscovery(t *testing.T) {
 		}
 	}
 	foundCSSDiscovery := false
+	foundImageDiscovery := false
 	for _, discovery := range discoveries {
 		if strings.HasSuffix(discovery.URL, "/style.css?v=1") && discovery.Source == "link" {
 			foundCSSDiscovery = true
-			break
+		}
+		if strings.HasSuffix(discovery.URL, "/logo.PNG?size=2") {
+			foundImageDiscovery = true
 		}
 	}
 	if !foundCSSDiscovery {
 		t.Errorf("stylesheet candidate should remain in discovery records: %#v", discoveries)
+	}
+	if !foundImageDiscovery {
+		t.Errorf("static image candidate should remain in discovery records: %#v", discoveries)
 	}
 }
 

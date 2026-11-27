@@ -54,9 +54,13 @@ func TestDepthBoundaryRecordsWithoutFollowing(t *testing.T) {
 				t.Fatalf("boundary triggered navigation or active results: fetched=%v results=%+v", fetched, results)
 			}
 			found := false
+			foundStatic := false
 			for _, row := range discoveries {
-				if strings.Contains(row.URL, "outside.invalid") || strings.HasSuffix(row.URL, "/skip.png") {
-					t.Fatalf("scope or static asset policy bypassed: %+v", row)
+				if strings.Contains(row.URL, "outside.invalid") {
+					t.Fatalf("scope policy bypassed: %+v", row)
+				}
+				if strings.HasSuffix(row.URL, "/skip.png") {
+					foundStatic = true
 				}
 				if row.URL == srv.URL+tc.wantPath {
 					found = true
@@ -67,6 +71,14 @@ func TestDepthBoundaryRecordsWithoutFollowing(t *testing.T) {
 			}
 			if !found {
 				t.Fatalf("missing boundary discovery %s: %+v", tc.wantPath, discoveries)
+			}
+			if tc.name == "html_base" && !foundStatic {
+				t.Fatalf("static candidate missing from discovery evidence: %+v", discoveries)
+			}
+			for _, path := range fetched {
+				if path == "/skip.png" {
+					t.Fatal("static candidate should not be requested")
+				}
 			}
 			if tc.name == "html_base" {
 				foundForm := false

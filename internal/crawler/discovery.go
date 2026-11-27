@@ -1,6 +1,7 @@
 package crawler
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
 	"maps"
@@ -39,13 +40,14 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 	sort.Strings(params)
 	body := append([]string(nil), r.JSONBodyParams...)
 	sort.Strings(body)
-	key, _ := json.Marshal([]any{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute, r.Evidence, params, body, r.ParamValues, result.Headers, result.RequestBody, confidence, r.Conditional})
+	canonicalKey, _ := json.Marshal([]any{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute, r.Evidence, params, body, r.ParamValues, result.Headers, result.RequestBody, confidence, r.Conditional})
+	key := sha256.Sum256(canonicalKey)
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	if c.discoveries == nil {
-		c.discoveries = make(map[string]struct{})
+		c.discoveries = make(map[[32]byte]struct{})
 	}
-	if _, exists := c.discoveries[string(key)]; exists {
+	if _, exists := c.discoveries[key]; exists {
 		return
 	}
 	if c.opts.MaxSeen > 0 && len(c.discoveries) >= c.opts.MaxSeen {
@@ -56,7 +58,7 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 		c.discoveryDropped = true
 		return
 	}
-	c.discoveries[string(key)] = struct{}{}
+	c.discoveries[key] = struct{}{}
 	c.opts.OnDiscovery(result)
 }
 

@@ -40,11 +40,11 @@ func openDiscoveries(path, mainPath string) (*discoveryOutput, error) {
 	return &discoveryOutput{file: f, enc: json.NewEncoder(f)}, nil
 }
 
-// Called by the engine's serialized OnDiscovery callback.
-func (o *discoveryOutput) write(r basecrawler.Result) {
+// Called by the crawler's serialized discovery callback.
+func (o *discoveryOutput) write(r basecrawler.Discovery) {
 	if o.err == nil {
 		o.err = o.enc.Encode(struct {
-			basecrawler.Result
+			basecrawler.Discovery
 			Event string `json:"event"`
 		}{r, "discovery"})
 	}
