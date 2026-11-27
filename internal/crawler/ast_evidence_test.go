@@ -37,13 +37,12 @@ func TestASTSourceLiteralIsClueAndDoesNotBlockExplicitRequest(t *testing.T) {
 	if tasks[0].deferPage {
 		t.Fatalf("explicit request to the deployed path should remain a primary candidate: %+v", tasks[0])
 	}
-	if len(results) != 3 {
-		t.Fatalf("standalone literals should remain as clues without scheduling: %+v", results)
+	if len(results) != 2 {
+		t.Fatalf("non-CSS standalone literals should remain as clues without scheduling: %+v", results)
 	}
 	wantClues := map[string]bool{
-		"https://example.test/src/App.js":     false,
-		"https://example.test/src/styles.css": false,
-		"https://example.test/api/search":     false,
+		"https://example.test/src/App.js": false,
+		"https://example.test/api/search": false,
 	}
 	for _, result := range results {
 		if result.Confidence != "clue" || result.Evidence != "literal" {
@@ -53,7 +52,7 @@ func TestASTSourceLiteralIsClueAndDoesNotBlockExplicitRequest(t *testing.T) {
 			wantClues[result.URL] = true
 		}
 	}
-	if !wantClues["https://example.test/src/App.js"] || !wantClues["https://example.test/src/styles.css"] {
+	if !wantClues["https://example.test/src/App.js"] {
 		t.Fatalf("standalone source/API paths should be emitted as unrequested clues: %+v", results)
 	}
 	if len(discoveries) != 5 {
@@ -67,6 +66,16 @@ func TestASTSourceLiteralIsClueAndDoesNotBlockExplicitRequest(t *testing.T) {
 			(discovery.Evidence != "literal" || discovery.Confidence != "clue") {
 			t.Fatalf("bare API literal should be recorded as a non-fetchable clue: %+v", discovery)
 		}
+	}
+	var sawCSSDiscovery bool
+	for _, discovery := range discoveries {
+		if discovery.URL == "https://example.test/src/styles.css" && discovery.Evidence == "literal" {
+			sawCSSDiscovery = true
+			break
+		}
+	}
+	if !sawCSSDiscovery {
+		t.Fatalf("CSS clue should remain in discovery evidence: %+v", discoveries)
 	}
 	if !sawClue || !sawCall {
 		t.Fatalf("discovery evidence lost semantic source: %+v", discoveries)

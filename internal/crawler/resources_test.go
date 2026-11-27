@@ -9,6 +9,29 @@ import (
 	"testing"
 )
 
+func TestCSSSuffixFilterUsesURLPath(t *testing.T) {
+	tests := []struct {
+		name string
+		url  string
+		want bool
+	}{
+		{name: "plain stylesheet", url: "/style.css", want: true},
+		{name: "query and fragment", url: "/style.css?v=1#top", want: true},
+		{name: "case insensitive", url: "/THEME.CSS?theme=dark", want: true},
+		{name: "escaped path suffix", url: "/style%2Ecss?v=1", want: true},
+		{name: "query contains css", url: "/api/theme?file=style.css", want: false},
+		{name: "css is not final path extension", url: "/style.css/route", want: false},
+		{name: "source map is not css suffix", url: "/style.css.map", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := hasCSSSuffix(tt.url); got != tt.want {
+				t.Errorf("hasCSSSuffix(%q) = %v, want %v", tt.url, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestResourceDependenciesHaveIndependentBoundedDepth(t *testing.T) {
 	for _, prefix := range []string{"/r/", "/packages/legacy/"} {
 		for _, resourceLimit := range []int{0, 2} {

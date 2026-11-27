@@ -12,7 +12,7 @@ import (
 	"time"
 )
 
-func TestCrawlerFiltersStaticAssetsAndKeepsCSSAndSourceMaps(t *testing.T) {
+func TestCrawlerFiltersCSSBeforeRequestButKeepsDiscovery(t *testing.T) {
 	var (
 		cssRequests       atomic.Int32
 		cssMapRequests    atomic.Int32
@@ -97,6 +97,8 @@ func TestCrawlerFiltersStaticAssetsAndKeepsCSSAndSourceMaps(t *testing.T) {
 	opts := testNoProbeOptions()
 	opts.MaxDepth = 4
 	opts.Timeout = 5 * time.Second
+	var discoveries []Result
+	opts.OnDiscovery = func(r Result) { discoveries = append(discoveries, r) }
 	c, err := New(opts)
 	if err != nil {
 		t.Fatal(err)
@@ -124,9 +126,13 @@ func TestCrawlerFiltersStaticAssetsAndKeepsCSSAndSourceMaps(t *testing.T) {
 		"embedded map module imports": mapModuleRequests.Load(),
 	} {
 		switch name {
-		case "stylesheet", "CSS source map", "JS source map", "JSON API", "CSS map endpoint", "JS map endpoint", "embedded map API endpoint":
+		case "JS source map", "JSON API", "JS map endpoint", "embedded map API endpoint":
 			if count == 0 {
 				t.Errorf("%s was not reached", name)
+			}
+		case "stylesheet", "CSS source map", "CSS map endpoint":
+			if count != 0 {
+				t.Errorf("%s should be filtered before request, got %d requests", name, count)
 			}
 		case "embedded map module imports":
 			if count != 0 {
@@ -148,13 +154,13 @@ func TestCrawlerFiltersStaticAssetsAndKeepsCSSAndSourceMaps(t *testing.T) {
 		if err != nil {
 			t.Fatalf("parse result URL %q: %v", got, err)
 		}
-		for _, filtered := range []string{"/style.css", "/logo.PNG", "/audio.mp3", "/font.woff2", "/images/bg.png", "/src/DOMAPI", "/src/Events"} {
+		for _, filtered := range []string{"/style.css", "/style.css.map", "/logo.PNG", "/audio.mp3", "/font.woff2", "/images/bg.png", "/src/DOMAPI", "/src/Events"} {
 			if u.Path == filtered {
 				t.Errorf("filtered resource %q appeared in results: %s", filtered, got)
 			}
 		}
 	}
-	for _, kept := range []string{"/style.css.map", "/app.js.map", "/api/data.json", "/api/css-derived", "/api/js-derived", "/api/source-map-api"} {
+	for _, kept := range []string{"/app.js.map", "/api/data.json", "/api/js-derived", "/api/source-map-api"} {
 		found := false
 		for _, got := range gotURLs {
 			if strings.Contains(got, kept) {
@@ -165,6 +171,39 @@ func TestCrawlerFiltersStaticAssetsAndKeepsCSSAndSourceMaps(t *testing.T) {
 		if !found {
 			t.Errorf("expected source map/API result %q, got %v", kept, gotURLs)
 		}
+	}
+	foundCSSDiscovery := false
+	for _, discovery := range discoveries {
+		if strings.HasSuffix(discovery.URL, "/style.css?v=1") && discovery.Source == "link" {
+			foundCSSDiscovery = true
+			break
+		}
+	}
+	if !foundCSSDiscovery {
+		t.Errorf("stylesheet candidate should remain in discovery records: %#v", discoveries)
+	}
+}
+
+func TestCSSSuffixSuppressesResultsRegardlessOfContentType(t *testing.T) {
+	tests := []struct {
+		name        string
+		url         string
+		contentType string
+		err         string
+		want        bool
+	}{
+		{name: "stylesheet with query and HTML content type", url: "https://example.test/site.css?v=3", contentType: "text/html; charset=utf-8", want: true},
+		{name: "stylesheet with error", url: "https://example.test/site.css", err: "request failed", want: true},
+		{name: "CSS mentioned in query", url: "https://example.test/api/theme?file=site.css", contentType: "application/json", want: false},
+		{name: "source map suffix", url: "https://example.test/site.css.map", contentType: "application/json", want: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got := shouldSuppressResult(Result{URL: tt.url, ContentType: tt.contentType, Error: tt.err})
+			if got != tt.want {
+				t.Errorf("shouldSuppressResult(%q) = %v, want %v", tt.url, got, tt.want)
+			}
+		})
 	}
 }
 

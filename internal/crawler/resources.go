@@ -1,12 +1,24 @@
 package crawler
 
 import (
+	"net/url"
+	"path"
 	"strings"
 
 	"github.com/winezer0/basecrawler/base"
 )
 
 const iconResourceKind = "icon"
+
+// hasCSSSuffix reports whether the URL path ends in .css. Query strings and fragments
+// do not affect the suffix decision.
+func hasCSSSuffix(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(path.Ext(u.Path), ".css")
+}
 
 func resourceRequest(r base.Request) bool {
 	if r.Method != "" && r.Method != "GET" || r.Confidence != "" && r.Confidence != "certain" {

@@ -524,6 +524,15 @@ func isApplicationDataRequest(t task) bool {
 }
 
 func (c *Crawler) processOne(ctx context.Context, t task) []task {
+	if hasCSSSuffix(t.url.String()) {
+		c.recordDiscovery(base.Request{
+			Raw: t.url.String(), Method: t.method, Source: t.source,
+			Kind: t.kind, Tag: t.tag, Attribute: t.attribute,
+			Evidence: t.evidence, Confidence: t.confidence,
+		}, nil, t.depth, t.referer)
+		c.noteCompletion("request_filtered_css_suffix", 1)
+		return nil
+	}
 	// -mdp：单 host 导航类 GET 候选数封顶。抓取前原子预留配额（check-then-act
 	// 在并发下会超卖）；已识别的静态资产与资源线索不计入。
 	// 预留即计数，失败或非 HTML 响应也会占用，因为响应类型需抓取后才能确定。
@@ -921,6 +930,10 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			continue
 		}
 		c.recordDiscovery(r, baseURL, depth, referer)
+		if hasCSSSuffix(r.Raw) {
+			c.noteCompletion("request_filtered_css_suffix", 1)
+			continue
+		}
 		// A GET form may submit to a URL already visited as a page. Preserve
 		// its parameter contract before navigation deduplication discards it.
 		if r.Source == "form" && r.Method == "GET" {
@@ -1313,9 +1326,10 @@ func (c *Crawler) emit(r Result) {
 }
 
 // shouldSuppressResult 统一过滤低价值静态资源与样式表本身。
-// CSS 仍会入队并经过 extractAll，因而 CSS 资源引用和 sourceMappingURL
-// 继续解析；source map（.map）不属于静态资源后缀表，可独立抓取、解析。
 func shouldSuppressResult(r Result) bool {
+	if hasCSSSuffix(r.URL) {
+		return true
+	}
 	if r.Error != "" {
 		return false
 	}
