@@ -214,7 +214,6 @@ func discoveryFromResult(result Result) Discovery {
 		Method:         result.Method,
 		Params:         append([]string(nil), result.Params...),
 		JSONBodyParams: append([]string(nil), result.JSONBodyParams...),
-		ParamValues:    append([]base.ParamValue(nil), result.ParamValues...),
 		Source:         result.Source,
 		Attribute:      result.Attribute,
 		Tag:            result.Tag,
@@ -225,19 +224,7 @@ func discoveryFromResult(result Result) Discovery {
 		Evidence:       result.Evidence,
 		Conditional:    result.Conditional,
 	}
-	for i := range discovery.ParamValues {
-		discovery.ParamValues[i].Values = append([]string(nil), result.ParamValues[i].Values...)
-	}
-	if result.Headers != nil {
-		discovery.Headers = make(map[string]string, len(result.Headers))
-		for name, value := range result.Headers {
-			discovery.Headers[name] = value
-		}
-	}
-	if result.RequestBody != nil {
-		body := *result.RequestBody
-		discovery.RequestBody = &body
-	}
+	discovery.Headers, discovery.RequestBody, discovery.ParamValues = snapshotRequestPayload(result.Headers, result.RequestBody, result.ParamValues)
 	return discovery
 }
 
@@ -259,25 +246,12 @@ func resultFromEngine(result engine.Result) Result {
 		Conditional:     result.Conditional,
 		Params:          append([]string(nil), result.Params...),
 		JSONBodyParams:  append([]string(nil), result.JSONBodyParams...),
-		ParamValues:     append([]base.ParamValue(nil), result.ParamValues...),
 		Raw:             result.Raw,
 		APIBaseURL:      result.APIBaseURL,
 		APIBaseEvidence: result.APIBaseEvidence,
 		OriginalURL:     result.OriginalURL,
 	}
-	for i := range out.ParamValues {
-		out.ParamValues[i].Values = append([]string(nil), out.ParamValues[i].Values...)
-	}
-	if result.RequestBody != nil {
-		body := *result.RequestBody
-		out.RequestBody = &body
-	}
-	if result.Headers != nil {
-		out.Headers = make(map[string]string, len(result.Headers))
-		for k, v := range result.Headers {
-			out.Headers[k] = v
-		}
-	}
+	out.Headers, out.RequestBody, out.ParamValues = snapshotRequestPayload(result.Headers, result.RequestBody, result.ParamValues)
 	return out
 }
 

@@ -31,19 +31,21 @@ type Completion struct {
 // RequestAttempt records the requested URL separately from the final URL
 // reached after redirects, including requests interrupted by the crawl limit.
 type RequestAttempt struct {
-	Sequence         int               `json:"sequence"`
-	RequestedURL     string            `json:"requested_url"`
-	FinalURL         string            `json:"final_url,omitempty"`
-	Method           string            `json:"method"`
-	Referer          string            `json:"referer,omitempty"`
-	Source           string            `json:"source,omitempty"`
-	Evidence         string            `json:"evidence,omitempty"`
-	Depth            int               `json:"depth"`
-	RelativeEndpoint bool              `json:"relative_endpoint,omitempty"`
-	StatusCode       int               `json:"http_status,omitempty"`
-	ContentType      string            `json:"content_type,omitempty"`
-	Truncated        bool              `json:"truncated,omitempty"`
-	ProtocolHeaders  map[string]string `json:"protocol_headers,omitempty"`
+	ResponseAssessment *ResponseAssessment `json:"response_assessment,omitempty"`
+	bodyFingerprint    [32]byte
+	Sequence           int               `json:"sequence"`
+	RequestedURL       string            `json:"requested_url"`
+	FinalURL           string            `json:"final_url,omitempty"`
+	Method             string            `json:"method"`
+	Referer            string            `json:"referer,omitempty"`
+	Source             string            `json:"source,omitempty"`
+	Evidence           string            `json:"evidence,omitempty"`
+	Depth              int               `json:"depth"`
+	RelativeEndpoint   bool              `json:"relative_endpoint,omitempty"`
+	StatusCode         int               `json:"http_status,omitempty"`
+	ContentType        string            `json:"content_type,omitempty"`
+	Truncated          bool              `json:"truncated,omitempty"`
+	ProtocolHeaders    map[string]string `json:"protocol_headers,omitempty"`
 	// AuthoredHeaders are explicit per-request inputs, not a wire-header capture.
 	AuthoredHeaders map[string]string `json:"authored_headers"`
 	DocumentURL     string            `json:"document_url,omitempty"`
@@ -254,6 +256,7 @@ func (c *Crawler) finishRequest(t task, res *fetcher.Response, err error) {
 		attempt.StatusCode = res.StatusCode
 		attempt.ContentType = res.ContentType
 		attempt.Truncated = res.Truncated
+		attempt.bodyFingerprint = responseFingerprint(res)
 	}
 	c.requestAttempts[key] = attempt
 }
@@ -359,6 +362,7 @@ func (c *Crawler) Completion() Completion {
 		}
 		return r.Requests[i].RequestedURL < r.Requests[j].RequestedURL
 	})
+	assessResponses(r.Requests)
 	counts := map[string]int{}
 	for code, count := range c.completionReasons {
 		counts[code] = count

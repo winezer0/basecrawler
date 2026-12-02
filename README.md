@@ -2,6 +2,13 @@
 
 零浏览器依赖的 Go API 目标发现引擎。
 
+使用 `--report` 时，请求执行记录可包含 `response_assessment`：当前仅当显式
+`Accept: application/json` 的完整 200 HTML 响应与同源入口响应逐字节一致时，
+标记 `suspected_spa_fallback`，附参照 URL 和依据。该标记表示疑似回退，
+不证明接口不存在，不过滤结果，也不改变默认结果 JSON、JSONL 或文本格式。
+判定不发送额外请求，只保存固定大小摘要；无明确预期、跨源、截断或非 200
+响应不作此判断。纯正则未恢复请求头时可能无法标记。
+
 面向授权安全测试：从一个入口 URL 出发，尽可能找出目标站点的 API / 接口目标——
 HTML 标签属性、响应头、JS 文件里的接口路径、robots.txt、sitemap.xml、打包产物里的
 懒加载 chunk 与前端路由，以及 OpenAPI spec 与表单 action。发现之后会**自动填充并
