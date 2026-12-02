@@ -32,6 +32,8 @@ var (
 	// 否则 "text/html"、"utf-8" 这类 MIME 与编码串会造成大量误报。
 	jsMultiSegPathRe = regexp.MustCompile("[\"'\x60]([A-Za-z0-9_\\-]+(?:/[A-Za-z0-9_\\-]+){1,8}(?:\\?[A-Za-z0-9_\\-=&%.]*)?)[\"'\x60]")
 
+	jsMediaHeaderRe = regexp.MustCompile(`(?i)(?:["'](?:content-type|accept)["']|\b(?:contentType|accept|formEncType))\s*(?::|===?|!==?)\s*["']([^"']+)["']`)
+
 	// JS/CSS sourceMappingURL 注释，能直接暴露前端源码与构建结构。
 	jsSourceMapRe = regexp.MustCompile(`(?m)[#@]\s*sourceMappingURL=([^\s*]+)`)
 )
@@ -157,8 +159,21 @@ func fromJSRegex(content string) []Request {
 	for _, m := range jsRelPathRe.FindAllStringSubmatch(content, -1) {
 		push(m[1], "js")
 	}
-	for _, m := range jsMultiSegPathRe.FindAllStringSubmatch(content, -1) {
-		push(m[1], "js")
+	mediaHeaders := jsMediaHeaderRe.FindAllStringSubmatchIndex(content, -1)
+	for _, match := range jsMultiSegPathRe.FindAllStringSubmatchIndex(content, -1) {
+		// Header values are media types, even when shaped like relative paths.
+		// Restrict exclusion to the observed header value, preserving identical
+		// strings used elsewhere as actual relative request targets.
+		headerValue := false
+		for _, header := range mediaHeaders {
+			if match[2] >= header[2] && match[3] <= header[3] {
+				headerValue = true
+				break
+			}
+		}
+		if !headerValue {
+			push(content[match[2]:match[3]], "js")
+		}
 	}
 	for _, req := range sourceMapURLReferences(content) {
 		push(req.Raw, req.Source)

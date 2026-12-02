@@ -98,7 +98,28 @@ func installClassicDocumentBootstrap(vm *goja.Runtime, opts ExecOptions) error {
 		if opts.MaxSourceBytes > 0 && len(item.body) > opts.MaxSourceBytes {
 			return ErrSourceLimit
 		}
-		if _, err := vm.RunScript(item.name, item.body); err != nil {
+		originalImport := vm.Get("__import")
+		importer, callable := goja.AssertFunction(originalImport)
+		if callable {
+			_ = vm.Set("__import", func(call goja.FunctionCall) goja.Value {
+				id := call.Argument(0).String()
+				if parent, e := url.Parse(item.name); e == nil {
+					if ref, e := url.Parse(id); e == nil {
+						id = parent.ResolveReference(ref).String()
+					}
+				}
+				value, e := importer(goja.Undefined(), vm.ToValue(id))
+				if e != nil {
+					panic(e)
+				}
+				return value
+			})
+		}
+		_, runErr := vm.RunScript(item.name, string(rewriteDynamicImport([]byte(item.body))))
+		if callable {
+			_ = vm.Set("__import", originalImport)
+		}
+		if err := runErr; err != nil {
 			return fmt.Errorf("execute observed classic script %s: %w", item.name, err)
 		}
 	}
