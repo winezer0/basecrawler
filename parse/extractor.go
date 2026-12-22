@@ -452,7 +452,7 @@ func FromHTML(doc *html.Node, o Options) []Request {
 	}
 	out = append(out, fromComments(doc)...)
 
-	return out
+	return withViteFSPathAliases(out)
 }
 
 // fromComments 从 HTML 注释里提取路径。

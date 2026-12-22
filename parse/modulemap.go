@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/winezer0/basecrawler/base"
+	"github.com/winezer0/basecrawler/internal/jsext"
 
 	"golang.org/x/net/html"
 )
@@ -138,7 +139,7 @@ func sourceMappingURLs(body []byte) []string {
 	add := func(v string) {
 		v = strings.TrimSpace(v)
 		v = strings.Trim(v, `"'`)
-		if v == "" || strings.HasPrefix(v, "data:") {
+		if !jsext.IsUsableSourceMapReference(v) {
 			return
 		}
 		if _, dup := seen[v]; dup {

@@ -182,7 +182,7 @@ func (x *sourceMapExtractor) parse(body []byte, opts Options, depth int) {
 					// Preserve the AST method and parameters; recover the variable
 					// names that the AST's EXPR representation no longer carries.
 					req.Raw = literal.Raw
-					req.JSONBodyParams = append([]string(nil), literal.JSONBodyParams...)
+					req.JSONBodyParams = mergeSourceMapParams(req.JSONBodyParams, literal.JSONBodyParams)
 					break
 				}
 			}
@@ -192,7 +192,7 @@ func (x *sourceMapExtractor) parse(body []byte, opts Options, depth int) {
 				for _, literal := range literals {
 					if literal.Attribute == "api-call" && sourceMapTemplateShape(req.Raw) == sourceMapTemplateShape(literal.Raw) {
 						req.Method = literal.Method
-						req.JSONBodyParams = append([]string(nil), literal.JSONBodyParams...)
+						req.JSONBodyParams = mergeSourceMapParams(req.JSONBodyParams, literal.JSONBodyParams)
 						break
 					}
 				}
@@ -270,6 +270,25 @@ func (x *sourceMapExtractor) add(req base.Request) {
 	if len(x.out) < maxSourceMapEntries {
 		x.out = append(x.out, req)
 	}
+}
+
+func mergeSourceMapParams(existing, supplemental []string) []string {
+	if len(supplemental) == 0 {
+		return existing
+	}
+	out := append([]string(nil), existing...)
+	seen := make(map[string]struct{}, len(out)+len(supplemental))
+	for _, name := range out {
+		seen[name] = struct{}{}
+	}
+	for _, name := range supplemental {
+		if _, exists := seen[name]; exists {
+			continue
+		}
+		seen[name] = struct{}{}
+		out = append(out, name)
+	}
+	return out
 }
 
 func usableSourceMapSectionURL(raw string) bool {

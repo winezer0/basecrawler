@@ -83,6 +83,23 @@ func IsHTTPVerb(method string) bool {
 	}
 }
 
+// IsUsableSourceMapReference reports whether a sourceMappingURL value can be
+// fetched as an external URL. Escaped line terminators and control characters
+// are invalid in a URL token and commonly indicate that generated source text
+// was consumed past the end of the annotation.
+func IsUsableSourceMapReference(raw string) bool {
+	raw = strings.TrimSpace(raw)
+	if raw == "" || len(raw) > 2048 || strings.HasPrefix(strings.ToLower(raw), "data:") {
+		return false
+	}
+	for _, r := range raw {
+		if r == '\\' || unicode.IsControl(r) {
+			return false
+		}
+	}
+	return true
+}
+
 // IsCommonRequestFunction lists call names whose first argument is commonly a
 // request URL. Parser engines still validate client receivers for ambiguous
 // methods such as ajax, request, and getJSON.

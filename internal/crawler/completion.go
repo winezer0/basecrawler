@@ -316,6 +316,15 @@ func (c *Crawler) noteCompletion(code string, count int) {
 	c.completionReasons[code] += count
 }
 
+func completionReasonBlocksComplete(code string) bool {
+	switch code {
+	case "http_status_error", "request_filtered_css_suffix":
+		return false
+	default:
+		return true
+	}
+}
+
 func (c *Crawler) finishCompletion(ctx context.Context, err error) {
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
 		c.noteCompletion("timeout", 1)
@@ -376,7 +385,12 @@ func (c *Crawler) Completion() Completion {
 	sort.Slice(r.Reasons, func(i, j int) bool { return r.Reasons[i].Code < r.Reasons[j].Code })
 	if len(r.Reasons) > 0 {
 		r.Status = "limited"
-		r.Complete = false
+	}
+	for code, count := range counts {
+		if count > 0 && completionReasonBlocksComplete(code) {
+			r.Complete = false
+			break
+		}
 	}
 	for _, code := range []string{"request_failure", "analysis_failure"} {
 		if counts[code] > 0 {
@@ -411,10 +425,6 @@ func (c *Crawler) Completion() Completion {
 		if r.Status == "complete" {
 			r.Status = "limited"
 		}
-	} else if c.completionFinished && len(counts) == 1 && counts["http_status_error"] > 0 {
-		// Non-2xx responses are completed request attempts. Keep their warning,
-		// but do not report traversal as incomplete when the actionable queue drained.
-		r.Complete = true
 	}
 	return r
 }

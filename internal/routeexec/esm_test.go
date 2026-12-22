@@ -96,6 +96,33 @@ func TestExecESMCreateRouter(t *testing.T) {
 	}
 }
 
+func TestESMModuleCanDeclareCommonJSExportsName(t *testing.T) {
+	source := `const exports = { path: "/local-binding" }; export const routes = [{ path: exports.path }];`
+	got, err := ExtractByExec([]byte(source), ExecOptions{SourceURL: "https://example.test/entry.js", Timeout: 3 * time.Second})
+	if err != nil {
+		t.Fatalf("ESM module with a local exports binding failed: %v", err)
+	}
+	if len(got.Routes) != 1 || got.Routes[0].Path != "/local-binding" {
+		t.Fatalf("routes = %+v, want local binding route", got.Routes)
+	}
+}
+
+func TestNestedESMModuleCanDeclareCommonJSExportsName(t *testing.T) {
+	got, err := ExtractByExec([]byte(`import { route } from "./routes.js"; export const routes = [route];`), ExecOptions{
+		SourceURL: "https://example.test/entry.js",
+		Modules: map[string][]byte{
+			"https://example.test/routes.js": []byte(`const exports = { path: "/nested-local-binding" }; export const route = { path: exports.path };`),
+		},
+		Timeout: 3 * time.Second,
+	})
+	if err != nil {
+		t.Fatalf("nested ESM module with a local exports binding failed: %v", err)
+	}
+	if len(got.Routes) != 1 || got.Routes[0].Path != "/nested-local-binding" {
+		t.Fatalf("routes = %+v, want nested local binding route", got.Routes)
+	}
+}
+
 func TestModuleDependencyLimitFallsBackAndReportsPartialExecution(t *testing.T) {
 	modules := map[string][]byte{}
 	var imports []string

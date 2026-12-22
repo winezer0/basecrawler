@@ -1295,7 +1295,7 @@ func looksLikeESM(src []byte) bool { return esmMarkerRe.Match(src) }
 // collectComments 提取注释里的 sourceMappingURL。
 func (e *extractor) collectComments(src []byte) {
 	for _, m := range sourceMapRe.FindAllSubmatch(src, -1) {
-		if raw := string(m[1]); urlLike(raw) {
+		if raw := string(m[1]); jsext.IsUsableSourceMapReference(raw) && urlLike(raw) {
 			e.out = append(e.out, jsext.Request{URL: raw, Confidence: jsext.Certain, Evidence: jsext.EvidenceComment})
 		}
 	}

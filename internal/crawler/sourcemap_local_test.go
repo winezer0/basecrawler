@@ -2,6 +2,7 @@ package crawler
 
 import (
 	"context"
+	"encoding/json"
 	"net/url"
 	"os"
 	"strconv"
@@ -12,6 +13,61 @@ import (
 	"github.com/winezer0/basecrawler/base"
 	parse2 "github.com/winezer0/basecrawler/parse"
 )
+
+func TestSourceMapDefaultParserPreservesFetchRequestContract(t *testing.T) {
+	content := `import { encode } from "./codec.js";
+const payload = {sku: "sku-7", quantity: 1};
+const requestBody = payload;
+const requestHeaders = {"Content-Type": "application/json", "X-Trace": "trace-1"};
+const options = {method: "POST", headers: requestHeaders, body: JSON.stringify(requestBody)};
+const optionsAlias = options;
+export function loadCatalog() {
+  fetch("/api/catalog?section=featured");
+  fetch("/api/checkout?mode=fast", optionsAlias);
+}`
+	body, err := json.Marshal(map[string]any{
+		"version":        3,
+		"sources":        []string{"src/client.ts"},
+		"sourcesContent": []string{content},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	limits := &base.LimitReport{}
+	reqs := parse2.ParseSourceMapWithOptionsAndLimits(body, DefaultOptions().parseOptions(limits), limits)
+	getFound, postFound := false, false
+	for _, req := range reqs {
+		if req.Raw == "/api/catalog?section=featured" && req.Method == "GET" {
+			getFound = true
+			if len(req.Params) != 1 || req.Params[0] != "section" {
+				t.Fatalf("source map GET query params = %v, want [section]; request: %+v", req.Params, req)
+			}
+		}
+		if req.Raw != "/api/checkout?mode=fast" {
+			continue
+		}
+		if req.Method != "POST" {
+			t.Fatalf("source map request method = %q, want POST; request: %+v", req.Method, req)
+		}
+		if len(req.Params) != 1 || req.Params[0] != "mode" {
+			t.Fatalf("source map POST query params = %v, want [mode]; request: %+v", req.Params, req)
+		}
+		if len(req.JSONBodyParams) != 2 || req.JSONBodyParams[0] != "sku" || req.JSONBodyParams[1] != "quantity" {
+			t.Fatalf("source map JSON body params = %v, want [sku quantity]; request: %+v", req.JSONBodyParams, req)
+		}
+		if req.Headers["Content-Type"] != "application/json" || req.Headers["X-Trace"] != "trace-1" {
+			t.Fatalf("source map request headers = %v", req.Headers)
+		}
+		postFound = true
+	}
+	if !getFound {
+		t.Fatalf("source map GET request contract not found: %+v", reqs)
+	}
+	if !postFound {
+		t.Fatalf("source map POST request contract not found: %+v", reqs)
+	}
+}
 
 // TestDownloadedSourceMapLocalPipeline checks the exact JS configuration used
 // by the crawler against a locally downloaded map. It is opt-in so normal tests

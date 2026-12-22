@@ -51,18 +51,20 @@ func ExtractWithConstraints(src []byte, deadRanges []jsext.ByteRange) ([]jsext.R
 
 	e := &extractor{
 		src: src, lang: lang,
-		scopes:       newScopeTable(),
-		prefixVars:   map[string]bool{},
-		imports:      map[string]importRef{},
-		httpClients:  map[string]bool{},
-		clientBases:  map[string]string{},
-		unknownBases: map[string]bool{},
+		scopes:         newScopeTable(),
+		prefixVars:     map[string]bool{},
+		imports:        map[string]importRef{},
+		httpClients:    map[string]bool{},
+		clientBases:    map[string]string{},
+		unknownBases:   map[string]bool{},
+		objectBindings: map[objectBindingKey][]*objectBinding{},
 	}
 	root := tree.RootNode()
 	// 绑定先建：方法判定发生在收集调用点的当时，映射晚建等于没有。
 	e.collectImportBindings(root)
 	e.collectConsts(root)
 	e.deadRanges = deadRanges
+	e.collectObjectBindings(root)
 	e.collectConditionalBranches(root)
 	e.collectHTTPClients(root)
 	e.xhrHeaders = e.collectXHRHeaders(root)
@@ -149,8 +151,9 @@ type extractor struct {
 	unknownBases map[string]bool
 	xhrHeaders   map[uint32]map[string]string
 	// imports 把 import 绑定还原成「本地名 → 来源」，供方法判定使用。
-	imports map[string]importRef
-	out     []jsext.Request
+	imports        map[string]importRef
+	objectBindings map[objectBindingKey][]*objectBinding
+	out            []jsext.Request
 }
 
 // collectPrefixVars 记录被用作拼接前缀的变量（与 goja 引擎同一判据）。
@@ -268,7 +271,7 @@ func (e *extractor) collectComments(root *gotreesitter.Node) {
 		if len(m) < 2 {
 			return
 		}
-		if urlLike(m[1]) {
+		if jsext.IsUsableSourceMapReference(m[1]) && urlLike(m[1]) {
 			e.out = append(e.out, jsext.Request{URL: m[1], Confidence: jsext.Certain})
 		}
 	})
@@ -446,6 +449,9 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 		method = "GET"
 	}
 	query, body := e.paramsOf(obj, name, args)
+	for _, parameter := range jsext.URLQueryParams(raw) {
+		query = jsext.AddParam(query, parameter)
+	}
 
 	conf := jsext.Certain
 	if !certain {
@@ -455,6 +461,9 @@ func (e *extractor) fromCall(n *gotreesitter.Node) (jsext.Request, bool) {
 		conf = "clue"
 	}
 	if evidence == jsext.EvidenceCallCandidate {
+		conf = "clue"
+	}
+	if strings.EqualFold(name, "fetch") && len(args) > 1 && !e.fetchOptionsSafe(args[1]) {
 		conf = "clue"
 	}
 	return jsext.Request{
@@ -520,6 +529,9 @@ func (e *extractor) headersFromOptions(options *gotreesitter.Node) map[string]st
 func (e *extractor) staticHeaders(value *gotreesitter.Node) map[string]string {
 	if value == nil {
 		return nil
+	}
+	if object, ok := e.resolveObjectLiteral(value); ok {
+		value = object
 	}
 	if value.Type(e.lang) == "new_expression" {
 		constructor := value.ChildByFieldName("constructor", e.lang)
@@ -696,10 +708,18 @@ func (e *extractor) methodOf(obj, name string, args []*gotreesitter.Node) string
 	switch lower {
 	case "fetch":
 		if len(args) >= 2 {
-			if v := e.objField(args[1], "method"); v != nil {
+			options, known := e.resolveObjectLiteral(args[1])
+			if !known {
+				return ""
+			}
+			if v := e.objField(options, "method"); v != nil {
 				if s, ok := e.literal(v); ok {
-					return strings.ToUpper(s)
+					if isKnownHTTPVerb(s) {
+						return strings.ToUpper(s)
+					}
+					return ""
 				}
+				return ""
 			}
 		}
 		return "GET"
@@ -772,6 +792,9 @@ func (e *extractor) paramsOf(obj, name string, args []*gotreesitter.Node) (query
 }
 
 func (e *extractor) objKeys(n *gotreesitter.Node) []string {
+	if object, ok := e.resolveObjectLiteral(n); ok {
+		n = object
+	}
 	if n == nil || n.Type(e.lang) != "object" {
 		return nil
 	}
@@ -792,11 +815,17 @@ func (e *extractor) objKeys(n *gotreesitter.Node) []string {
 }
 
 func (e *extractor) objField(n *gotreesitter.Node, field string) *gotreesitter.Node {
+	if object, ok := e.resolveObjectLiteral(n); ok {
+		n = object
+	}
 	if n == nil || n.Type(e.lang) != "object" {
 		return nil
 	}
 	for i := 0; i < n.NamedChildCount(); i++ {
 		p := n.NamedChild(i)
+		if p.Type(e.lang) == "shorthand_property_identifier" && p.Text(e.src) == field {
+			return p
+		}
 		if p.Type(e.lang) != "pair" {
 			continue
 		}

@@ -187,6 +187,48 @@ func TestTraversalCompletion(t *testing.T) {
 	}
 }
 
+func TestFilteredCSSKeepsCompletionAccurate(t *testing.T) {
+	for _, tc := range []struct {
+		name             string
+		reasons          map[string]int
+		wantComplete     bool
+	}{
+		{
+			name:         "filtered CSS is an intentional terminal filter",
+			reasons:      map[string]int{"request_filtered_css_suffix": 1},
+			wantComplete: true,
+		},
+		{
+			name: "filtered CSS does not hide a real resource boundary",
+			reasons: map[string]int{
+				"request_filtered_css_suffix": 1,
+				"resource_depth_limit":       1,
+			},
+			wantComplete: false,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := New(testNoProbeOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			for code, count := range tc.reasons {
+				c.noteCompletion(code, count)
+			}
+			c.finishCompletion(context.Background(), nil)
+
+			got := c.Completion()
+			if got.Complete != tc.wantComplete {
+				t.Fatalf("complete = %t, want %t; reasons = %+v", got.Complete, tc.wantComplete, got.Reasons)
+			}
+			if got.Status != "limited" {
+				t.Fatalf("status = %q, want limited; reasons = %+v", got.Status, got.Reasons)
+			}
+		})
+	}
+}
+
 func TestHTTP5xxResponseIsRecordedAfterRetries(t *testing.T) {
 	var attempts atomic.Int32
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

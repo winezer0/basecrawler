@@ -2,7 +2,7 @@
 package jsast
 
 import (
-	"encoding/json"
+	"strings"
 
 	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/internal/jsext"
@@ -41,21 +41,73 @@ func Auto(src string) ([]base.Request, bool) {
 }
 
 func dedupRequests(requests []base.Request) []base.Request {
-	seen := make(map[string]int, len(requests))
 	out := make([]base.Request, 0, len(requests))
 	for _, request := range requests {
-		headerKey, _ := json.Marshal(request.Headers)
-		key := request.Method + "\x00" + request.Raw + "\x00" + request.Kind + "\x00" + string(headerKey)
-		if index, exists := seen[key]; exists {
-			if out[index].Conditional && !request.Conditional {
-				out[index] = request
+		merged := false
+		for index := range out {
+			current := out[index]
+			if current.Raw != request.Raw || current.Method != request.Method || current.Kind != request.Kind ||
+				current.Evidence != request.Evidence || current.Confidence != request.Confidence {
+				continue
 			}
-			continue
+			if requestContractSubset(current, request) {
+				// Keep the first engine as the reported source while enriching its
+				// request contract with fields recovered by a later parser.
+				request.Source = current.Source
+				request.Conditional = request.Conditional && current.Conditional
+				out[index] = request
+				merged = true
+				break
+			}
+			if requestContractSubset(request, current) {
+				out[index].Conditional = out[index].Conditional && request.Conditional
+				merged = true
+				break
+			}
 		}
-		seen[key] = len(out)
-		out = append(out, request)
+		if !merged {
+			out = append(out, request)
+		}
 	}
 	return out
+}
+
+func requestContractSubset(a, b base.Request) bool {
+	if !stringSetSubset(a.Params, b.Params) || !stringSetSubset(a.JSONBodyParams, b.JSONBodyParams) || len(a.Headers) > len(b.Headers) {
+		return false
+	}
+	for name, value := range a.Headers {
+		matched := false
+		for otherName, otherValue := range b.Headers {
+			if strings.EqualFold(name, otherName) {
+				if value != otherValue {
+					return false
+				}
+				matched = true
+				break
+			}
+		}
+		if !matched {
+			return false
+		}
+	}
+	return true
+}
+
+func stringSetSubset(a, b []string) bool {
+	for _, value := range a {
+		found := false
+		for _, other := range b {
+			if value == other {
+				found = true
+				break
+			}
+		}
+		if !found {
+			return false
+		}
+	}
+	return true
 }
 
 // Adapt turns named engines into a parse.Options.JSExtract callback and keeps

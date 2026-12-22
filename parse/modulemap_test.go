@@ -159,3 +159,10 @@ func TestSourceMappingURLDedupe(t *testing.T) {
 		t.Fatalf("got %d %+v, want 1", len(reqs), reqs)
 	}
 }
+
+func TestSourceMappingURLRejectsEscapedLineBreakTail(t *testing.T) {
+	body := []byte(`//# sourceMappingURL=add-base-path.js.map\n\n\n;\n`)
+	if reqs := SourceMapRequests(body); len(reqs) != 0 {
+		t.Fatalf("escaped line-break tail must not become a map URL: %+v", reqs)
+	}
+}

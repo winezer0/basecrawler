@@ -80,7 +80,9 @@ globalThis.URLSearchParams = class URLSearchParams {
 };
 globalThis.URL = class URL {
   constructor(input,base) {
-    this.__state=__parseHTTPURL(String(input),base===undefined?undefined:String(base));
+    var baseURL=base===undefined?undefined:
+      (base!==null&&(typeof base==="object"||typeof base==="function")&&"href" in base?String(base.href):String(base));
+    this.__state=__parseHTTPURL(String(input),baseURL);
     this.__params=new URLSearchParams(this.__state.search);
     this.__params.__change=text=>this.__set("search",text?"?"+text:"");
   }

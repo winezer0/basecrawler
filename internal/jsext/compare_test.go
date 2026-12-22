@@ -88,6 +88,62 @@ func TestConsistency(t *testing.T) {
 	t.Logf("一致 %d 例，不一致 %d 例", same, diff)
 }
 
+func TestEnginesRejectEscapedLineBreaksInSourceMapReference(t *testing.T) {
+	src := []byte(`//# sourceMappingURL=add-base-path.js.map\n\n\n;\n`)
+	for name, engine := range engines() {
+		t.Run(name, func(t *testing.T) {
+			got, err := engine(src)
+			if err != nil {
+				t.Fatalf("engine failed: %v", err)
+			}
+			for _, request := range got {
+				if strings.Contains(request.URL, ".map") {
+					t.Fatalf("malformed source map reference was emitted: %+v", request)
+				}
+			}
+		})
+	}
+}
+
+func TestEnginesKeepValidSourceMapReference(t *testing.T) {
+	for name, engine := range engines() {
+		t.Run(name, func(t *testing.T) {
+			got, err := engine([]byte("//# sourceMappingURL=app.js.map\n"))
+			if err != nil {
+				t.Fatalf("engine failed: %v", err)
+			}
+			for _, request := range got {
+				if request.URL == "app.js.map" {
+					return
+				}
+			}
+			t.Fatalf("valid source map reference was lost: %+v", got)
+		})
+	}
+}
+
+func TestSourceMapReferenceValidation(t *testing.T) {
+	cases := []struct {
+		name string
+		url  string
+		want bool
+	}{
+		{name: "relative map", url: "../maps/app.js.map", want: true},
+		{name: "absolute map with query", url: "/assets/app.js.map?v=1", want: true},
+		{name: "escaped line break", url: `app.js.map\\n\\n;\\n`},
+		{name: "physical line break", url: "app.js.map\nmore"},
+		{name: "backslash path", url: `app.js.map\\extra`},
+		{name: "inline map is not fetchable", url: "data:application/json;base64,AAAA"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := jsext.IsUsableSourceMapReference(tc.url); got != tc.want {
+				t.Fatalf("IsUsableSourceMapReference(%q) = %v, want %v", tc.url, got, tc.want)
+			}
+		})
+	}
+}
+
 func normalize(in []jsext.Request) string {
 	var parts []string
 	for _, r := range in {

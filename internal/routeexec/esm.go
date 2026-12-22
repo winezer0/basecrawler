@@ -174,9 +174,9 @@ globalThis.__require = function (id) {
 	if err := installModuleDocumentBootstrap(vm, opts); err != nil {
 		return Result{}, err
 	}
-	wrapped := "(function (exports, module, require) {" + string(cjs) + "\n}).call(globalThis.__module.exports, globalThis.__module.exports, globalThis.__module, globalThis.__require);"
+	module := vm.Get("__module").ToObject(vm)
 	var moduleErr error
-	if _, err := vm.RunScript(opts.SourceURL, wrapped); err != nil {
+	if err := runCommonJSModule(vm, opts.SourceURL, cjs, module.Get("exports"), module, vm.Get("__require"), vm.Get("__import")); err != nil {
 		if timedOut.Load() {
 			return Result{}, execTimeoutErr(opts)
 		}

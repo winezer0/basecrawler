@@ -1,6 +1,7 @@
 package routeexec
 
 import (
+	"fmt"
 	"net/url"
 	"strings"
 
@@ -77,17 +78,12 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 		mod := vm.NewObject()
 		_ = mod.Set("exports", vm.NewObject())
 		cache[u.String()] = mod
-		value, e := vm.RunScript(u.String(), "(function(exports,module,require,__import){"+string(cjs)+"\n})")
-		if e != nil {
-			panic(e)
-		}
-		fn, _ := goja.AssertFunction(value)
 		require := vm.ToValue(func(call goja.FunctionCall) goja.Value { return resolve(u.String(), call.Argument(0).String()) })
 		importer, e := makeImport(goja.Undefined(), require)
 		if e != nil {
 			panic(e)
 		}
-		if _, e = fn(goja.Undefined(), mod.Get("exports"), mod, require, importer); e != nil {
+		if e = runCommonJSModule(vm, u.String(), cjs, goja.Undefined(), mod, require, importer); e != nil {
 			panic(e)
 		}
 		return mod.Get("exports")
@@ -100,4 +96,27 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 		return err
 	}
 	return vm.Set("__import", importer)
+}
+
+// runCommonJSModule exposes the CommonJS exports binding as a scoped global
+// while the transformed module runs. Keeping it out of the wrapper parameters
+// avoids colliding with legal ESM declarations such as `const exports = ...`.
+// Nested module execution restores the caller's binding before it resumes.
+func runCommonJSModule(vm *goja.Runtime, sourceURL string, cjs []byte, this goja.Value, module *goja.Object, require, importer goja.Value) error {
+	previousExports := vm.Get("exports")
+	if err := vm.Set("exports", module.Get("exports")); err != nil {
+		return err
+	}
+	defer func() { _ = vm.Set("exports", previousExports) }()
+
+	value, err := vm.RunScript(sourceURL, "(function(module,require,__import){"+string(cjs)+"\n})")
+	if err != nil {
+		return err
+	}
+	fn, ok := goja.AssertFunction(value)
+	if !ok {
+		return fmt.Errorf("transformed module wrapper is not callable")
+	}
+	_, err = fn(this, module, require, importer)
+	return err
 }

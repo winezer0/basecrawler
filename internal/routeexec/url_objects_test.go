@@ -3,6 +3,7 @@ package routeexec
 import (
 	"errors"
 	"testing"
+	"time"
 )
 
 func TestTurbopackRegistrationDoesNotPretendToExecuteModules(t *testing.T) {
@@ -38,6 +39,17 @@ function notInvoked(){fetch(new URL("/unreached",location.href));}
 	}
 	if got.Requests[1].Raw != "https://example.test/guide?other=3&next=real" {
 		t.Fatalf("updated=%+v", got.Requests[1])
+	}
+}
+
+func TestURLConstructorAcceptsLocationLikeBaseObject(t *testing.T) {
+	src := []byte(`export const routes=[];const target=new URL(".",location);if(target.href!=="http://localhost/")throw Error("URL-like base mismatch");fetch(target.href);`)
+	got, err := ExtractByExec(src, ExecOptions{Timeout: 3 * time.Second})
+	if err != nil {
+		t.Fatalf("URL with Location-like base failed: %v", err)
+	}
+	if len(got.Requests) != 1 || got.Requests[0].Raw != "http://localhost/" {
+		t.Fatalf("requests = %+v, want resolved localhost root", got.Requests)
 	}
 }
 

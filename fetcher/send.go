@@ -22,6 +22,9 @@ type Request struct {
 	Referer string
 	Headers map[string]string
 	Body    string
+	// SkipRedirect reports whether a known alias should not be fetched. The
+	// redirect response and Location remain in the returned response evidence.
+	SkipRedirect func(target *url.URL) bool
 }
 
 // redirectMethod 返回重定向后应使用的方法与是否保留 body。
@@ -218,6 +221,9 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 					drainClose(resp.Body)
 					// NoRedirects：重定向目标本身记录为资产，但不追进去抓。
 					if f.opts.NoRedirects {
+						break
+					}
+					if req.SkipRedirect != nil && req.SkipRedirect(next) {
 						break
 					}
 					nextMethod, keepBody := redirectMethod(method, resp.StatusCode)

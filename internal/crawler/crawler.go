@@ -88,6 +88,9 @@ type Crawler struct {
 	sveltePages                map[string]map[string]*url.URL
 	svelteManifests            map[string]*parse2.SvelteManifest
 	svelteIssued               map[string]bool
+	sourceMapNegatives         map[string]uint64
+	sourceMapNegativeOrder     []sourceMapNegativeEntry
+	sourceMapNegativeSequence  uint64
 }
 
 // task 是一个待抓取项。来源字段会一路带到结果里，
@@ -533,6 +536,11 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 		c.noteCompletion("request_filtered_css_suffix", 1)
 		return nil
 	}
+	if c.sourceMapNegativeHit(t, t.url.String()) {
+		c.noteCompletion("source_map_negative_cache_hit", 1)
+		c.markPendingReason("GET", t.url, "source_map_negative_cache")
+		return nil
+	}
 	// -mdp：单 host 导航类 GET 候选数封顶。抓取前原子预留配额（check-then-act
 	// 在并发下会超卖）；已识别的静态资产与资源线索不计入。
 	// 预留即计数，失败或非 HTML 响应也会占用，因为响应类型需抓取后才能确定。
@@ -544,8 +552,16 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 		return nil
 	}
 	c.beginRequest(t)
-	res, err := c.fetcher.Send(ctx, fetcher.Request{URL: t.url, Method: "GET", Referer: t.referer, Headers: t.headers})
+	request := fetcher.Request{URL: t.url, Method: "GET", Referer: t.referer, Headers: t.headers}
+	if isSourceMapFetch(t) {
+		request.SkipRedirect = func(target *url.URL) bool {
+			return c.sourceMapNegativeHit(t, target.String())
+		}
+	}
+	res, err := c.fetcher.Send(ctx, request)
 	c.finishRequest(t, res, err)
+	c.rememberSourceMapNegative(t, res)
+	c.rememberSourceMapRedirectAlias(t, res)
 	if err != nil && !isCancellation(err) {
 		c.noteFetchError(t.url.String(), res, err)
 	}
@@ -707,19 +723,34 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 		if c.opts.ExtractFromStyle {
 			out = append(out, parse2.ParseCSS(res.Body)...)
 		}
-		// sourceMappingURL 声明与 .map JSON 文档是两步独立解析。
-		out = append(out, parse2.ParseSourceMapURLReferences(res.Body)...)
+		links, _ := parse2.ParseSourceMapLinks(res.Header, res.Body, c.opts.parseOptions(c.limits), c.limits)
+		out = append(out, links...)
 	case c.opts.ExtractJS && parse2.LooksLikeJS(res.ContentType, res.URL.Path):
 		// 先跑带类型标记的 chunk/route 恢复，再跑通用 JS 提取。
 		// 顺序有讲究：两者可能产出同一 URL，frontier 的「先到先得」去重
 		// 会让后到的类型标记丢掉，所以带标记的必须排在前面。
 		out = append(out, c.extractRouteGraph(res.Body, res.URL.String())...)
-		out = append(out, parse2.ParseJS(res.Body, c.opts.parseOptions(c.limits))...)
-		// AST 引擎成功时也单独读取 sourceMappingURL 声明，避免只在正则回退时发现。
-		out = append(out, parse2.ParseSourceMapURLReferences(res.Body)...)
+		links, headerPresent := parse2.ParseSourceMapLinks(res.Header, res.Body, c.opts.parseOptions(c.limits), c.limits)
+		jsRequests := parse2.ParseJS(res.Body, c.opts.parseOptions(c.limits))
+		if headerPresent {
+			jsRequests = withoutSourceMapCommentCandidates(jsRequests)
+		}
+		out = append(out, jsRequests...)
+		out = append(out, links...)
 	}
 
 	return out, nil, baseURL
+}
+
+func withoutSourceMapCommentCandidates(requests []base.Request) []base.Request {
+	filtered := requests[:0]
+	for _, request := range requests {
+		if request.Source == "sourcemap" || request.Evidence == "comment-reference" {
+			continue
+		}
+		filtered = append(filtered, request)
+	}
+	return filtered
 }
 
 // mergeExecResult 把执行兜底的路由/chunk 并入静态结果：

@@ -20,3 +20,10 @@ func TestParseSourceMapURLReferencesForJSAndCSS(t *testing.T) {
 		t.Fatalf("ParseSourceMapURLReferences() = %#v, want %#v", got, want)
 	}
 }
+
+func TestParseSourceMapURLReferencesRejectsEscapedLineBreakTail(t *testing.T) {
+	src := []byte(`//# sourceMappingURL=add-base-path.js.map\n\n\n;\n`)
+	if got := ParseSourceMapURLReferences(src); len(got) != 0 {
+		t.Fatalf("escaped line-break tail must not become a map URL: %+v", got)
+	}
+}

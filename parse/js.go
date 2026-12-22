@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/winezer0/basecrawler/base"
+	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
 // JS endpoint 提取：这是「不依赖浏览器」方案里最关键也最容易做脏的一环。
@@ -24,6 +25,7 @@ var (
 
 	// 引号包裹的绝对路径，可带 query。\x60 是反引号，用于兼容模板字符串。
 	jsQuotedPathRe = regexp.MustCompile("[\"'\x60](/[A-Za-z0-9_\\-./~%]*(?:\\?[A-Za-z0-9_\\-=&%.]*)?)[\"'\x60]")
+	jsViteFSPathRe = regexp.MustCompile("[\"'\x60](/@fs/[A-Za-z]:/[^\"'\x60\\s?#]+\\.(?i:js|mjs|cjs)(?:\\?[^\"'\x60\\s#]*)?)[\"'\x60]")
 
 	// 引号包裹的相对路径（以 ./ 或 ../ 开头）。
 	jsRelPathRe = regexp.MustCompile("[\"'\x60](\\.{1,2}/[A-Za-z0-9_\\-./~%]+)[\"'\x60]")
@@ -52,10 +54,10 @@ func FromJS(content string, o Options) []Request {
 	content = prepareJS(content, o)
 	if o.JSMode == JSModeAST && o.JSExtract != nil {
 		if reqs, ok := o.JSExtract(content); ok {
-			return reqs
+			return withViteFSPathAliases(reqs)
 		}
 	}
-	return fromJSRegex(content)
+	return withViteFSPathAliases(fromJSRegex(content))
 }
 
 // prepareJS applies transformations shared by JavaScript extraction entry
@@ -101,7 +103,7 @@ func sourceMapURLReferences(content string) []Request {
 	seen := make(map[string]struct{})
 	for _, m := range jsSourceMapRe.FindAllStringSubmatch(content, -1) {
 		raw := strings.TrimSpace(m[1])
-		if raw == "" || len(raw) > 2048 || jsNoiseRe.MatchString(raw) || strings.ContainsAny(raw, "${}") {
+		if !jsext.IsUsableSourceMapReference(raw) || jsNoiseRe.MatchString(raw) || strings.ContainsAny(raw, "${}") {
 			continue
 		}
 		if _, dup := seen[raw]; dup {
@@ -152,6 +154,9 @@ func fromJSRegex(content string) []Request {
 
 	for _, m := range jsAbsURLRe.FindAllString(content, -1) {
 		push(m, "js")
+	}
+	for _, m := range jsViteFSPathRe.FindAllStringSubmatch(content, -1) {
+		push(m[1], "js")
 	}
 	for _, m := range jsQuotedPathRe.FindAllStringSubmatch(content, -1) {
 		push(m[1], "js")
