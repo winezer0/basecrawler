@@ -57,7 +57,12 @@ globalThis.__interactionAdvance=function(requireHandler){
   while(__interactionIndex<__interactionQueue.length){
    var node=__interactionQueue[__interactionIndex++];
    if(__interactionSeen.has(node))continue;
-   if(!__interactionEligible(node))continue;
+   try{if(!__interactionEligible(node))continue;}catch(error){
+    // Only the crawler's visibility probe may defer this node. Business
+    // style reads still throw; no click or stylesheet load is synthesized.
+    if(String(error).includes("stylesheet excluded by policy:")&&typeof __deferExcludedStyleInteraction==="function"&&__deferExcludedStyleInteraction())continue;
+    throw error;
+   }
    var navigation=null,action=null,href=node.localName==="a"?node.getAttribute("href"):null;
    if(href&&href.charAt(0)!=="#"&&node.getAttribute("role")!=="button"){
     navigation=__interactionNavigationKey(href);
@@ -78,6 +83,16 @@ globalThis.__interactionAdvance=function(requireHandler){
    var event=new Event("click",{bubbles:true,cancelable:true,composed:true});
    event.button=0;event.buttons=0;event.detail=1;event.view=window;
    node.dispatchEvent(event);
+   if(!event.defaultPrevented){
+    var type=String(node.getAttribute("type")||"").toLowerCase();
+    var submitter=node.localName==="button"&&(type===""||type==="submit")||node.localName==="input"&&(type==="submit"||type==="image");
+    if(submitter){
+     var form=null,formId=node.getAttribute("form");
+     if(formId){for(var candidate of document.querySelectorAll("form")){if(candidate.getAttribute("id")===formId){form=candidate;break;}}}
+     else for(var parent=node.parentElement;parent;parent=parent.parentElement){if(parent.localName==="form"){form=parent;break;}}
+     if(form){var submitEvent=new Event("submit",{bubbles:true,cancelable:true});submitEvent.submitter=node;form.dispatchEvent(submitEvent);}
+    }
+   }
    return true;
   }
   if(requireHandler){__interactionIndex=0;return false;}

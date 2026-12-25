@@ -103,8 +103,7 @@ func main() {
 	// crawler 在 New 之后才存在，所以过滤闭包延迟到过滤器就绪后替换。
 	var inScope func(string) bool
 	scopeFilter := func(raw string) bool { return inScope == nil || inScope(raw) }
-	// V-9 相似 URL 过滤：在 scope/状态码之后、去重之前套一层路径形状
-	// 归并，/users/123 ≈ /users/456 只留首条。
+	// Similar output filtering preserves distinct paths and result evidence.
 	var fsu *similarFilter
 	if cfg.SimilarFilter {
 		p, err := newSimilarFilter()
@@ -113,6 +112,11 @@ func main() {
 			os.Exit(1)
 		}
 		fsu = p
+		if cfg.Verbose {
+			fsu.onDrop = func(rawURL, coveredBy, reason string) {
+				fmt.Fprintf(os.Stderr, "[fsu] drop reason=%s url=%q covered_by=%q\n", reason, rawURL, coveredBy)
+			}
+		}
 		defer fsu.Close()
 	}
 	// writeResult 是结果文件的唯一写入口：Crawl 的 OnResult 与 testfill 的

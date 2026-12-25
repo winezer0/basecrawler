@@ -41,7 +41,7 @@ func (c *Crawler) rememberHTMLModuleEntry(doc *html.Node, res *fetcher.Response,
 				}
 			}
 			asyncExternal = asyncExternal || async && src != ""
-			if kind == "module" && src != "" {
+			if kind == "module" && src != "" && !async {
 				if u, ok := c.frontier.Resolve(src, baseURL); ok && !seen[u.String()] {
 					seen[u.String()] = true
 					literal, _ := json.Marshal(u.String())
@@ -58,6 +58,12 @@ func (c *Crawler) rememberHTMLModuleEntry(doc *html.Node, res *fetcher.Response,
 		}
 	}
 	visit(doc)
+	if asyncExternal {
+		// Source order does not establish execution order for external async scripts.
+		// Keep fetching their observed URLs, but never promote them into the synthetic
+		// page entry; report the missing ordering evidence for acceptance diagnostics.
+		c.noteCompletion("execution_async_script_order_unobserved", 1)
+	}
 	classicEntry := len(scripts) == 0 && classic && !asyncExternal
 	if classicEntry {
 		c.mu.Lock()
@@ -71,6 +77,7 @@ func (c *Crawler) rememberHTMLModuleEntry(doc *html.Node, res *fetcher.Response,
 		return
 	}
 	t.documentURL, t.documentBase, t.documentHTML = res.URL, baseURL, res.Body
+	t.cookieContext = c.observedDocumentCookies(res, t)
 	key := res.URL.String() + "#basecrawler-html-module-entry"
 	if classicEntry {
 		key = res.URL.String() + "#basecrawler-html-classic-entry"

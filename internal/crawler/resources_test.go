@@ -153,7 +153,7 @@ func TestSeedCrawlsFetchDeclaredIcon(t *testing.T) {
 	mu.Unlock()
 
 	for _, result := range results {
-		if result.URL == srv.URL+"/custom.ico" {
+		if result.URL == srv.URL+"/custom.ico" && result.StatusCode > 0 {
 			if result.StatusCode != http.StatusOK || result.Source != "link" || result.Kind != iconResourceKind {
 				t.Errorf("icon result = %+v", result)
 			}

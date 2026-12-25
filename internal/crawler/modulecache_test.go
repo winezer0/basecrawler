@@ -106,6 +106,107 @@ func TestCrawlReplaysRouteEntryWithDownloadedDependency(t *testing.T) {
 	}
 }
 
+func TestCrawlRetriesExtensionlessESMModuleWithJS(t *testing.T) {
+	fetched := map[string]int{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetched[r.URL.Path]++
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<script type="module" src="/entry.js"></script><a href="/ordinary-missing">Missing page</a>`)
+		case "/entry.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, `import "./nodes/2";`)
+		case "/nodes/2":
+			http.NotFound(w, r)
+		case "/nodes/2.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, `fetch("/api/client-visible");`)
+		case "/api/client-visible":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"ok":true}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.Concurrency, opts.MaxDepth, opts.MaxResourceDepth, opts.MaxURLs = 1, 2, 4, 20
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	rows, err := c.Crawl(context.Background(), srv.URL)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fetched["/nodes/2"] != 1 || fetched["/nodes/2.js"] != 1 {
+		t.Fatalf("expected only the proven extensionless import fallback, got %v", fetched)
+	}
+	if fetched["/ordinary-missing.js"] != 0 {
+		t.Fatalf("ordinary navigation was given a module extension fallback: %v", fetched)
+	}
+	foundAPI := false
+	for _, row := range rows {
+		if row.URL == srv.URL+"/api/client-visible" && row.Method == "GET" {
+			foundAPI = true
+		}
+	}
+	if !foundAPI {
+		t.Fatalf("client source in resolved module was not analyzed: %+v", rows)
+	}
+}
+
+func TestViteVirtualModuleDoesNotSpendResourceDepthSlot(t *testing.T) {
+	fetched := map[string]bool{}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		fetched[r.URL.Path] = true
+		switch r.URL.Path {
+		case "/":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprint(w, `<script type="module" src="/entry.js"></script>`)
+		case "/entry.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, `import "/@id/virtual:app/routes.mjs";`)
+		case "/@id/virtual:app/routes.mjs":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, `import "/src/routes/+page.js";`)
+		case "/src/routes/+page.js":
+			w.Header().Set("Content-Type", "text/javascript")
+			fmt.Fprint(w, `fetch("/api/catalog");`)
+		case "/api/catalog":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"items":[]}`)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.Concurrency = 1
+	opts.MaxDepth = 1
+	opts.MaxResourceDepth = 2
+	opts.MaxURLs = 20
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Crawl(context.Background(), srv.URL); err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range []string{"/entry.js", "/@id/virtual:app/routes.mjs", "/src/routes/+page.js", "/api/catalog"} {
+		if !fetched[path] {
+			t.Errorf("request %q was blocked before reaching the application API; fetched=%v", path, fetched)
+		}
+	}
+}
+
 func TestFairnessPersistsAcrossWaves(t *testing.T) {
 	c, err := New(testNoProbeOptions())
 	if err != nil {

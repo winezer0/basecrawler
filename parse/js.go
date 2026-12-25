@@ -18,7 +18,7 @@ import (
 //
 // 刻意不做的事：不解析 AST、不拼接字符串、不处理 \x2f 这类转义。
 // 原因是收益递减：真正值钱的接口路径基本都以完整字面量出现，
-// 而做 AST 解析就要引入 treesitter 这类重依赖，反而背离了轻量目标。
+// AST extraction is supplied separately through the configured Goja adapter.
 var (
 	// 绝对 URL。排除尾部的引号与空白，避免把 JSON 标点吃进来。
 	jsAbsURLRe = regexp.MustCompile(`https?://[A-Za-z0-9\-._~:/?#@!$&*+,;=%]+`)

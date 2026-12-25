@@ -84,6 +84,9 @@ func (c *Crawler) reserveTaskDispatch(t task) bool {
 	defer c.mu.Unlock()
 	key := dispatchTaskKey(t)
 	if _, exists := c.dispatched[key]; exists {
+		c.completionMu.Lock()
+		delete(c.pendingRequests, pendingTaskIdentity(t))
+		c.completionMu.Unlock()
 		return false
 	}
 	input := t
@@ -91,6 +94,9 @@ func (c *Crawler) reserveTaskDispatch(t task) bool {
 	inputKey := dispatchTaskKey(input)
 	if !t.responseInput {
 		if _, exists := c.dispatched[inputKey]; exists {
+			c.completionMu.Lock()
+			delete(c.pendingRequests, pendingTaskIdentity(t))
+			c.completionMu.Unlock()
 			return false
 		}
 	}
@@ -138,10 +144,11 @@ func (c *Crawler) pendingRuntimeResponseTasks() []task {
 				method: "GET", evidence: "executed-request-call", kind: request.Kind,
 				headers: request.Headers, documentURL: root.documentURL, documentBase: root.documentBase, responseInput: true}
 			if resourceRequest(request) && c.opts.MaxResourceDepth > 0 {
-				if root.resourceDepth >= c.opts.MaxResourceDepth {
+				t.resourceDepth = root.resourceDepth + resourceDepthIncrement(request)
+				if t.resourceDepth > c.opts.MaxResourceDepth {
 					continue
 				}
-				t.depth, t.resourceDepth = root.depth, root.resourceDepth+1
+				t.depth = root.depth
 			} else if c.opts.MaxDepth > 0 && t.depth > c.opts.MaxDepth {
 				continue
 			}

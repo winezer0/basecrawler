@@ -160,7 +160,7 @@ func TestCrawlerESMExecStaticPlusDynamic(t *testing.T) {
 	rs := runESMExecCrawl(t, true)
 	seen := map[string]int{}
 	for _, r := range rs {
-		if strings.HasSuffix(r.URL, "/static") || strings.HasSuffix(r.URL, "/billing") {
+		if r.StatusCode > 0 && (strings.HasSuffix(r.URL, "/static") || strings.HasSuffix(r.URL, "/billing")) {
 			seen[r.URL]++
 		}
 	}

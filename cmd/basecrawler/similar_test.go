@@ -1,9 +1,55 @@
 package main
 
 import (
-	"github.com/winezer0/basecrawler"
 	"testing"
+
+	"github.com/winezer0/basecrawler"
 )
+
+func TestSimilarFilterPreservesURLQueryContracts(t *testing.T) {
+	for _, queryFirst := range []bool{false, true} {
+		name := "plain_first"
+		if queryFirst {
+			name = "query_first"
+		}
+		t.Run(name, func(t *testing.T) {
+			f, err := newSimilarFilter()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			rows := []basecrawler.Result{
+				{URL: "https://x/assets/shared.js", Method: "GET", Source: "script"},
+				{URL: "https://x/assets/shared.js?v=build123&mode=module", Method: "GET", Source: "script"},
+			}
+			if queryFirst {
+				rows[0], rows[1] = rows[1], rows[0]
+			}
+			for _, row := range rows {
+				if !f.AllowResult(row) {
+					t.Fatalf("explicit query contract was lost: %+v", row)
+				}
+				if f.AllowResult(row) {
+					t.Fatalf("duplicate contract was allowed: %+v", row)
+				}
+			}
+			// Equivalent query-name annotations do not change the result contract.
+			annotated := basecrawler.Result{URL: "https://x/assets/shared.js?v=build456&mode=module", Method: "GET", Params: []string{"v", "mode", "v"}, Source: "script"}
+			if f.AllowResult(annotated) {
+				t.Fatal("same parameter names with different values or metadata must still collapse under --fsu")
+			}
+			for _, raw := range []string{
+				"https://x/assets/shared.js?v=build123",
+				"https://x/assets/shared.js?mode=module",
+				"https://x/assets/shared.js?debug",
+			} {
+				if !f.AllowResult(basecrawler.Result{URL: raw, Method: "GET"}) {
+					t.Errorf("distinct query parameter set was filtered: %s", raw)
+				}
+			}
+		})
+	}
+}
 
 func TestSimilarFilterPreservesInterfaceContracts(t *testing.T) {
 	f, err := newSimilarFilter()
@@ -27,33 +73,6 @@ func TestSimilarFilterPreservesInterfaceContracts(t *testing.T) {
 	}
 }
 
-// TestSimilarFilterCollapsesPathIDs 验证同形状动态段被归并。
-func TestSimilarFilterCollapsesPathIDs(t *testing.T) {
-	f, err := newSimilarFilter()
-	if err != nil {
-		t.Fatalf("newSimilarFilter: %v", err)
-	}
-	defer f.Close()
-
-	// 未达泛化阈值前全部放行
-	for i := 0; i < pathSegmentThreshold; i++ {
-		if !f.Allow("https://x/users/" + itoa(i)) {
-			t.Fatalf("第 %d 个未达阈值不应被过滤", i)
-		}
-	}
-	// 达阈值后位置折叠为 {dyn}，同位置新值立即被覆盖过滤
-	if f.Allow("https://x/users/999999") {
-		t.Error("泛化后同形状 URL 应被过滤")
-	}
-	if f.dropped == 0 {
-		t.Error("应产生丢弃计数")
-	}
-	// 不同路径形状不受影响
-	if !f.Allow("https://x/orders/42") {
-		t.Error("不同路径形状应放行")
-	}
-}
-
 // TestSimilarFilterFailOpen 验证非法 URL fail-open 放行。
 func TestSimilarFilterFailOpen(t *testing.T) {
 	f, err := newSimilarFilter()
@@ -70,14 +89,20 @@ func TestSimilarFilterFailOpen(t *testing.T) {
 	}
 }
 
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
+func TestSimilarFilterResultFailsOpenOnMalformedURLOrQuery(t *testing.T) {
+	for _, raw := range []string{"https://x/%zz", "https://x/api?v=%zz"} {
+		t.Run(raw, func(t *testing.T) {
+			f, err := newSimilarFilter()
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer f.Close()
+			if !f.AllowResult(basecrawler.Result{URL: raw, Method: "GET"}) {
+				t.Fatal("failed query interpretation must not discard a result")
+			}
+			if f.allowed != 1 || f.dropped != 0 {
+				t.Fatalf("invalid fail-open accounting: allowed=%d dropped=%d", f.allowed, f.dropped)
+			}
+		})
 	}
-	var b []byte
-	for n > 0 {
-		b = append([]byte{byte('0' + n%10)}, b...)
-		n /= 10
-	}
-	return string(b)
 }

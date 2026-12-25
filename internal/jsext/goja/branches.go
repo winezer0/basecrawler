@@ -49,6 +49,19 @@ func (e *extractor) collectDeadBranches(root ast.Node) {
 			if name == "addEventListener" && len(v.ArgumentList) > 1 {
 				deferred(v.ArgumentList[1])
 			}
+			// Turbopack registers numeric module/factory pairs; registration is not execution.
+			if name == "push" {
+				for _, arg := range v.ArgumentList {
+					if payload, ok := arg.(*ast.ArrayLiteral); ok && len(payload.Value) >= 3 {
+						if _, number := payload.Value[1].(*ast.NumberLiteral); number {
+							for i := 2; i < len(payload.Value); i += 2 {
+								deferred(payload.Value[i])
+							}
+						}
+					}
+				}
+			}
+
 		case *ast.IfStatement:
 			if truth, known := e.staticTruth(v.Test, 0); known {
 				if truth {

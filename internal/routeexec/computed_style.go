@@ -26,7 +26,19 @@ func installComputedStyle(vm *goja.Runtime, opts ExecOptions) error {
 	parser := &styleParser{layers: map[string]int{}}
 	bytes := 0
 	missingDependency := false
+	excludedDependency, deferredInteraction := false, false
+	excludedSource := ""
+	_ = vm.Set("__excludedStylesheetSource", func() string { return excludedSource })
 	_ = vm.Set("__stylesheetDependencyPending", func() bool { return missingDependency })
+	_ = vm.Set("__stylesheetPolicyExcluded", func() bool { return excludedDependency })
+	_ = vm.Set("__styleInteractionDeferred", func() bool { return deferredInteraction })
+	_ = vm.Set("__deferExcludedStyleInteraction", func() bool {
+		if !excludedDependency {
+			return false
+		}
+		excludedDependency, deferredInteraction = false, true
+		return true
+	})
 	_ = vm.Set("__registeredStyleProperty", func(name string) bool { return parser.registered[name] })
 	_ = vm.Set("__resetObservedStyles", func() { parser = &styleParser{layers: map[string]int{}}; bytes = 0 })
 	_ = vm.Set("__parseObservedStyle", func(call goja.FunctionCall) goja.Value {
@@ -34,6 +46,13 @@ func installComputedStyle(vm *goja.Runtime, opts ExecOptions) error {
 		if source != "" {
 			content, ok := opts.Stylesheets[source]
 			if !ok {
+				if opts.StylesheetExcluded != nil && opts.StylesheetExcluded(source) {
+					excludedDependency = true
+					if excludedSource == "" {
+						excludedSource = source
+					}
+					panic(vm.NewTypeError("stylesheet excluded by policy: " + source))
+				}
 				missingDependency = true
 				if opts.OnStylesheetDependency != nil {
 					opts.OnStylesheetDependency(source)

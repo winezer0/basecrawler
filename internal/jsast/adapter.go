@@ -7,7 +7,6 @@ import (
 	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/internal/jsext"
 	"github.com/winezer0/basecrawler/internal/jsext/goja"
-	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
 )
 
 // Engine names the parser used for an extraction attempt.
@@ -18,26 +17,19 @@ type Engine struct {
 
 var autoChain = []Engine{
 	{Name: "goja", Parse: goja.Extract},
-	{Name: "treesitter", Parse: treesitter.Extract},
 }
 
-// Auto combines Goja and tree-sitter findings. Each engine sees different
-// syntax and compiler output, so a successful parse by one must not hide
-// additional request evidence found by the other.
-func Auto(src string) ([]base.Request, bool) {
-	var out []base.Request
-	parsed := false
-	requests, ranges, err := goja.ExtractWithConstraints([]byte(src))
-	if err == nil {
-		parsed = true
-		out = append(out, toRequests(requests, "js-ast:goja")...)
-	}
-	requests, err = treesitter.ExtractWithConstraints([]byte(src), ranges)
-	if err == nil {
-		parsed = true
-		out = append(out, toRequests(requests, "js-ast:treesitter")...)
-	}
-	return dedupRequests(out), parsed
+// Auto extracts requests through the Goja static-analysis engine.
+func Auto(src string) ([]base.Request, bool) { return Adapt(autoChain)(src) }
+
+// AutoWithConditionalCalls retains Goja's static conditional evidence.
+func AutoWithConditionalCalls(src string) ([]base.Request, bool) {
+	return AutoWithConditionalCallsReporting(src, nil)
+}
+
+// AutoWithConditionalCallsReporting preserves discoveries and reports incomplete analysis.
+func AutoWithConditionalCallsReporting(src string, onError func(error)) ([]base.Request, bool) {
+	return AdaptReporting(autoChain, onError)(src)
 }
 
 func dedupRequests(requests []base.Request) []base.Request {
@@ -113,20 +105,30 @@ func stringSetSubset(a, b []string) bool {
 // Adapt turns named engines into a parse.Options.JSExtract callback and keeps
 // their names in the js-ast:<engine> request source.
 func Adapt(chain []Engine) func(string) ([]base.Request, bool) {
+	return AdaptReporting(chain, nil)
+}
+
+// AdaptReporting reports failed attempts without hiding successful fallback results.
+func AdaptReporting(chain []Engine, onError func(error)) func(string) ([]base.Request, bool) {
 	if len(chain) == 0 {
 		return nil
 	}
 	engines := append([]Engine(nil), chain...)
 	return func(src string) ([]base.Request, bool) {
-		return extract([]byte(src), engines, "js-ast")
+		return extract([]byte(src), engines, "js-ast", onError)
 	}
 }
 
-func extract(src []byte, chain []Engine, sourcePrefix string) ([]base.Request, bool) {
+func extract(src []byte, chain []Engine, sourcePrefix string, onError func(error)) ([]base.Request, bool) {
 	for i, engine := range chain {
 		reqs, err := engine.Parse(src)
 		if err != nil {
-			continue
+			if onError != nil {
+				onError(err)
+			}
+			if len(reqs) == 0 {
+				continue
+			}
 		}
 		if len(reqs) == 0 && i < len(chain)-1 {
 			continue

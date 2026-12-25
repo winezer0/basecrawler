@@ -35,7 +35,7 @@ func TestOrderTasksKeepsAssetsFirst(t *testing.T) {
 func TestOrderTasksReserveSlotsForNextRSCPageSegments(t *testing.T) {
 	var pending []task
 	for i := 0; i < 1000; i++ {
-		call := priorityTask(fmt.Sprintf("/api/data-%d", i), "js-ast:treesitter", false)
+		call := priorityTask(fmt.Sprintf("/api/data-%d", i), "js-ast:goja", false)
 		call.method = "GET"
 		call.evidence = "request-call"
 		call.confidence = "certain"
@@ -101,7 +101,33 @@ func TestFairFrontierPrioritizesObservedFirstPartyScripts(t *testing.T) {
 	stylesheet.kind = "resource"
 
 	ordered := c.fairFrontier([]task{derivedScript, importedHTML, externalScript, stylesheet, entryScript})
-	want := []string{"/_next/static/chunks/entry.js", "/components/element.html", "/assets/dependency.js", "/tracker.js", "/styles/app.css"}
+	want := []string{"/_next/static/chunks/entry.js", "/components/element.html", "/tracker.js", "/assets/dependency.js", "/styles/app.css"}
+	if len(ordered) != len(want) {
+		t.Fatalf("scheduler returned %d tasks, want %d", len(ordered), len(want))
+	}
+	for i, path := range want {
+		if ordered[i].url.Path != path {
+			t.Fatalf("task %d = %s, want %s; order=%v", i, ordered[i].url.Path, path, taskOrder(ordered))
+		}
+	}
+}
+
+func TestFairFrontierPrioritizesShallowApplicationModules(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+
+	app := priorityTask("/_nuxt/app.js", "js-ast:goja", false)
+	app.resourceDepth = 2
+	frameworkRuntime := priorityTask("/_nuxt/runtime.js", "js-ast:goja", false)
+	frameworkRuntime.resourceDepth = 2
+	deepDependency := priorityTask("/_nuxt/node_modules/runtime-helper.js", "js-ast:goja", false)
+	deepDependency.resourceDepth = 4
+
+	ordered := c.fairFrontier([]task{deepDependency, app, frameworkRuntime})
+	want := []string{"/_nuxt/app.js", "/_nuxt/runtime.js", "/_nuxt/node_modules/runtime-helper.js"}
 	if len(ordered) != len(want) {
 		t.Fatalf("scheduler returned %d tasks, want %d", len(ordered), len(want))
 	}

@@ -64,7 +64,7 @@ func TestViteWindowsFSAliasDropsOnlyVersionParameter(t *testing.T) {
 	request := Request{
 		Raw:      "https://dev.example/@fs/D:/workspace/node_modules/pkg/client.mjs?lang=zh&v=437be9e7",
 		Method:   "GET",
-		Source:   "js-ast:treesitter",
+		Source:   "js-ast:goja",
 		Evidence: "module-load",
 		Kind:     "chunk",
 		Params:   []string{"lang", "v", "V"},
@@ -108,9 +108,9 @@ func TestViteWindowsFSAliasDoesNotExpandUnrelatedRequests(t *testing.T) {
 
 func TestViteWindowsFSAliasDedupPreservesDistinctRequestHeaders(t *testing.T) {
 	requests := []Request{
-		{Raw: "/@fs/C:/workspace/pkg/client.js?v=1", Method: "GET", Source: "js-ast:treesitter", Evidence: "module-load", Kind: "chunk", Headers: map[string]string{"X-Mode": "one"}},
-		{Raw: "/@fs/C:/workspace/pkg/client.js?v=2", Method: "GET", Source: "js-ast:treesitter", Evidence: "module-load", Kind: "chunk", Headers: map[string]string{"X-Mode": "two"}},
-		{Raw: "/@fs/C:/workspace/pkg/client.js?v=3", Method: "GET", Source: "js-ast:treesitter", Evidence: "module-load", Kind: "chunk", Headers: map[string]string{"X-Mode": "one"}},
+		{Raw: "/@fs/C:/workspace/pkg/client.js?v=1", Method: "GET", Source: "js-ast:goja", Evidence: "module-load", Kind: "chunk", Headers: map[string]string{"X-Mode": "one"}},
+		{Raw: "/@fs/C:/workspace/pkg/client.js?v=2", Method: "GET", Source: "js-ast:goja", Evidence: "module-load", Kind: "chunk", Headers: map[string]string{"X-Mode": "two"}},
+		{Raw: "/@fs/C:/workspace/pkg/client.js?v=3", Method: "GET", Source: "js-ast:goja", Evidence: "module-load", Kind: "chunk", Headers: map[string]string{"X-Mode": "one"}},
 	}
 	got := withViteFSPathAliases(requests)
 	if len(got) != 5 {

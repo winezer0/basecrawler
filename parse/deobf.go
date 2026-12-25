@@ -138,6 +138,13 @@ func unescapePackerString(s string) string {
 var (
 	evalDQRe = regexp.MustCompile(`eval\("((?:[^"\\]|\\.)+?)"\)`)
 	evalSQRe = regexp.MustCompile(`eval\('((?:[^'\\]|\\.)+?)'\)`)
+	// webpackEvalRe matches webpack's eval-source-map wrapper. The code passed
+	// to eval is still a literal, but webpack routes it through its source-map
+	// annotation helper first: eval(__webpack_require__.ts("...code..." )).
+	// Restrict recovery to a literal argument; never evaluate helper calls or
+	// computed expressions from the target.
+	webpackEvalDQRe = regexp.MustCompile(`eval\(\s*__webpack_require__\.ts\(\s*"((?:[^"\\]|\\.)+?)"\s*\)\s*\)`)
+	webpackEvalSQRe = regexp.MustCompile(`eval\(\s*__webpack_require__\.ts\(\s*'((?:[^'\\]|\\.)+?)'\s*\)\s*\)`)
 )
 
 // unwrapEval 把 eval("代码字符串") 的参数解转义后原地展开。
@@ -148,7 +155,7 @@ func unwrapEval(src string) (string, bool) {
 	out := src
 	expansions := 0
 	total := len(src)
-	for _, re := range []*regexp.Regexp{evalDQRe, evalSQRe} {
+	for _, re := range []*regexp.Regexp{webpackEvalDQRe, webpackEvalSQRe, evalDQRe, evalSQRe} {
 		out = re.ReplaceAllStringFunc(out, func(m string) string {
 			if expansions >= maxEvalExpansions {
 				return m

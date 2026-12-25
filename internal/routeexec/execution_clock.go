@@ -15,7 +15,7 @@ func installExecutionClock(vm *goja.Runtime, opts ExecOptions) {
 	if origin.IsZero() {
 		origin = time.Now()
 	}
-	vm.SetTimeSource(func() time.Time {
+	now := func() time.Time {
 		clock := vm.Get("__timerClock")
 		if clock == nil {
 			return origin
@@ -25,5 +25,7 @@ func installExecutionClock(vm *goja.Runtime, opts ExecOptions) {
 			return origin
 		}
 		return origin.Add(time.Duration(ms) * time.Millisecond)
-	})
+	}
+	vm.SetTimeSource(now)
+	_ = vm.Set("__executionNowMS", func() int64 { return now().UnixMilli() })
 }

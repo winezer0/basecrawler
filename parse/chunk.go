@@ -1,7 +1,6 @@
 package parse
 
 import (
-	"sort"
 	"strings"
 )
 
@@ -172,22 +171,6 @@ func (tl *tokenList) webpackPublicPath() string {
 	return ""
 }
 
-// chunkExpr 是 `u` 函数体拆出来的模板。
-type chunkExpr struct {
-	// parts 依次是字面量片段与占位符；占位符用 idMark / hashMark 表示。
-	parts []string
-	// table 是 hash 查找表：chunk id -> 内容哈希。
-	table map[string]string
-	// names 是可选的名字查找表：chunk id -> 语义名。
-	names map[string]string
-}
-
-const (
-	idMark   = "\x00ID\x00"
-	hashMark = "\x00HASH\x00"
-	nameMark = "\x00NAME\x00"
-)
-
 // webpackChunks 从 `__webpack_require__.u` 恢复 chunk 文件名。
 //
 // 关键点：`{101:"a1b2c3",...}[e]` 必须当成**一个整体**，
@@ -266,100 +249,7 @@ func (tl *tokenList) rhsRange(eq int) (int, int) {
 
 // parseChunkExpr 解析 `function(e){return "chunk-"+e+"."+{...}[e]+".js"}` 这类表达式。
 func (tl *tokenList) parseChunkExpr(start, end int) (chunkExpr, bool) {
-	// 跳过 function(e){ return ... } 的外壳，只留 return 之后的表达式
-	if tl.identIs(start, "function") {
-		body := -1
-		for i := start; i <= end; i++ {
-			if tl.is(i, "{") {
-				body = i
-				break
-			}
-		}
-		if body < 0 {
-			return chunkExpr{}, false
-		}
-		start = body + 1
-	}
-	for i := start; i <= end; i++ {
-		if tl.identIs(i, "return") {
-			start = i + 1
-			break
-		}
-	}
-
-	expr := chunkExpr{table: map[string]string{}}
-	var cur strings.Builder
-	flush := func() {
-		if cur.Len() > 0 {
-			expr.parts = append(expr.parts, cur.String())
-			cur.Reset()
-		}
-	}
-
-	for i := start; i <= end; i++ {
-		// `{...}[param]` —— 查表，整体消费
-		if tl.is(i, "{") {
-			close := tl.matchClose(i)
-			if close > 0 && close+3 <= end && tl.is(close+1, "[") && tl.is(close+3, "]") {
-				if t, n, ok := tl.parseStringMap(i, close); ok {
-					flush()
-					// 名字表与哈希表形态相同，靠内容区分：值里带扩展名的当名字表
-					if looksLikeFile(tableFirst(t)) {
-						expr.names = t
-						expr.parts = append(expr.parts, nameMark)
-					} else {
-						expr.table = t
-						expr.parts = append(expr.parts, hashMark)
-					}
-					_ = n
-					i = close + 3
-					continue
-				}
-			}
-		}
-		if tl.kind(i) == TokString {
-			cur.WriteString(tl.value(i))
-			continue
-		}
-		// 模板字符串：拆 ${...} 里的占位符
-		if tl.kind(i) == TokTemplate {
-			for _, seg := range splitTemplate(tl.value(i)) {
-				if seg.placeholder {
-					flush()
-					expr.parts = append(expr.parts, idMark)
-					continue
-				}
-				cur.WriteString(seg.text)
-			}
-			continue
-		}
-		if tl.kind(i) == TokIdent && !tl.is(i, "return") {
-			if tl.is(i+1, "[") {
-				// 形如 map[param] 但没有字面表，无法还原
-				i += 2
-				continue
-			}
-			flush()
-			expr.parts = append(expr.parts, idMark)
-			continue
-		}
-		if tl.is(i, "+") {
-			flush()
-		}
-	}
-	flush()
-
-	if len(expr.table) == 0 {
-		return chunkExpr{}, false
-	}
-	return expr, true
-}
-
-func tableFirst(m map[string]string) string {
-	for _, v := range m {
-		return v
-	}
-	return ""
+	return tl.parseWebpackFilename(start, end)
 }
 
 // parseStringMap 解析 `{101:"a1b2c3",102:"d4e5f6"}`。
@@ -379,57 +269,6 @@ func (tl *tokenList) parseStringMap(open, close int) (map[string]string, int, bo
 		return nil, 0, false
 	}
 	return out, len(out), true
-}
-
-func looksLikeFile(v string) bool {
-	lower := strings.ToLower(v)
-	for _, ext := range []string{".js", ".mjs", ".css", ".jsx", ".ts"} {
-		if strings.HasSuffix(lower, ext) {
-			return true
-		}
-	}
-	return false
-}
-
-// render 按 key 对齐展开成具体文件名。
-func (e chunkExpr) render(publicPath string) []Chunk {
-	keys := make([]string, 0, len(e.table))
-	for k := range e.table {
-		keys = append(keys, k)
-	}
-	sort.Strings(keys)
-
-	out := make([]Chunk, 0, len(keys))
-	for _, k := range keys {
-		var sb strings.Builder
-		for _, p := range e.parts {
-			switch p {
-			case idMark:
-				sb.WriteString(k)
-			case hashMark:
-				sb.WriteString(e.table[k])
-			case nameMark:
-				name := k
-				if n, ok := e.names[k]; ok && n != "" {
-					name = n
-				}
-				sb.WriteString(name)
-			default:
-				sb.WriteString(p)
-			}
-		}
-		path := sb.String()
-		if path == "" {
-			continue
-		}
-		out = append(out, Chunk{
-			Path:   joinURL(publicPath, path),
-			ID:     k,
-			Name:   e.names[k],
-			Source: "webpack.u",
-		})
-	}
-	return out
 }
 
 func joinURL(prefix, path string) string {

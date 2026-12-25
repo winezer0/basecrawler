@@ -4,11 +4,10 @@ import (
 	"testing"
 
 	"github.com/winezer0/basecrawler/internal/jsext/goja"
-	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
 )
 
 func TestJSONBodyEncodingSurvivesAdapter(t *testing.T) {
-	for _, engine := range []Engine{{Name: "goja", Parse: goja.Extract}, {Name: "treesitter", Parse: treesitter.Extract}} {
+	for _, engine := range []Engine{{Name: "goja", Parse: goja.Extract}} {
 		t.Run(engine.Name, func(t *testing.T) {
 			for _, tc := range []struct {
 				src  string
@@ -41,7 +40,7 @@ func TestJSONBodyEncodingSurvivesAdapter(t *testing.T) {
 	}
 }
 
-func TestAutoUnionsSuccessfulEngines(t *testing.T) {
+func TestAutoRetainsDatasetEvidence(t *testing.T) {
 	src := `const endpoint=` + "`/${node.dataset.apiRoot}/${node.dataset.apiName}`" + `;fetch(endpoint);jsx("button",{"data-api-root":"api","data-api-name":"catalog"})`
 	requests, ok := Auto(src)
 	if !ok {
@@ -52,5 +51,5 @@ func TestAutoUnionsSuccessfulEngines(t *testing.T) {
 			return
 		}
 	}
-	t.Fatalf("tree-sitter finding was hidden by an earlier successful parse: %+v", requests)
+	t.Fatalf("dataset request evidence was lost: %+v", requests)
 }

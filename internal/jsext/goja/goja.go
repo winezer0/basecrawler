@@ -1,11 +1,5 @@
-// Package goja 用 dop251/goja 的 JavaScript 解析器实现 jsext 引擎。
-//
-// 只使用 parser / ast / token 三个子包，**不引入 goja 的 VM**：
-// 全程静态解析，不执行任何代码。
-//
-// 相比纯正则，它能做两件正则做不到的事：
-//   - 字符串拼接部分求值：`"/api/" + mode + "/config"` 还原成 `/api/debug/config`
-//   - 调用点语义：从 `axios.post(url, {a,b})` 同时拿到 method=POST 与参数 a、b
+// Package goja extracts request evidence using static Goja AST analysis.
+// ESM and JSX use esbuild lowering; extraction never executes source code.
 package goja
 
 import (
@@ -16,8 +10,8 @@ import (
 	"strings"
 
 	"github.com/dop251/goja/ast"
-	"github.com/dop251/goja/parser"
 	"github.com/dop251/goja/token"
+
 	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
@@ -42,46 +36,74 @@ func Extract(src []byte) ([]jsext.Request, error) {
 // ExtractWithConstraints also exposes proven dead source ranges for the
 // companion parser. Unknown conditions never produce a pruning constraint.
 func ExtractWithConstraints(src []byte) ([]jsext.Request, []jsext.ByteRange, error) {
-	f, err := parser.ParseFile(nil, "", src, 0)
-	if err != nil {
-		// goja 的 parser 不支持 ESM 语法（import/export/import.meta/顶层 await）。
-		//
-		// 早期实现是「剥掉 import/export 再解析一次」，但那条路会静默出错：
-		// `export default {a:"/x"}` 剥离后变成 `{a:"/x"}`，被当成代码块解析成功，
-		// 于是既不报错、也提取不到任何东西——自动兜底链完全不会触发。
-		// 因此这里明确拒绝，让上层（auto 链）交给 treesitter。
-		if looksLikeESM(src) {
-			return nil, nil, ErrESMUnsupported
-		}
-		return nil, nil, err
+	original := src
+	f, prepared, lowered, parseErr := parseStaticSource(src)
+	if f == nil {
+		return recoverLiteralClues(original), nil, parseErr
 	}
+	src = prepared
 	e := &extractor{
 		prefixVars:  map[string]bool{},
 		httpClients: map[string]bool{}, clientBases: map[string]string{}, unknownBases: map[string]bool{},
 	}
 	if len(f.Body) == 0 {
 		e.collectComments(src)
-		return jsext.Dedup(e.out), nil, nil
+		return jsext.Dedup(e.out), nil, parseErr
+	}
+	var problem *AnalysisError
+	if errors.As(parseErr, &problem) {
+		e.damaged = map[string]bool{}
+		for _, name := range problem.Damaged {
+			e.damaged[name] = true
+		}
 	}
 	e.collectParameterScopes(f)
 	e.collectLexicalBindings(f)
+	for _, scope := range e.lexicalScopes {
+		for name, b := range scope.bindings {
+			if e.damaged[name] {
+				b.invalid = true
+			}
+		}
+	}
+	e.invalidateObjectAliases(f)
+	e.collectModuleBindings(f)
 	e.collectDeadBranches(f)
 	e.collectScopedURLDefaults(f)
 	e.collectHTTPClients(f)
 	e.collectPrefixVars(f)
 	e.xhrHeaders = e.collectXHRHeaders(f)
 	e.collectCalls(f)
+	e.collectDatasetRequests(f, src)
 	e.collectBinaries(f)
 	e.collectLiterals(f)
-	e.collectComments(src)
+	e.collectComments(original)
+	e.collectModuleReferences(f)
 	ranges := make([]jsext.ByteRange, 0, len(e.deadRanges))
 	for _, r := range e.deadRanges {
 		ranges = append(ranges, jsext.ByteRange{Start: r.start - 1, End: r.end - 1})
 	}
-	return jsext.Dedup(e.out), ranges, nil
+	if problem != nil && !problem.Recovered {
+		for i := range e.out {
+			e.out[i].Method = ""
+			e.out[i].Confidence = "clue"
+			e.out[i].Headers = nil
+			e.out[i].BodyParams = nil
+			e.out[i].JSONBodyParams = nil
+		}
+	}
+	if parseErr != nil {
+		e.out = append(e.out, recoverLiteralClues(original)...)
+	}
+	if lowered {
+		ranges = nil
+	}
+	return jsext.Dedup(e.out), ranges, parseErr
 }
 
 type extractor struct {
+	damaged           map[string]bool
+	modules           map[string]moduleBinding
 	lexicalScopes     []lexicalScope
 	deadRanges        []deadRange
 	conditionalRanges []deadRange
@@ -116,7 +138,7 @@ func (e *extractor) collectHTTPClients(root ast.Node) {
 				continue
 			}
 			obj, name := calleeOf(call.Callee)
-			if !strings.EqualFold(name, "create") || !(strings.EqualFold(obj, "axios") || obj == "http" || obj == "request") {
+			if !strings.EqualFold(name, "create") || !e.isHTTPClient(obj) {
 				continue
 			}
 			client := id.Name.String()
@@ -146,6 +168,9 @@ func (e *extractor) collectHTTPClients(root ast.Node) {
 }
 
 func (e *extractor) isHTTPClient(obj string) bool {
+	if module, ok := e.modules[strings.Split(obj, ".")[0]]; ok {
+		return httpModule(module.path)
+	}
 	return httpClients[obj] || e.httpClients[obj]
 }
 
@@ -383,6 +408,8 @@ func (e *extractor) collectCalls(root ast.Node) {
 				}
 			}
 			e.out = append(e.out, req)
+		} else {
+			e.out = append(e.out, e.computedNavigation(ce)...)
 		}
 	})
 }
@@ -394,7 +421,7 @@ func (e *extractor) callEvidence(obj, name string, args []ast.Expression) string
 		case "ajax", "getjson", "request":
 			if obj != "" && !e.isHTTPClient(obj) {
 				if lower == "request" && len(args) > 0 {
-					if raw, _ := e.eval(args[0]); urlLike(raw) {
+					if raw, _ := e.eval(args[0]); urlLike(jsext.TrimCallURL(raw)) {
 						return jsext.EvidenceCall
 					}
 				}
@@ -408,7 +435,7 @@ func (e *extractor) callEvidence(obj, name string, args []ast.Expression) string
 			return jsext.EvidenceCall
 		}
 		if len(args) > 0 {
-			if raw, _ := e.eval(args[0]); urlLike(raw) {
+			if raw, _ := e.eval(args[0]); urlLike(jsext.TrimCallURL(raw)) {
 				return jsext.EvidenceCall
 			}
 		}
@@ -417,9 +444,12 @@ func (e *extractor) callEvidence(obj, name string, args []ast.Expression) string
 		return jsext.EvidenceCall
 	}
 	if obj != "" && e.isHTTPClient(obj) && len(args) > 0 {
-		if raw, _ := e.eval(args[0]); urlLike(raw) {
+		if raw, _ := e.eval(args[0]); urlLike(jsext.TrimCallURL(raw)) {
 			return jsext.EvidenceCall
 		}
+	}
+	if jsext.IsNavigationCall(obj, name) {
+		return jsext.EvidenceNavigation
 	}
 	if lower == "open" && len(args) >= 2 {
 		if method, certain := e.eval(args[0]); certain && jsext.IsHTTPVerb(method) {
@@ -440,6 +470,16 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 		return jsext.Request{}, false
 	}
 	args := ce.ArgumentList
+	if module, known := e.modules[strings.Split(obj, ".")[0]]; known {
+		if _, verb := httpVerbs[strings.ToLower(name)]; !httpModule(module.path) || verb && e.lexicalBindingAt(strings.Split(obj, ".")[0], int(ce.Idx0())) != module.binding {
+			if len(args) > 0 {
+				if raw, _ := e.eval(args[0]); urlLike(raw) {
+					return jsext.Request{URL: raw, Confidence: "clue", Evidence: jsext.EvidenceCallCandidate}, true
+				}
+			}
+			return jsext.Request{}, false
+		}
+	}
 	if len(args) == 0 || name == "" {
 		return jsext.Request{}, false
 	}
@@ -472,6 +512,7 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	if len(args) == 1 {
 		if u := e.objField(args[0], "url"); u != nil {
 			raw, certain := e.eval(u)
+			raw = jsext.TrimCallURL(raw)
 			if urlLike(raw) {
 				method := ""
 				for _, f := range []string{"type", "method"} {
@@ -511,7 +552,7 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	// xhr.open("PUT", url) 的 URL 在第二个位置，第一个是方法
 	urlIdx := 0
 	method := ""
-	if strings.EqualFold(name, "open") && len(args) >= 2 {
+	if evidence == jsext.EvidenceCall && strings.EqualFold(name, "open") && len(args) >= 2 {
 		urlIdx = 1
 		if m, certain := e.eval(args[0]); certain {
 			method = strings.ToUpper(strings.TrimSpace(m))
@@ -519,7 +560,8 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	}
 
 	raw, certain := e.eval(args[urlIdx])
-	if !urlLike(raw) {
+	raw = jsext.TrimCallURL(raw)
+	if !urlLike(raw) && !(evidence == jsext.EvidenceNavigation && jsext.NavigationPath(raw)) {
 		return jsext.Request{}, false
 	}
 	if jsext.IsSystemFilesystemCall(name, raw) {
@@ -535,6 +577,12 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 		raw = jsext.JoinBaseURL(baseURL, raw)
 	}
 
+	if fetchLike(name) && len(args) > 1 && !e.fetchOptionsSafe(args[1]) {
+		return jsext.Request{URL: raw, Confidence: "clue", Evidence: evidence}, true
+	}
+	if e.damaged[name] || e.damaged[strings.Split(obj, ".")[0]] {
+		return jsext.Request{URL: raw, Confidence: "clue", Evidence: evidence}, true
+	}
 	if method == "" {
 		method = e.methodOf(obj, name, args)
 	}
@@ -1047,13 +1095,13 @@ func (e *extractor) methodOf(obj, name string, args []ast.Expression) string {
 	// 此时退化为「属性名是 HTTP 动词 + 首参确实像地址」才判定，
 	// 避免把 store.get("token") 这类普通读取误判成请求。
 	if m, ok := httpVerbs[lower]; ok && len(args) > 0 {
-		if raw, _ := e.eval(args[0]); urlLike(raw) {
+		if raw, _ := e.eval(args[0]); urlLike(jsext.TrimCallURL(raw)) {
 			return m
 		}
 	}
 
 	switch lower {
-	case "fetch":
+	case "fetch", "$fetch", "ofetch", "usefetch":
 		if len(args) >= 2 {
 			if v := e.objField(args[1], "method"); v != nil {
 				if s, ok := v.(*ast.StringLiteral); ok {
@@ -1091,8 +1139,13 @@ func (e *extractor) jsonParamsOf(obj, name string, args []ast.Expression) []stri
 	if e.isHTTPClient(obj) && obj != "$" && obj != "jQuery" && (lower == "post" || lower == "put" || lower == "patch") {
 		return e.objKeys(args[1])
 	}
-	if lower == "fetch" {
+	if lower == "fetch" || lower == "$fetch" || lower == "ofetch" || lower == "usefetch" {
 		b := e.objField(args[1], "body")
+		if lower != "fetch" {
+			if keys := e.objKeys(b); len(keys) > 0 {
+				return keys
+			}
+		}
 		if call, ok := b.(*ast.CallExpression); ok {
 			o, n := calleeOf(call.Callee)
 			if o == "JSON" && n == "stringify" && len(call.ArgumentList) > 0 {
@@ -1126,7 +1179,7 @@ func (e *extractor) paramsOf(obj, name string, args []ast.Expression) (query, bo
 		return query, body
 	}
 
-	if lower == "fetch" {
+	if lower == "fetch" || lower == "$fetch" || lower == "ofetch" || lower == "usefetch" {
 		if b := e.objField(second, "body"); b != nil {
 			body = e.objKeys(b)
 		}
@@ -1240,6 +1293,8 @@ func (e *extractor) eval(n ast.Expression) (string, bool) {
 			}
 		}
 		return sb.String(), certain
+	case *ast.CallExpression:
+		return e.constantCall(v)
 	case *ast.NewExpression:
 		obj, name := calleeOf(v.Callee)
 		if !jsext.IsURLConstructor(obj, name) || len(v.ArgumentList) == 0 {
@@ -1261,10 +1316,11 @@ func calleeOf(callee ast.Expression) (obj, name string) {
 	case *ast.Identifier:
 		return "", c.Name.String()
 	case *ast.DotExpression:
-		if id, ok := c.Left.(*ast.Identifier); ok {
-			return id.Name.String(), c.Identifier.Name.String()
+		return expressionPath(c.Left), c.Identifier.Name.String()
+	case *ast.SequenceExpression:
+		if len(c.Sequence) > 0 {
+			return calleeOf(c.Sequence[len(c.Sequence)-1])
 		}
-		return "", c.Identifier.Name.String()
 	}
 	return "", ""
 }
@@ -1281,16 +1337,6 @@ func keyName(x ast.Expression) string {
 
 // sourceMapRe 匹配 //# sourceMappingURL=app.js.map 这类注释。
 var sourceMapRe = regexp.MustCompile(`[#@]\s*sourceMappingURL=(\S+)`)
-
-// esmMarkerRe 识别 ESM 专有语法，用于把「goja 不支持」与「源码本身有错」区分开。
-var esmMarkerRe = regexp.MustCompile(
-	`(?m)(?:^|\n)\s*(?:import\s*[\w{*'"]|export\s+(?:default|const|let|var|function|class|\{|\*))|\bimport\s*\(|\bimport\.meta|(?:^|\n)\s*await\s`)
-
-// ErrESMUnsupported 表示源码含 ESM 语法，goja 的解析器无法处理。
-var ErrESMUnsupported = errors.New("goja 不支持 ESM 语法，请改用 treesitter 或 auto")
-
-// looksLikeESM 判断源码是否含 ESM 专有语法。
-func looksLikeESM(src []byte) bool { return esmMarkerRe.Match(src) }
 
 // collectComments 提取注释里的 sourceMappingURL。
 func (e *extractor) collectComments(src []byte) {

@@ -11,6 +11,9 @@ var ErrExecutionPending = errors.New("execution has pending runtime input")
 var ErrResponsePending = errors.Join(ErrDependencyPending, ErrExecutionPending)
 var ErrReportedRuntime = errors.New("execution reported an uncaught runtime error")
 
+// ErrStylesheetExcluded retains execution uncertainty caused by CSS exclusion.
+var ErrStylesheetExcluded = errors.New("execution requires stylesheet semantics excluded by policy")
+
 // Goja drains microtasks, but unhandled promise rejections otherwise do not
 // become RunString errors. Keep failures distinct from a successful empty run.
 func installPromiseDiagnostics(vm *goja.Runtime) {
@@ -141,6 +144,17 @@ func executionAsyncErrorWithReported(vm *goja.Runtime, includeReported bool) err
 		return err
 	}
 	var pending []error
+	if includeReported {
+		if fn, ok := goja.AssertFunction(vm.Get("__styleInteractionDeferred")); ok {
+			value, err := fn(goja.Undefined())
+			if err != nil {
+				return err
+			}
+			if value.ToBoolean() {
+				pending = append(pending, stylesheetExcludedError(vm))
+			}
+		}
+	}
 	if err := executionPromiseError(vm, includeReported); err != nil {
 		if !errors.Is(err, ErrExecutionPending) {
 			return err
@@ -163,6 +177,27 @@ func executionAsyncErrorWithReported(vm *goja.Runtime, includeReported bool) err
 }
 
 func executionEnvironmentError(vm *goja.Runtime) error {
+	if fn, ok := goja.AssertFunction(vm.Get("__cookieContextPending")); ok {
+		value, err := fn(goja.Undefined())
+		if err != nil {
+			return err
+		}
+		if value.ToBoolean() {
+			return ErrCookieContext
+		}
+	}
+	if module := vm.Get("__excludedStylesheetModule"); module != nil && !goja.IsUndefined(module) {
+		return fmt.Errorf("%w: module %s", ErrStylesheetExcluded, module.String())
+	}
+	if fn, ok := goja.AssertFunction(vm.Get("__stylesheetPolicyExcluded")); ok {
+		value, err := fn(goja.Undefined())
+		if err != nil {
+			return err
+		}
+		if value.ToBoolean() {
+			return stylesheetExcludedError(vm)
+		}
+	}
 	if fn, ok := goja.AssertFunction(vm.Get("__stylesheetDependencyPending")); ok {
 		value, err := fn(goja.Undefined())
 		if err != nil {
@@ -246,4 +281,19 @@ func executionPromiseError(vm *goja.Runtime, includeReported bool) error {
 		return fmt.Errorf("%w: %d", ErrExecutionPending, value.ToInteger())
 	}
 	return nil
+}
+
+// stylesheetExcludedError retains the first observed dependency across deferred interactions.
+func stylesheetExcludedError(vm *goja.Runtime) error {
+	if fn, ok := goja.AssertFunction(vm.Get("__excludedStylesheetSource")); ok {
+		value, err := fn(goja.Undefined())
+		if err == nil && value.String() != "" {
+			source := value.String()
+			if len(source) > 2048 {
+				source = source[:2048]
+			}
+			return fmt.Errorf("%w: %s", ErrStylesheetExcluded, source)
+		}
+	}
+	return ErrStylesheetExcluded
 }

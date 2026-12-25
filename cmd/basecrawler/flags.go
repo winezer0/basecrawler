@@ -116,7 +116,7 @@ type cliSpec struct {
 
 	NoDeobf     bool `kong:"name=no-deobf,group='Active actions',help='disable signature detection + fallback unpack (enabled by default)'"`
 	NoDeobfExec bool `kong:"name=no-deobf-exec,group='Active actions',help='disable sandboxed execution of string-array decoders (enabled by default with signature gate)'"`
-	Similar     bool `kong:"name=fsu,help=similar URL filter (path-shape merging via winezer0/requestfilter; /users/123 ≈ /users/456 collapses after 10 distinct values)"`
+	Similar     bool `kong:"name=fsu,help=merge query-value variants with identical result evidence; preserve distinct paths and request contracts"`
 
 	Proxy       string `kong:"name=proxy,default=,help='proxy URL, e.g. http://127.0.0.1:8080'"`
 	Output      string `kong:"name=o,short=o,default=,help=output file (parent dirs auto-created); default: <sanitized-seed-url>_<timestamp>.<ext>"`
@@ -133,7 +133,7 @@ type cliSpec struct {
 	NoSitemap          bool          `kong:"name=no-sitemap,group='Active actions',help=do not read sitemap.xml"`
 	NoLLMS             bool          `kong:"name=no-llms,group='Active actions',help=do not read llms.txt documentation indexes"`
 	NoJS               bool          `kong:"name=no-js,help=disable JS/CSS endpoint extraction"`
-	JSEngine           string        `kong:"name=js-engine,default=auto,help=JS extraction engine: auto | regex | goja | treesitter"`
+	JSEngine           string        `kong:"name=js-engine,default=auto,help=JS extraction engine: auto | regex | goja"`
 	NoChunk            bool          `kong:"name=no-chunk-graph,help=disable chunk/route graph recovery from bundles"`
 	RouteExecWindow    time.Duration `kong:"name=route-exec-window,default=30s,group='Active actions',help='virtual timer observation window (no wall-clock wait)'"`
 	RouteExecMaxWindow time.Duration `kong:"name=route-exec-max-window,default=0s,group='Active actions',help='maximum virtual extension for finite work (0 = four times window)'"`
@@ -237,10 +237,10 @@ func parseArgs(args []string, errOut io.Writer) (*cliConfig, error) {
 	// 落到默认分支——用户以为指定了 goja，其实拿到的可能不是他想要的。
 	switch name := basecrawler.JSEngine(spec.JSEngine); name {
 	case basecrawler.JSEngineAuto, basecrawler.JSEngineRegex,
-		basecrawler.JSEngineGoja, basecrawler.JSEngineTreesitter:
+		basecrawler.JSEngineGoja:
 		opts.JSEngine = name
 	default:
-		return nil, fmt.Errorf("invalid -js-engine %q: want auto|regex|goja|treesitter", spec.JSEngine)
+		return nil, fmt.Errorf("invalid -js-engine %q: want auto|regex|goja", spec.JSEngine)
 	}
 	opts.ExtractChunkGraph = !spec.NoChunk
 	opts.RouteExec = !spec.NoRouteExec

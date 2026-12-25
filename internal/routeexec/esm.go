@@ -47,7 +47,7 @@ func esmToCJSWithURL(src []byte, sourceURL string) ([]byte, error) {
 		Define:   map[string]string{"import.meta.url": string(sourceURLLiteral)},
 		// Async generators (ES2018) are not understood by goja. Lower them
 		// for every module, independently of framework or deployment path.
-		Target:           api.ES2017,
+		Target:           executionJSTarget,
 		MinifyWhitespace: false,
 	})
 	if len(res.Errors) > 0 {
@@ -186,6 +186,7 @@ globalThis.__require = function (id) {
 			moduleErr = fmt.Errorf("%w: %v", mediaErr, err)
 		}
 	}
+	reportWebpackCaptureLimit(vm, opts)
 	if moduleErr == nil {
 		moduleErr = drainExecutionTasks(vm)
 	}

@@ -3,13 +3,13 @@ package jsext_test
 import (
 	"testing"
 
-	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
+	"github.com/winezer0/basecrawler/internal/jsext/goja"
 )
 
 // urlsOf 把提取结果摊平成 URL 集合，便于断言「有没有多出错误地址」。
 func urlsOf(t *testing.T, src string) map[string]string {
 	t.Helper()
-	reqs, err := treesitter.Extract([]byte(src))
+	reqs, err := goja.Extract([]byte(src))
 	if err != nil {
 		t.Fatalf("解析失败: %v", err)
 	}

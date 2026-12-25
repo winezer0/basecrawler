@@ -116,7 +116,7 @@ func TestParseArgsMapping(t *testing.T) {
 		"-d", "5", "-c", "20", "--phc", "8", "--rl", "50", "--timeout", "3",
 		"--max-urls", "100", "--max-body", "1024",
 		"--scope", "same-host", "--proxy", "http://127.0.0.1:8080", "-k",
-		"--no-robots", "--no-sitemap", "--no-llms", "--no-js", "--js-engine", "treesitter",
+		"--no-robots", "--no-sitemap", "--no-llms", "--no-js", "--js-engine", "goja",
 		"--no-chunk-graph", "--no-route-exec", "--no-deobf-exec", "--no-route-expand",
 		"--no-fuzz", "--no-probe-openapi", "--no-deobf", "--route-expand-max", "7",
 		"--ua", "probe/1.0", "-o", "out.txt", "--jsonl", "--silent", "-v",
@@ -164,7 +164,7 @@ func TestParseArgsMapping(t *testing.T) {
 		{"FollowSitemap", o.FollowSitemap, false},
 		{"FollowLLMS", o.FollowLLMS, false},
 		{"ExtractJS", o.ExtractJS, false},
-		{"JSEngine", o.JSEngine, basecrawler.JSEngineTreesitter},
+		{"JSEngine", o.JSEngine, basecrawler.JSEngineGoja},
 		{"ExtractChunkGraph", o.ExtractChunkGraph, false},
 		{"RouteExec", o.RouteExec, false},
 		{"DeobfExec", o.DeobfExec, false},
@@ -354,10 +354,12 @@ func TestParseArgsBoundaries(t *testing.T) {
 // TestParseArgsJSProbe 验证引擎枚举非法值被拒（否则会静默退化成 regex，
 // 用户以为拿到了 AST 能力却其实没有）。
 func TestParseArgsJSProbe(t *testing.T) {
-	if _, err := parseArgs([]string{"-u", "https://x/", "--js-engine", "v8"}, &bytes.Buffer{}); err == nil {
-		t.Error("非法引擎名应报错")
+	for _, name := range []string{"v8", "treesitter"} {
+		if _, err := parseArgs([]string{"-u", "https://x/", "--js-engine", name}, &bytes.Buffer{}); err == nil {
+			t.Errorf("unsupported engine %q must be rejected", name)
+		}
 	}
-	for _, name := range []string{"auto", "regex", "goja", "treesitter"} {
+	for _, name := range []string{"auto", "regex", "goja"} {
 		if _, err := parseArgs([]string{"-u", "https://x/", "--js-engine", name}, &bytes.Buffer{}); err != nil {
 			t.Errorf("引擎 %q 应被接受: %v", name, err)
 		}

@@ -76,7 +76,7 @@ xhr.send();
 		}
 		found := false
 		for _, result := range results {
-			if strings.HasSuffix(result.URL, path) {
+			if strings.HasSuffix(result.URL, path) && result.StatusCode > 0 {
 				found = true
 				if result.StatusCode != http.StatusOK {
 					t.Errorf("%s returned HTTP %d", path, result.StatusCode)
@@ -158,7 +158,7 @@ fetch("/api/shared", {headers: {"X-Request-Context": "second"}});
 	}
 	found := make(map[string]bool)
 	for _, result := range results {
-		if !strings.HasSuffix(result.URL, "/api/shared") {
+		if !strings.HasSuffix(result.URL, "/api/shared") || result.StatusCode == 0 {
 			continue
 		}
 		value := result.Headers["X-Request-Context"]

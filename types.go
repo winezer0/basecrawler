@@ -30,10 +30,9 @@ const (
 type JSEngine string
 
 const (
-	JSEngineRegex      JSEngine = "regex"
-	JSEngineAuto       JSEngine = "auto"
-	JSEngineGoja       JSEngine = "goja"
-	JSEngineTreesitter JSEngine = "treesitter"
+	JSEngineRegex JSEngine = "regex"
+	JSEngineAuto  JSEngine = "auto"
+	JSEngineGoja  JSEngine = "goja"
 )
 
 const (
@@ -168,6 +167,6 @@ type Options struct {
 	AllowUnsafeSend  bool                        // Allow generated non-idempotent test requests to be sent.
 	OnDiscovery      func(Result)                // Serialized source-edge callback before navigation dedup; no request status.
 	OnDiscoveryEvent func(Discovery)             // Typed source-edge callback; additive replacement for OnDiscovery.
-	OnResult         func(Result)                // Called after a URL has been fetched and processed.
+	OnResult         func(Result)                // Serialized candidates (status 0), responses and failures; multiple evidence rows per URL.
 	OnError          func(url string, err error) // Called when a crawl request fails.
 }

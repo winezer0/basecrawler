@@ -6,7 +6,6 @@ import (
 	"github.com/winezer0/basecrawler/internal/jsast"
 	"github.com/winezer0/basecrawler/internal/jsext"
 	"github.com/winezer0/basecrawler/internal/jsext/goja"
-	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
 )
 
 func TestExtractsFetchURLConstructor(t *testing.T) {
@@ -15,7 +14,6 @@ func TestExtractsFetchURLConstructor(t *testing.T) {
 		parse jsext.Engine
 	}{
 		{name: "goja", parse: goja.Extract},
-		{name: "treesitter", parse: treesitter.Extract},
 	}
 	cases := []struct {
 		name       string
@@ -93,7 +91,6 @@ func TestURLConstructorWithoutRequestIsNotPromotedToCall(t *testing.T) {
 		parse jsext.Engine
 	}{
 		{name: "goja", parse: goja.Extract},
-		{name: "treesitter", parse: treesitter.Extract},
 	}
 	source := []byte(`const target = new URL("/api/config", location.origin); console.log(target);`)
 	for _, engine := range engines {
@@ -130,7 +127,6 @@ func TestNavigationSourcesHaveGETMethodAndEvidence(t *testing.T) {
 		parse jsext.Engine
 	}{
 		{name: "goja", parse: goja.Extract},
-		{name: "treesitter", parse: treesitter.Extract},
 	}
 	source := []byte(`document.location = "/login?next=" + target; window.open("/report.pdf");`)
 	want := map[string][]string{
@@ -172,7 +168,6 @@ func TestAjaxWithoutMethodDefaultsToGET(t *testing.T) {
 		parse jsext.Engine
 	}{
 		{name: "goja", parse: goja.Extract},
-		{name: "treesitter", parse: treesitter.Extract},
 	}
 	for _, engine := range engines {
 		t.Run(engine.name, func(t *testing.T) {

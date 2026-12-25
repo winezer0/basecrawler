@@ -44,7 +44,8 @@ func ExampleCrawler() {
 	// 注意回调到达顺序与并发调度有关，参与输出比对前要先排序。
 	var paths []string
 	opts.OnResult = func(r basecrawler.Result) {
-		paths = append(paths, r.URL[len(srv.URL):]+"\t"+r.Source)
+		// Status 0 is discovery evidence; later responses keep their real status.
+		paths = append(paths, fmt.Sprintf("%s\t%s\t%d", r.URL[len(srv.URL):], r.Source, r.StatusCode))
 	}
 
 	c, err := basecrawler.New(opts)
@@ -60,14 +61,16 @@ func ExampleCrawler() {
 		return
 	}
 	sort.Strings(paths)
-	fmt.Println("total:", len(results))
+	fmt.Println("total records:", len(results))
 	for _, p := range paths {
 		fmt.Println(p)
 	}
 	// Output:
-	// total: 4
-	// /	seed
-	// /api/v1/orders	js-ast:goja
-	// /app.js	script
-	// /page.html	a
+	// total records: 6
+	// /	seed	200
+	// /api/v1/orders	js-ast:goja	0
+	// /app.js	script	0
+	// /app.js	script	200
+	// /page.html	a	0
+	// /page.html	a	200
 }

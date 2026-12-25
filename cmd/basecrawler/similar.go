@@ -1,128 +1,115 @@
-// similar.go 实现相似 URL 过滤（V-9）：复用 winezer0/requestfilter 的
-// 覆盖参数策略 + 动态路径段泛化，把 /users/123、/users/456 这类
-// 「同形状、不同 ID」的 URL 归并为一条，防爬虫产出无限膨胀。
 package main
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
-	"sort"
+	"slices"
 	"strings"
 
 	"github.com/winezer0/basecrawler"
-	"github.com/winezer0/requestfilter"
 )
 
-// pathSegmentThreshold 与 katana -fsu 的默认口径一致（10）：
-// 同一路径位置累计 10 个不同值后才泛化为参数并纳入覆盖判定，
-// 阈值太小会把正常的多级路径误折叠。
-const pathSegmentThreshold = 10
-
-// similarFilter 包装 requestfilter.Session，输出层语义只有 allow/drop。
+// similarFilter merges query-value variants only when the full result evidence
+// agrees. Distinct paths are never inferred to represent the same endpoint.
+// Fixed-size fingerprints avoid retaining request bodies in a second index.
 type similarFilter struct {
-	session *requestfilter.Session
+	seen    map[[sha256.Size]byte]string
 	allowed int
 	dropped int
-	shapes  map[string]*similarFilter
+	onDrop  func(rawURL, coveredBy, reason string)
 }
 
-// AllowResult keeps methods and known parameter contracts separate. Treating
-// every result as a bodyless GET would hide POST/DELETE and JSON-body variants.
-func (f *similarFilter) AllowResult(r basecrawler.Result) bool {
-	method := strings.ToUpper(r.Method)
-	if method == "" {
-		method = "GET"
-	}
-	params := append([]string(nil), r.Params...)
-	body := append([]string(nil), r.JSONBodyParams...)
-	sort.Strings(params)
-	sort.Strings(body)
-	if method == "GET" && len(params) == 0 && len(body) == 0 {
-		return f.Allow(r.URL)
-	}
-	key, _ := json.Marshal([]any{method, params, body})
-	if f.shapes == nil {
-		f.shapes = make(map[string]*similarFilter)
-	}
-	child := f.shapes[string(key)]
-	if child == nil {
-		var err error
-		child, err = newSimilarFilter()
-		if err != nil {
-			f.allowed++
-			return true
-		}
-		f.shapes[string(key)] = child
-	}
-	if child.Allow(r.URL) {
-		f.allowed++
-		return true
-	}
-	f.dropped++
-	return false
-}
-
-// newSimilarFilter 建立覆盖参数策略会话。
 func newSimilarFilter() (*similarFilter, error) {
-	s, err := requestfilter.NewSession(requestfilter.Options{
-		DedupStrategy:        requestfilter.DedupStrategyCoverageParameters,
-		PathSegmentThreshold: pathSegmentThreshold,
-	})
-	if err != nil {
-		return nil, err
-	}
-	return &similarFilter{session: s}, nil
+	return &similarFilter{seen: make(map[[sha256.Size]byte]string)}, nil
 }
 
-// Allow 判定 URL 是否放行。策略语义（精确重复 / 参数覆盖 / 路径泛化
-// 覆盖）由 session 决定，这里只做动作映射。
-//
-// 错误 fail-open：非法 URL 等解析失败一律放行并计入 allowed——
-// 过滤器自身故障绝不能吞掉爬虫产出。
-func (f *similarFilter) Allow(rawURL string) bool {
-	decision, reservation, err := f.session.Reserve(requestfilter.Request{
-		Method: "GET",
-		URL:    rawURL,
-		// 爬虫输出的是无 body 的 GET 线索；不标记 BodyCaptured 会让
-		// 参数状态永远 Partial，覆盖判定与路径泛化整体失效。
-		BodyCaptured: true,
-	})
+// similarURL computes a comparison key without changing the emitted URL.
+// Query names, multiplicity and presence remain significant; only values merge.
+func similarURL(raw string) (string, []string, error) {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return "", nil, err
+	}
+	if (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return "", nil, fmt.Errorf("expected an absolute HTTP URL")
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return "", nil, err
+	}
+	names := make([]string, 0, len(query))
+	for name, values := range query {
+		names = append(names, name)
+		query[name] = make([]string, len(values))
+	}
+	slices.Sort(names)
+	u.RawQuery = query.Encode()
+	return u.String(), names, nil
+}
+
+// AllowResult preserves response state, source context and request contracts.
+// A status-zero clue cannot cover a response or a different request body.
+func (f *similarFilter) AllowResult(r basecrawler.Result) bool {
+	identity := r
+	canonical, names, err := similarURL(r.URL)
 	if err != nil {
 		f.allowed++
 		return true
 	}
-	switch decision.Action {
-	case requestfilter.ActionAllow:
-		// 本地场景下游确认即时完成：放行即 Commit，锁住该形状的首条。
-		if err := f.session.Commit(reservation); err != nil {
-			_ = f.session.Release(reservation)
+	identity.URL = canonical
+	identity.Method = strings.ToUpper(r.Method)
+	identity.Params = append(append([]string(nil), r.Params...), names...)
+	slices.Sort(identity.Params)
+	identity.Params = slices.Compact(identity.Params)
+	identity.JSONBodyParams = slices.Clone(r.JSONBodyParams)
+	slices.Sort(identity.JSONBodyParams)
+	identity.JSONBodyParams = slices.Compact(identity.JSONBodyParams)
+	if len(r.Headers) > 0 {
+		identity.Headers = make(map[string]string, len(r.Headers))
+		for name, value := range r.Headers {
+			name = strings.ToLower(name)
+			// Conflicting case aliases are ambiguous; do not discard their evidence.
+			if previous, exists := identity.Headers[name]; exists && previous != value {
+				f.allowed++
+				return true
+			}
+			identity.Headers[name] = value
 		}
+	}
+	data, err := json.Marshal(identity)
+	if err != nil {
 		f.allowed++
 		return true
-	case requestfilter.ActionRetry:
-		// 有未完成预留：等价于重复，丢弃（无可释放的预留）。
+	}
+	key := sha256.Sum256(data)
+	if firstURL, exists := f.seen[key]; exists {
 		f.dropped++
-		return false
-	default:
-		// ActionDrop / ActionReject：重复或容量不足，均丢弃。
-		f.dropped++
+		if f.onDrop != nil {
+			reason := "identical_result_contract"
+			if firstURL != r.URL {
+				reason = "query_value_variant"
+			}
+			f.onDrop(r.URL, firstURL, reason)
+		}
 		return false
 	}
+	if f.seen == nil {
+		f.seen = make(map[[sha256.Size]byte]string)
+	}
+	f.seen[key] = r.URL
+	f.allowed++
+	return true
 }
 
-// Close 释放会话资源。
-func (f *similarFilter) Close() {
-	for _, child := range f.shapes {
-		child.Close()
-	}
-	if f.session != nil {
-		f.session.Close()
-	}
+func (f *similarFilter) Allow(rawURL string) bool {
+	return f.AllowResult(basecrawler.Result{URL: rawURL, Method: "GET"})
 }
 
-// Summary 输出一行统计到 stderr（silent 模式由调用方决定是否打印）。
+func (f *similarFilter) Close() { f.seen = nil }
+
 func (f *similarFilter) Summary() {
-	fmt.Fprintf(os.Stderr, "[fsu] 保留 %d / 过滤 %d（路径形状归并，阈值 %d）\n",
-		f.allowed, f.dropped, pathSegmentThreshold)
+	fmt.Fprintf(os.Stderr, "[fsu] kept %d / dropped %d (same path and result contract; distinct paths preserved)\n", f.allowed, f.dropped)
 }

@@ -322,7 +322,7 @@ func TestProtocolSegmentsReserveSlotsAheadOfDirectJSAndTreeBursts(t *testing.T) 
 
 	var pending []task
 	for i := 0; i < 1000; i++ {
-		call := priorityTask(fmt.Sprintf("/api/data-%d", i), "js-ast:treesitter", false)
+		call := priorityTask(fmt.Sprintf("/api/data-%d", i), "js-ast:goja", false)
 		call.method = "GET"
 		call.evidence = "request-call"
 		call.confidence = "certain"
@@ -353,7 +353,7 @@ func TestProtocolSegmentsReserveSlotsAheadOfDirectJSAndTreeBursts(t *testing.T) 
 		}
 		directCalls := 0
 		for offset := 1; offset < 5; offset++ {
-			if ordered[base+offset].source == "js-ast:treesitter" {
+			if ordered[base+offset].source == "js-ast:goja" {
 				directCalls++
 			}
 		}

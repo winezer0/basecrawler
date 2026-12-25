@@ -268,3 +268,27 @@ func TestResponseDrivenClosurePaginationRunsToCompletion(t *testing.T) {
 		t.Fatalf("finite pagination left pending: %+v", c.Completion().Reasons)
 	}
 }
+
+func TestRejectedDuplicateDispatchClearsRequeuedPending(t *testing.T) {
+	for _, input := range []bool{false, true} {
+		t.Run(fmt.Sprintf("response-input-%t", input), func(t *testing.T) {
+			c, err := New(testNoProbeOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			u, _ := url.Parse("https://example.test/input")
+			request := task{url: u, method: "GET", responseInput: input}
+			if !c.reserveTaskDispatch(request) {
+				t.Fatal("initial dispatch rejected")
+			}
+			c.trackPending([]task{request})
+			if c.reserveTaskDispatch(request) {
+				t.Fatal("duplicate dispatched")
+			}
+			if len(c.pendingRequests) != 0 {
+				t.Fatalf("duplicate left pending work: %v", c.pendingRequests)
+			}
+		})
+	}
+}

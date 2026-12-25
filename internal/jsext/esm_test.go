@@ -7,7 +7,6 @@ import (
 
 	"github.com/winezer0/basecrawler/internal/jsext"
 	"github.com/winezer0/basecrawler/internal/jsext/goja"
-	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
 )
 
 // esmCase 是一个 ESM/边界语法用例。
@@ -17,11 +16,7 @@ type esmCase struct {
 	want []string // 期望在提取结果里出现的 URL 片段
 }
 
-// esmCases 来自真实 Vite 产物与 ESM 规范的高频写法。
-//
-// goja 不支持 ESM（含 import.meta、顶层 await），因此这一组只对
-// treesitter 做断言：它是「ESM 兜底」的最后一层，一旦它退化，
-// 所有 Vite 站点会整文件退化成正则。
+// esmCases cover common ESM syntax and compiled module boundaries.
 var esmCases = []esmCase{
 	{"export const 数组", `export const routes=[{path:"/a",component:F}];`, []string{"/a"}},
 	{"export default 对象", `export default {base:"/api/default",list:"/api/list"};`, []string{"/api/default", "/api/list"}},
@@ -37,10 +32,10 @@ var esmCases = []esmCase{
 	{"导出后紧接 IIFE", `export const x=1;(function(){fetch("/api/iife")})();`, []string{"/api/iife"}},
 }
 
-// TestESMCoverage 锁定 treesitter 的 ESM 覆盖能力。
+// TestESMCoverage retains URL evidence through static module lowering.
 func TestESMCoverage(t *testing.T) {
 	for _, c := range esmCases {
-		reqs, err := treesitter.Extract([]byte(c.src))
+		reqs, err := goja.Extract([]byte(c.src))
 		if err != nil {
 			t.Errorf("%s: 解析失败 %v", c.name, err)
 			continue
@@ -57,11 +52,8 @@ func TestESMCoverage(t *testing.T) {
 	}
 }
 
-// TestGojaESMLimitation 记录 goja 的能力边界。
-//
-// 这条不是「期望失败」，而是显式声明：一旦 goja 将来支持了 ESM，
-// 这个测试会失败，提示我们重新评估是否需要 treesitter 兜底。
-func TestGojaESMLimitation(t *testing.T) {
+// TestGojaESMCompatibility covers transformed ESM constructs.
+func TestGojaESMCompatibility(t *testing.T) {
 	failing := []string{
 		`export default {a:"/x"};`,
 		`export * from "./a.js";`,
@@ -69,16 +61,13 @@ func TestGojaESMLimitation(t *testing.T) {
 		`await fetch("/x");`,
 	}
 	for _, src := range failing {
-		if _, err := goja.Extract([]byte(src)); err == nil {
-			t.Errorf("goja 现在能解析 %q 了，请重新评估 treesitter 兜底是否还需要", src)
+		if _, err := goja.Extract([]byte(src)); err != nil {
+			t.Errorf("ESM migration lost parse support for %q: %v", src, err)
 		}
 	}
 }
 
-// TestTruncatedBundleRecovers 验证 body 被截断时仍能继续提取。
-//
-// 爬虫默认把响应体截到 2MB，大 bundle 一定会在函数中途断开。
-// treesitter 容错解析，能拿到已下载部分里的地址；goja 会整文件失败。
+// TestTruncatedBundleRecovers retains clues and reports incomplete analysis.
 func TestTruncatedBundleRecovers(t *testing.T) {
 	var sb strings.Builder
 	sb.WriteString("(function(){\n")
@@ -92,10 +81,11 @@ func TestTruncatedBundleRecovers(t *testing.T) {
 	if _, err := goja.Extract(src); err == nil {
 		t.Log("goja 也能解析截断内容了，容错兜底的意义需要重新评估")
 	}
-	reqs, err := treesitter.Extract(src)
-	if err != nil {
-		t.Fatalf("treesitter 应能容错解析: %v", err)
+	reqs, err := goja.Extract(src)
+	if err == nil {
+		t.Fatal("truncated source must report incomplete analysis")
 	}
+
 	if len(reqs) < 30 {
 		t.Fatalf("截断后应仍能提取到大量地址，实际只有 %d 条", len(reqs))
 	}
@@ -106,7 +96,7 @@ func TestTruncatedBundleRecovers(t *testing.T) {
 // 真实产物里 `e.querySelector(".blocks")` 曾被当成 URL 输出。
 func TestCSSSelectorNotURL(t *testing.T) {
 	src := []byte("(function(){var r=document.querySelector(\".blocks\");if(!r)return;fetch(\"/api/ok\")})()")
-	for name, fn := range map[string]jsext.Engine{"goja": goja.Extract, "treesitter": treesitter.Extract} {
+	for name, fn := range map[string]jsext.Engine{"goja": goja.Extract} {
 		reqs, err := fn(src)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -133,7 +123,7 @@ func urlsOnly(reqs []jsext.Request) []string {
 func TestNonURLLiterals(t *testing.T) {
 	src := []byte(`var a="text/plain";var b="modulepreload";var c="Running...";
 var d="/*";fetch("/api/real");`)
-	for name, fn := range map[string]jsext.Engine{"goja": goja.Extract, "treesitter": treesitter.Extract} {
+	for name, fn := range map[string]jsext.Engine{"goja": goja.Extract} {
 		reqs, err := fn(src)
 		if err != nil {
 			t.Fatalf("%s: %v", name, err)
@@ -174,7 +164,7 @@ func TestConstLetPropagation(t *testing.T) {
 		`let BASE="/api/v3"; axios.post(BASE+"/orders");`,
 		`const BASE="/api/v3"; const U=BASE+"/orders"; fetch(U);`,
 	}
-	for name, fn := range map[string]jsext.Engine{"goja": goja.Extract, "treesitter": treesitter.Extract} {
+	for name, fn := range map[string]jsext.Engine{"goja": goja.Extract} {
 		for _, src := range cases {
 			reqs, err := fn([]byte(src))
 			if err != nil {

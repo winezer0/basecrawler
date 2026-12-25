@@ -1,11 +1,11 @@
-package treesitter
+package goja
 
 import (
 	"reflect"
 	"testing"
 )
 
-func TestFetchRequestContractsResolveImmutableESMObjectAliases(t *testing.T) {
+func TestPortedFetchRequestContractsResolveImmutableESMObjectAliases(t *testing.T) {
 	source := []byte(`
 import { encode } from "./codec.js";
 const payload = { sku: "sku-7", quantity: 1 };
@@ -64,7 +64,7 @@ export function loadCatalog() {
 	}
 }
 
-func TestFetchRequestObjectShadowingAndMutationRemainUnresolved(t *testing.T) {
+func TestPortedFetchRequestObjectShadowingAndMutationRemainUnresolved(t *testing.T) {
 	source := []byte(`
 const options = { method: "POST", body: JSON.stringify({ secret: "x" }) };
 function shadow(options) { fetch("/api/shadow", options); }

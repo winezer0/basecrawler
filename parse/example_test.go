@@ -40,7 +40,7 @@ func ExampleParseHTML() {
 }
 
 // ExampleParseJS 演示从一段脚本内容里提取接口地址。
-// 默认 Options 不带 AST 引擎（零第三方依赖）；接入 goja/treesitter
+// 默认 Options 不带 AST 引擎（零第三方依赖）；接入 Goja
 // 引擎见根仓库 README 的 JSEngine 说明。
 func ExampleParseJS() {
 	reqs := ParseJS([]byte(`

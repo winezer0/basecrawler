@@ -1,6 +1,7 @@
 package crawler
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"sort"
@@ -20,10 +21,31 @@ const (
 // Only successfully downloaded scripts and styles are eligible. This cache neither
 // bypasses the fetch budget/scope nor recursively downloads dependencies.
 func (c *Crawler) rememberModule(res *fetcher.Response, t task) {
-	if !c.opts.RouteExec || res.Truncated || res.StatusCode < 200 || res.StatusCode >= 300 || !(parse.LooksLikeJS(res.ContentType, res.URL.Path) || parse.LooksLikeCSS(res.ContentType, res.URL.Path)) {
+	if !c.opts.RouteExec || res.Truncated || res.StatusCode < 200 || res.StatusCode >= 300 ||
+		parse.LooksLikeHTML(res.ContentType, res.Body) ||
+		!(parse.LooksLikeJS(res.ContentType, res.URL.Path) || parse.LooksLikeCSS(res.ContentType, res.URL.Path) || isUnlabeledModuleScript(t, res)) {
 		return
 	}
 	c.rememberModuleContent(res.URL.String(), res.Body, t, parse.LooksLikeCSS(res.ContentType, res.URL.Path))
+}
+
+// isUnlabeledModuleScript lets explicit ESM import evidence identify a script
+// when a development server uses a generic or missing Content-Type. Responses
+// that declare HTML, JSON, or CSS remain on their normal parser paths.
+func isUnlabeledModuleScript(t task, res *fetcher.Response) bool {
+	if res == nil || t.method != "GET" || t.kind != "chunk" || t.evidence != "module-load" ||
+		res.Truncated || res.StatusCode < 200 || res.StatusCode >= 300 || parse.LooksLikeJS(res.ContentType, res.URL.Path) {
+		return false
+	}
+	contentType := strings.ToLower(strings.TrimSpace(strings.SplitN(res.ContentType, ";", 2)[0]))
+	if contentType != "" && contentType != "text/plain" && contentType != "application/octet-stream" {
+		return false
+	}
+	if len(res.Body) == 0 || parse.LooksLikeHTML("", res.Body) || parse.LooksLikeCSS("", res.URL.Path) || parse.LooksLikeJSON(res.ContentType, res.URL.Path) {
+		return false
+	}
+	trimmed := bytes.TrimSpace(res.Body)
+	return !bytes.HasPrefix(trimmed, []byte("{")) && !bytes.HasPrefix(trimmed, []byte("["))
 }
 
 func (c *Crawler) rememberModuleBody(key string, body []byte, t task) {
@@ -77,6 +99,11 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 		modules[k] = body
 	}
 	options := routeexec.ExecOptions{SourceURL: source, Modules: modules, Stylesheets: styles, MediaEnvironment: c.opts.MediaEnvironment, VirtualTimeWindow: c.opts.RouteExecWindow, MaxVirtualTime: c.opts.RouteExecMaxWindow}
+	if c.compileCache == nil {
+		c.compileCache = &routeexec.CompileCache{}
+	}
+	options.CompileCache = c.compileCache
+	options.StylesheetExcluded = hasCSSSuffix
 	if c.moduleWaiting == nil {
 		c.moduleWaiting = map[string]map[string]bool{}
 	}
@@ -97,6 +124,17 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 		c.moduleDependencyParents[source][dependency] = parent
 	}
 	if t, ok := c.moduleTasks[source]; ok {
+		options.DocumentCookies = t.cookieContext
+		cookieRevision := t.cookieRevision
+		if t.documentURL != nil && options.DocumentCookies == nil {
+			entry := c.moduleTasks[c.moduleDocumentEntries[t.documentURL.String()]]
+			options.DocumentCookies = entry.cookieContext
+			cookieRevision = entry.cookieRevision
+		}
+		// Later response cookies can invalidate a stateless document snapshot.
+		if cookieRevision != c.cookieRevision {
+			options.DocumentCookies = nil
+		}
 		clockKey := responsePartition(t)
 		if clockKey == "\n" {
 			clockKey = source
@@ -174,6 +212,9 @@ func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 		c.moduleReplayed[keys[i]] = true
 		c.mu.Unlock()
 		reqs := c.extractRouteGraph(bodies[i], keys[i])
+		c.rememberRouteRequestTemplates(reqs, root.url, root.referer)
+		reqs = append(reqs, c.expandKnownRouteRequestTemplates()...)
+		reqs = c.expandDataContext(reqs, root.url, root.referer)
 		for _, req := range reqs {
 			parent := root
 			c.mu.Lock()
@@ -184,10 +225,12 @@ func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 			}
 			c.mu.Unlock()
 			requestDepth := depth
+			resourceDepth := parent.resourceDepth
 			resource := c.opts.MaxResourceDepth > 0 && resourceRequest(req)
 			if resource {
 				requestDepth = parent.depth
-				if parent.resourceDepth >= c.opts.MaxResourceDepth {
+				resourceDepth += resourceDepthIncrement(req)
+				if resourceDepth > c.opts.MaxResourceDepth {
 					c.noteCompletion("resource_depth_limit", 1)
 					c.recordDeferred(req, root.url, requestDepth, keys[i], "resource_depth_limit")
 					continue
@@ -201,7 +244,7 @@ func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 			for j := range tasks {
 				tasks[j].documentURL, tasks[j].documentBase = root.documentURL, root.documentBase
 				if resource {
-					tasks[j].resourceDepth = parent.resourceDepth + 1
+					tasks[j].resourceDepth = resourceDepth
 				}
 			}
 			out = append(out, tasks...)
@@ -300,4 +343,12 @@ func (c *Crawler) reportPendingModules() {
 		c.noteCompletion(reasons[source], 1)
 		c.emitError(source, pending[source])
 	}
+}
+
+// releaseCompileCache drops execution-only programs once a one-shot crawl ends.
+// Results and completion evidence remain available to callers after release.
+func (c *Crawler) releaseCompileCache() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.compileCache = nil
 }

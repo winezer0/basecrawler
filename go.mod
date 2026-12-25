@@ -6,8 +6,6 @@ require (
 	github.com/alecthomas/kong v1.17.0
 	github.com/dop251/goja v0.0.0-20261105002551-2413f2132ac8
 	github.com/evanw/esbuild v0.28.2
-	github.com/odvcencio/gotreesitter v0.56.0
-	github.com/winezer0/requestfilter v0.1.3
 	golang.org/x/net v0.62.0
 )
 

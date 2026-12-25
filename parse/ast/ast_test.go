@@ -22,7 +22,7 @@ func TestAutoCanBeInjectedIntoParse(t *testing.T) {
 	t.Fatalf("AST adapter was not used or lost request metadata: %+v", reqs)
 }
 
-func TestAutoLabelsTreeSitterFallback(t *testing.T) {
+func TestAutoLabelsLoweredGojaModule(t *testing.T) {
 	const src = `import{a}from"./chunks/runtime.js";
 export{a}from"./chunks/shared.js";
 fetch("/v1/users");
@@ -30,12 +30,12 @@ export{a};`
 
 	reqs, ok := ast.Auto(src)
 	if !ok {
-		t.Fatal("tree-sitter should parse the ESM input after Goja rejects it")
+		t.Fatal("Goja should parse the lowered ESM input")
 	}
 	for _, req := range reqs {
 		if strings.Contains(req.Raw, "/v1/users") {
-			if req.Source != "js-ast:treesitter" {
-				t.Fatalf("ESM request source = %q, want js-ast:treesitter", req.Source)
+			if req.Source != "js-ast:goja" {
+				t.Fatalf("ESM request source = %q, want js-ast:goja", req.Source)
 			}
 			if req.Evidence != "request-call" {
 				t.Fatalf("ESM request evidence = %q, want request-call", req.Evidence)
@@ -43,5 +43,5 @@ export{a};`
 			return
 		}
 	}
-	t.Fatalf("tree-sitter did not recover the ESM request: %+v", reqs)
+	t.Fatalf("Goja did not recover the ESM request: %+v", reqs)
 }

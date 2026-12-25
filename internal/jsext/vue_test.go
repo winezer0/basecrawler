@@ -6,7 +6,6 @@ import (
 
 	"github.com/winezer0/basecrawler/internal/jsext"
 	"github.com/winezer0/basecrawler/internal/jsext/goja"
-	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
 )
 
 // vueSrc 复刻 webpack 5 + Vue 3 CLI 产物里最典型的几种写法。
@@ -30,8 +29,7 @@ store.get("token");
 // 模板字符串求值、压缩后方法推断、派生常量传播。
 func TestVueWebpack(t *testing.T) {
 	engines := map[string]jsext.Engine{
-		"goja":       goja.Extract,
-		"treesitter": treesitter.Extract,
+		"goja": goja.Extract,
 	}
 
 	for name, fn := range engines {
@@ -111,7 +109,7 @@ window.__cfg = { plain: "/api/in-js-file", cdn: "https://cdn.example.com/x" };
 var list = ["/api/day-a", "/api/day-b"];
 var base = "/api/v3";
 `
-	engines := map[string]jsext.Engine{"goja": goja.Extract, "treesitter": treesitter.Extract}
+	engines := map[string]jsext.Engine{"goja": goja.Extract}
 	for name, fn := range engines {
 		t.Run(name, func(t *testing.T) {
 			reqs, err := fn([]byte(src))

@@ -206,6 +206,7 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 
 		f.wireRequests.Add(1)
 		resp, err := f.client.Do(httpReq)
+		headerReceivedAt := time.Now()
 		if err != nil {
 			return nil, err
 		}
@@ -241,13 +242,14 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 
 		b, truncated, err := readBodyLimited(resp, f.opts.MaxBodySize)
 		out := &Response{
-			Truncated:   truncated,
-			URL:         cur,
-			StatusCode:  resp.StatusCode,
-			Header:      lastHeader,
-			ContentType: resp.Header.Get("Content-Type"),
-			Body:        b,
-			Redirects:   chain,
+			HeaderReceivedAt: headerReceivedAt,
+			Truncated:        truncated,
+			URL:              cur,
+			StatusCode:       resp.StatusCode,
+			Header:           lastHeader,
+			ContentType:      resp.Header.Get("Content-Type"),
+			Body:             b,
+			Redirects:        chain,
 		}
 		if err != nil {
 			return out, err

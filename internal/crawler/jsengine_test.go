@@ -82,20 +82,16 @@ func TestDefaultJSEngineIsAuto(t *testing.T) {
 	}
 }
 
-// TestAutoEngineFallsBackOnESM 验证「goja 解析失败 → treesitter 接手」。
-//
-// 这是真实 Vite 产物的普遍形态：入口 chunk 用 `import ... from "./chunks/x.js"`，
-// goja 在第一个 token 就报错。若不兜底，整份入口文件会退化成正则，丢掉所有 chunk 路径。
-func TestAutoEngineFallsBackOnESM(t *testing.T) {
+// TestAutoEngineHandlesESM exercises static module lowering through auto.
+func TestAutoEngineHandlesESM(t *testing.T) {
 	const src = `import{a}from"./chunks/runtime.js";
 export{a}from"./chunks/shared.js";
 const API=import.meta.env.VITE_API;
 fetch(API+"/v1/users");
 export{API};`
 
-	// goja 单独用必定失败，这是兜底的前提
-	if _, err := engineChain(JSEngineGoja)[0].Parse([]byte(src)); err == nil {
-		t.Fatal("goja 应当无法解析 ESM，若已能解析则本兜底逻辑需要重新评估")
+	if _, err := engineChain(JSEngineGoja)[0].Parse([]byte(src)); err != nil {
+		t.Fatal("Goja must accept lowered ESM")
 	}
 
 	fn := adaptEngine(engineChain(JSEngineAuto))
@@ -104,7 +100,7 @@ export{API};`
 	}
 	reqs, ok := fn(src)
 	if !ok {
-		t.Fatal("auto 链应当通过 treesitter 兜底成功")
+		t.Fatal("auto must accept lowered ESM")
 	}
 
 	var urls []string
@@ -118,14 +114,69 @@ export{API};`
 		}
 	}
 	for _, req := range reqs {
-		if strings.Contains(req.Raw, "/v1/users") && req.Source != "js-ast:treesitter" {
-			t.Fatalf("ESM request source = %q, want js-ast:treesitter", req.Source)
+		if strings.Contains(req.Raw, "/v1/users") && req.Source != "js-ast:goja" {
+			t.Fatalf("ESM request source = %q, want js-ast:goja", req.Source)
 		}
 	}
 }
 
 // TestVarLiteralNeedsEndpointShape 说明裸变量赋值的取舍：
 // 深层路径算端点，浅层前缀不算。
+func TestAutoEngineMergesUninvokedRequestCallsWithRuntimeFindings(t *testing.T) {
+	src := `const runtime = fetch("/api/runtime");
+function Actions() {
+  const site = "framework-nextjs";
+  async function load() {
+    return fetch("http://127.0.0.1:8090/api/".concat(site, "/catalog"));
+  }
+  async function search(e) {
+    return fetch("http://127.0.0.1:8090/api/".concat(site, "/search"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: new FormData(e.currentTarget).get("query") })
+    });
+  }
+  return <section>
+    <button onClick={load}>Load catalog</button>
+    <form onSubmit={search}><button>Search</button></form>
+    <output>{runtime}</output>
+  </section>;
+}`
+	reqs, ok := adaptEngine(engineChain(JSEngineAuto))(src)
+	if !ok {
+		t.Fatal("auto engine did not parse mixed module and handler source")
+	}
+	want := map[string]string{
+		"http://127.0.0.1:8090/api/framework-nextjs/catalog": "GET",
+		"http://127.0.0.1:8090/api/framework-nextjs/search":  "POST",
+	}
+	foundRuntime, foundCatalog, foundSearch := false, false, false
+	for _, request := range reqs {
+		if request.Raw == "/api/runtime" && request.Method == "GET" {
+			foundRuntime = true
+		}
+		if method, exists := want[request.Raw]; exists {
+			if !request.Conditional || request.Evidence != "request-call" {
+				t.Errorf("uninvoked handler evidence lost its conditional request-call metadata: %+v", request)
+			}
+			if request.Method != method {
+				t.Errorf("%s method = %q, want %q", request.Raw, request.Method, method)
+			}
+			if method == "POST" {
+				if len(request.JSONBodyParams) != 1 || request.JSONBodyParams[0] != "query" || request.Headers["Content-Type"] != "application/json" {
+					t.Errorf("POST request contract = %+v", request)
+				}
+				foundSearch = true
+			} else {
+				foundCatalog = true
+			}
+		}
+	}
+	if !foundRuntime || !foundCatalog || !foundSearch {
+		t.Fatalf("merged evidence incomplete: runtime=%t catalog=%t search=%t requests=%+v", foundRuntime, foundCatalog, foundSearch, reqs)
+	}
+}
+
 func TestVarLiteralNeedsEndpointShape(t *testing.T) {
 	cases := []struct {
 		src  string

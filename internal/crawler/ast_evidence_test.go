@@ -25,9 +25,9 @@ func TestASTSourceLiteralIsClueAndDoesNotBlockExplicitRequest(t *testing.T) {
 	tasks := c.toTasks([]base.Request{
 		{Raw: "/src/App.js", Source: "js-ast:goja", Evidence: "literal"},
 		{Raw: "/src/styles.css", Source: "js-ast:goja", Evidence: "literal"},
-		{Raw: "/api/search", Source: "js-ast:treesitter", Evidence: "literal"},
+		{Raw: "/api/search", Source: "js-ast:goja", Evidence: "literal"},
 		{Raw: "/src/App.js", Source: "js-ast:goja", Evidence: "request-call"},
-		{Raw: "/api/catalog", Method: "GET", Source: "js-ast:treesitter", Evidence: "request-call"},
+		{Raw: "/api/catalog", Method: "GET", Source: "js-ast:goja", Evidence: "request-call"},
 	}, baseURL, 1, baseURL.String())
 
 	if len(tasks) != 2 || tasks[0].url.String() != "https://example.test/src/App.js" ||
@@ -37,18 +37,18 @@ func TestASTSourceLiteralIsClueAndDoesNotBlockExplicitRequest(t *testing.T) {
 	if tasks[0].deferPage {
 		t.Fatalf("explicit request to the deployed path should remain a primary candidate: %+v", tasks[0])
 	}
-	if len(results) != 2 {
-		t.Fatalf("non-CSS standalone literals should remain as clues without scheduling: %+v", results)
+	if len(results) != 4 {
+		t.Fatalf("want two literal clues and two unrequested call candidates: %+v", results)
 	}
 	wantClues := map[string]bool{
 		"https://example.test/src/App.js": false,
 		"https://example.test/api/search": false,
 	}
 	for _, result := range results {
-		if result.Confidence != "clue" || result.Evidence != "literal" {
-			t.Fatalf("source-tree literal should be an unrequested clue: %+v", result)
+		if result.Confidence != "clue" || result.StatusCode != 0 {
+			t.Fatalf("candidate must not claim a response: %+v", result)
 		}
-		if _, ok := wantClues[result.URL]; ok {
+		if _, ok := wantClues[result.URL]; ok && result.Evidence == "literal" {
 			wantClues[result.URL] = true
 		}
 	}
@@ -202,7 +202,7 @@ func TestUntypedDataDoesNotDispatchOrReserveExplicitTargets(t *testing.T) {
 	c.frontier.AddSeed(origin)
 	tasks := c.toTasks([]base.Request{
 		{Raw: "/internal/layout", Source: "js-ast:goja", Evidence: "data-literal"},
-		{Raw: "/assets/image", Source: "js-ast:treesitter", Evidence: "configuration-path"},
+		{Raw: "/assets/image", Source: "js-ast:goja", Evidence: "configuration-path"},
 		{Raw: "/internal/layout", Method: "GET", Source: "js-ast:goja", Evidence: "request-call"},
 		{Raw: "/genuine/route", Source: "bundle:route", Kind: "route"},
 	}, origin, 1, origin.String())

@@ -134,7 +134,7 @@ func TestHydrationRoutesGetBoundedFrontierSlots(t *testing.T) {
 	}
 	pending = append(pending, priorityTask("/docs/from-relative-script/", "inline-json:nuxt-data:relative", true))
 	pending = append(pending, priorityTask("/docs/from-inline-script/", "inline-script:relative", true))
-	pending = append(pending, priorityTask("/noise/route", "js-ast:treesitter", true))
+	pending = append(pending, priorityTask("/noise/route", "js-ast:goja", true))
 
 	ordered := c.fairFrontier(pending)
 	if len(ordered) < 10 {

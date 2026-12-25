@@ -42,6 +42,7 @@ var ErrTimeLimit = errors.New("执行时间受限")
 
 // ExecOptions 控制执行兜底的行为。
 type ExecOptions struct {
+	CompileCache *CompileCache
 	// Timeout 单次执行的时间上限，默认 2 秒。
 	Timeout time.Duration
 	// VirtualTimeWindow bounds timer fast-forwarding; zero defaults to 30 seconds.
@@ -67,10 +68,15 @@ type ExecOptions struct {
 	// DocumentHTML is an observed, complete HTML snapshot. Nil retains the
 	// legacy environment; supplying it installs a bounded tree without HTTP.
 	DocumentHTML []byte
+	// DocumentCookies is isolated per VM and never updates a network Cookie jar.
+	DocumentCookies *DocumentCookieContext
 	// ExploreInteractions replays clicks on observed interactive DOM elements.
 	ExploreInteractions bool
 	// Stylesheets contains observed CSS bodies. The VM never downloads styles.
-	Stylesheets          map[string][]byte
+	Stylesheets map[string][]byte
+	// StylesheetExcluded identifies dependencies deliberately excluded by caller policy.
+	// Exclusion never supplies CSS bodies, module exports, or successful load events.
+	StylesheetExcluded   func(string) bool
 	HTTPResponses        map[string]HTTPResponse
 	OnResponseDependency func(string)
 	// MediaEnvironment declares virtual media inputs; nil uses deterministic desktop defaults.
@@ -92,6 +98,7 @@ type ExecOptions struct {
 	OnEnvironmentGap    func(operation, stack string)
 	OnRuntimeDiagnostic func(kind, message string)
 	OnRuntimeState      func(map[string]int64)
+	executionDeadline   time.Time
 }
 
 func (o ExecOptions) withDefaults() ExecOptions {
@@ -129,6 +136,9 @@ func (o ExecOptions) withDefaults() ExecOptions {
 // 拿不到 API 而中断——我们只要它把路由表构造出来。
 const execPrelude = `
 globalThis.__payloads = [];
+globalThis.__webpackChunkCaptureLimited = false;
+globalThis.__webpackChunkCaptureLimitReported = false;
+globalThis.__webpackChunkAssignedArrays = [];
 var __stub = new Proxy(function () {}, {
   get: function (t, k) {
     if (k === "then") return undefined;          // 不要被当成 Promise
@@ -139,10 +149,17 @@ var __stub = new Proxy(function () {}, {
   apply: function (t, self, args) { return __stub; },
   construct: function () { return __stub; }
 });
-var __self = {
-  webpackChunkapp: {
-    push: function (item) { globalThis.__payloads.push(item); return 0; }
-  },
+var __webpackChunkQueues = Object.create(null);
+function __webpackChunkQueue(name) {
+  var queue=__webpackChunkQueues[name];
+  if(queue)return queue;
+  if(Object.keys(__webpackChunkQueues).length>=64){globalThis.__webpackChunkCaptureLimited=true;return __stub;}
+  queue=[];
+  queue.push=function(item){globalThis.__payloads.push(item);return Array.prototype.push.call(queue,item);};
+  __webpackChunkQueues[name]=queue;
+  return queue;
+}
+var __self = new Proxy({
   location: { href: "http://localhost/", pathname: "/", search: "", hash: "" },
   navigator: { userAgent: "", language: "en-US", languages: ["en-US"], platform: "" },
   addEventListener: function () {},
@@ -151,7 +168,23 @@ var __self = {
   clearTimeout: function () {},
   localStorage: __stub,
   sessionStorage: __stub
-};
+}, {
+  get: function(target,key,receiver){
+    if(typeof key==="string"&&key.slice(0,12)==="webpackChunk")return __webpackChunkQueue(key);
+    return Reflect.get(target,key,receiver);
+  },
+  set: function(target,key,value,receiver){
+    if(typeof key==="string"&&key.slice(0,12)==="webpackChunk"){
+      var queue=__webpackChunkQueue(key);
+      if(queue!==__stub&&Array.isArray(value)&&value!==queue){
+        if(globalThis.__webpackChunkAssignedArrays.length>=64){globalThis.__webpackChunkCaptureLimited=true;return true;}
+        globalThis.__webpackChunkAssignedArrays.push(value);
+      }
+      return true;
+    }
+    return Reflect.set(target,key,value,receiver);
+  }
+});
 globalThis.self = __self;
 globalThis.window = __self;
 globalThis.document = __stub;
@@ -241,12 +274,11 @@ const execLoader = routeCollectSrc + `
 //   2) self.webpackChunkX = []; ...push(...) —— 直接覆盖成真数组，拦截失效，
 //      只能事后从数组里读回来
 var __payloads2 = __payloads.slice();
-try {
-  var __arr = globalThis.self && globalThis.self.webpackChunkapp;
-  if (__arr && typeof __arr.length === "number") {
-    for (var a = 0; a < __arr.length; a++) { __payloads2.push(__arr[a]); }
-  }
-} catch (e) {}
+for (var ai=0; ai<__webpackChunkAssignedArrays.length; ai++) {
+  var assigned=__webpackChunkAssignedArrays[ai];
+  for (var aj=0; aj<assigned.length && aj<1024; aj++) __payloads2.push(assigned[aj]);
+  if (assigned.length>1024) globalThis.__webpackChunkCaptureLimited=true;
+}
 
 var __mods = {};
 for (var i = 0; i < __payloads2.length; i++) {
@@ -362,6 +394,7 @@ func execTimeoutErr(opts ExecOptions) error {
 
 // extractByExec 是实际执行段，deadline 覆盖从 goja.Parse 到结果反序列化的全过程。
 func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, error) {
+	opts.executionDeadline = deadline
 	// 先按脚本模式解析：webpack 自注册 chunk 是普通脚本；
 	// ESM（import/export/import()）在这里就报语法错误，转走转译路径。
 	// 解析一次的成本远小于两次执行，且避免对 ESM 源码跑错误重试。
@@ -411,15 +444,20 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 	if err := installDocumentDOM(vm, opts); err != nil {
 		return Result{}, err
 	}
-	if _, err := vm.RunString(string(src)); err != nil {
+	program, compileErr := compileClassicScript(opts.SourceURL, src, opts, deadline)
+	if compileErr != nil {
+		return Result{}, fmt.Errorf("compile chunk: %w", compileErr)
+	}
+	if _, err := vm.RunProgram(program); err != nil {
 		if timedOut.Load() {
 			return Result{}, execTimeoutErr(opts)
 		}
 		return Result{}, fmt.Errorf("执行 chunk: %w", err)
 	}
+	reportWebpackCaptureLimit(vm, opts)
 	// Registration is not module execution. Use observed Turbopack bootstrap
 	// metadata instead of treating its factories as webpack entry modules.
-	if value, err := vm.RunString(`typeof globalThis.TURBOPACK!=="undefined" && Array.isArray(globalThis.TURBOPACK) && globalThis.TURBOPACK.length>0 && __payloads.length===0 && self.webpackChunkapp.length===undefined`); err == nil && value.ToBoolean() {
+	if value, err := vm.RunString(`typeof globalThis.TURBOPACK!=="undefined" && Array.isArray(globalThis.TURBOPACK) && globalThis.TURBOPACK.length>0 && __payloads.length===0`); err == nil && value.ToBoolean() {
 		result, err := executeTurbopack(vm, opts)
 		if timedOut.Load() {
 			return Result{}, execTimeoutErr(opts)
@@ -434,6 +472,7 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 		}
 		return Result{}, fmt.Errorf("读取导出: %w", err)
 	}
+	reportWebpackCaptureLimit(vm, opts)
 	if timedOut.Load() {
 		return Result{}, execTimeoutErr(opts)
 	}
@@ -464,6 +503,13 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 		return result, taskErr
 	}
 	return result, executionAsyncError(vm)
+}
+
+func reportWebpackCaptureLimit(vm *goja.Runtime, opts ExecOptions) {
+	if vm.Get("__webpackChunkCaptureLimited").ToBoolean() && !vm.Get("__webpackChunkCaptureLimitReported").ToBoolean() && opts.OnLimit != nil {
+		_ = vm.Set("__webpackChunkCaptureLimitReported", true)
+		opts.OnLimit("webpack_chunk_capture_limit")
+	}
 }
 
 // buildExecResult 把 loader 返回的 JSON 摊平成 Result，webpack 与 ESM 两条

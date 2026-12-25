@@ -46,6 +46,7 @@ func (c *Crawler) bootstrap(ctx context.Context, seeds []task) []task {
 		if base.IsStaticAsset(raw) {
 			return
 		}
+		c.reportConcreteCandidate(base.NewRequest(raw, source), nil, depth, "")
 		u, added := c.frontier.Push(raw, nil)
 		if !added {
 			return

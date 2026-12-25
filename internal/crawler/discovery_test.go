@@ -316,8 +316,14 @@ func TestSitemapDiscoveryIncludesURLsSkippedByFetchBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 1 {
-		t.Fatalf("fetch budget changed: got %d fetched URLs, want only the seed", len(results))
+	responses := 0
+	for _, row := range results {
+		if row.StatusCode > 0 {
+			responses++
+		}
+	}
+	if responses != 1 || crawler.Completion().RequestsAttempted != 1 {
+		t.Fatalf("fetch budget changed: got %d responses, completion=%+v", responses, crawler.Completion())
 	}
 	for _, path := range []string{"/page-a", "/page-b", "/page-c"} {
 		url := server.URL + path
@@ -386,8 +392,14 @@ func TestLLMSDiscoveryIncludesNestedMarkdownRoutesWithinBudget(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(results) != 1 {
-		t.Fatalf("fetch budget changed: got %d fetched URLs, want only the seed", len(results))
+	responses := 0
+	for _, row := range results {
+		if row.StatusCode > 0 {
+			responses++
+		}
+	}
+	if responses != 1 || crawler.Completion().RequestsAttempted != 1 {
+		t.Fatalf("fetch budget changed: got %d responses, completion=%+v", responses, crawler.Completion())
 	}
 	if nestedFetches.Load() != 1 {
 		t.Fatalf("nested llms index fetched %d times, want once", nestedFetches.Load())

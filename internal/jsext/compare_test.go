@@ -1,13 +1,11 @@
 package jsext_test
 
 import (
-	"fmt"
 	"strings"
 	"testing"
 
 	"github.com/winezer0/basecrawler/internal/jsext"
 	"github.com/winezer0/basecrawler/internal/jsext/goja"
-	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
 )
 
 // 覆盖拼接、方法识别、参数提取、ESM 四类场景。
@@ -26,8 +24,7 @@ var cases = []struct{ name, src string }{
 
 func engines() map[string]jsext.Engine {
 	return map[string]jsext.Engine{
-		"goja":       goja.Extract,
-		"treesitter": treesitter.Extract,
+		"goja": goja.Extract,
 	}
 }
 
@@ -36,7 +33,7 @@ func TestEngineComparison(t *testing.T) {
 		t.Logf("\n--- %s ---", c.name)
 		t.Logf("  源码: %s", strings.ReplaceAll(strings.TrimSpace(c.src), "\n", " "))
 
-		for _, name := range []string{"goja", "treesitter"} {
+		for _, name := range []string{"goja"} {
 			fn := engines()[name]
 			reqs, err := fn([]byte(c.src))
 			if err != nil {
@@ -67,25 +64,6 @@ func TestEngineComparison(t *testing.T) {
 			t.Logf("  %-11s %s", name, strings.Join(parts, " | "))
 		}
 	}
-}
-
-// TestConsistency 记录两个引擎在「都能解析」的用例上是否给出相同结果。
-func TestConsistency(t *testing.T) {
-	same, diff := 0, 0
-	for _, c := range cases {
-		g, gerr := goja.Extract([]byte(c.src))
-		s, serr := treesitter.Extract([]byte(c.src))
-		if gerr != nil || serr != nil {
-			continue
-		}
-		if normalize(g) == normalize(s) {
-			same++
-		} else {
-			diff++
-			t.Logf("不一致 [%s]\n  goja:       %s\n  treesitter: %s", c.name, normalize(g), normalize(s))
-		}
-	}
-	t.Logf("一致 %d 例，不一致 %d 例", same, diff)
 }
 
 func TestEnginesRejectEscapedLineBreaksInSourceMapReference(t *testing.T) {
@@ -142,13 +120,4 @@ func TestSourceMapReferenceValidation(t *testing.T) {
 			}
 		})
 	}
-}
-
-func normalize(in []jsext.Request) string {
-	var parts []string
-	for _, r := range in {
-		parts = append(parts, fmt.Sprintf("%s|%s|%v|%v|%s",
-			r.URL, r.Method, r.QueryParams, r.BodyParams, r.Confidence))
-	}
-	return strings.Join(parts, " ; ")
 }

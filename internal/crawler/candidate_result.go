@@ -1,0 +1,87 @@
+package crawler
+
+import (
+	"crypto/sha256"
+	"encoding/json"
+	"maps"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/winezer0/basecrawler/base"
+	"github.com/winezer0/basecrawler/internal/crawlpolicy"
+)
+
+// candidateResult preserves the request contract without claiming a response.
+func candidateResult(r base.Request, u *url.URL, depth int, parent, confidence string) Result {
+	result := Result{
+		URL: u.String(), Method: r.Method, Source: r.Source, Referer: parent,
+		Depth: depth, Kind: r.Kind, Confidence: confidence, Evidence: r.Evidence,
+		Conditional: r.Conditional, Tag: r.Tag, Attribute: r.Attribute,
+		Params: slices.Clone(r.Params), JSONBodyParams: slices.Clone(r.JSONBodyParams),
+		ParamValues: slices.Clone(r.ParamValues), Headers: maps.Clone(r.Headers),
+	}
+	for i := range result.ParamValues {
+		result.ParamValues[i].Values = slices.Clone(result.ParamValues[i].Values)
+	}
+	if r.RequestBody != nil {
+		body := *r.RequestBody
+		result.RequestBody = &body
+	}
+	return result
+}
+
+// sourceEdgeIdentity is shared by discovery storage and candidate-result dedup.
+// Depth is traversal metadata; the source, parent and full request distinguish edges.
+func sourceEdgeIdentity(r Result) [sha256.Size]byte {
+	params, body := slices.Clone(r.Params), slices.Clone(r.JSONBodyParams)
+	slices.Sort(params)
+	slices.Sort(body)
+	data, _ := json.Marshal([]any{r.URL, r.Method, r.Source, r.Referer, r.Kind, r.Tag,
+		r.Attribute, r.Evidence, params, body, r.ParamValues, r.Headers, r.RequestBody,
+		r.Confidence, r.Conditional})
+	return sha256.Sum256(data)
+}
+
+func (c *Crawler) reportConcreteCandidate(r base.Request, baseURL *url.URL, depth int, parent string) {
+	if r.Confidence == "template" || r.Confidence == "clue" || r.Conditional ||
+		r.Method != "" && r.Method != "GET" || isRouteTemplateCandidate(r.Raw, r.Kind, r.Source, r.Evidence) {
+		return
+	}
+	if c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") && crawlpolicy.NoisyJSPath(r.Raw) {
+		return
+	}
+	qualified := (r.Evidence == "request-call" || r.Evidence == "navigation-call") && r.Method == "GET" || r.Kind == "route" || resourceRequest(r)
+	switch r.Source {
+	case "a", "area", "iframe", "frame", "script", "link", "form", "meta", "redirect", "json-pagination", "sitemap", "llms.txt":
+		qualified = true
+	}
+	qualified = qualified || strings.HasPrefix(r.Source, "header:")
+	if !qualified {
+		return
+	}
+	if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
+		c.emit(candidateResult(r, u, depth, parent, "clue"))
+	}
+}
+
+// allowCandidateResult runs under emitMu. Only bounded fingerprints are stored;
+// a candidate can never suppress a later response or failure.
+func (c *Crawler) allowCandidateResult(r Result) bool {
+	if r.StatusCode != 0 || r.Error != "" {
+		return true
+	}
+	key := sourceEdgeIdentity(r)
+	if _, exists := c.reportedCandidates[key]; exists {
+		return false
+	}
+	if c.opts.MaxSeen > 0 && len(c.reportedCandidates) >= c.opts.MaxSeen {
+		c.noteCompletion("candidate_result_limit", 1)
+		return false
+	}
+	if c.reportedCandidates == nil {
+		c.reportedCandidates = make(map[[sha256.Size]byte]struct{})
+	}
+	c.reportedCandidates[key] = struct{}{}
+	return true
+}

@@ -1,17 +1,14 @@
-package treesitter
+package goja
 
 import (
 	"strings"
 	"testing"
+
+	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
-// TestExtractBoundaries 锁死 treesitter 引擎的边界行为。
-//
-// 与 goja 的差异是**设计**而非缺陷：treesitter 是宽容的词法层
-// （语法错误容错恢复、ESM 不拒绝），goja 是严格的 AST 层（报错
-// 拒绝）。auto 链上 goja 先跑、失败才到 treesitter——本测试锁定
-// 的是链尾引擎的语义，改动它会改变整条链的兜底行为。
-func TestExtractBoundaries(t *testing.T) {
+// TestPortedExtractBoundaries retains extraction and incomplete-source regressions.
+func TestPortedExtractBoundaries(t *testing.T) {
 	cases := []struct {
 		name    string
 		src     string
@@ -31,8 +28,8 @@ func TestExtractBoundaries(t *testing.T) {
 		{
 			name: "语法错误容错不报错",
 			src:  `function broken( { return`,
-			// 与 goja 的关键差异：err=nil、零产出（错误恢复）
-			wantErr: false,
+			// Incomplete source must report an error without inventing URLs.
+			wantErr: true,
 			wantN:   0,
 		},
 		{
@@ -61,7 +58,7 @@ func TestExtractBoundaries(t *testing.T) {
 	}
 }
 
-func TestDatasetBuiltFetchResolvesFrameworkEndpoint(t *testing.T) {
+func TestPortedDatasetBuiltFetchResolvesFrameworkEndpoint(t *testing.T) {
 	src := []byte(`
 const endpoint = ` + "`/${node.dataset.apiRoot}/${node.dataset.apiName}`" + `;
 fetch(endpoint);
@@ -83,7 +80,7 @@ jsx("button", {id: "unrelated", "data-api-root": "assets", "data-api-name": "pan
 	}
 }
 
-func TestDatasetValuesAloneDoNotBecomeRequests(t *testing.T) {
+func TestPortedDatasetValuesAloneDoNotBecomeRequests(t *testing.T) {
 	reqs, err := Extract([]byte(`jsx("button", {"data-api-root":"api", "data-api-name":"catalog"});`))
 	if err != nil {
 		t.Fatal(err)
@@ -95,7 +92,7 @@ func TestDatasetValuesAloneDoNotBecomeRequests(t *testing.T) {
 	}
 }
 
-func TestDatasetRequestsAcrossFrameworkCompilerShapes(t *testing.T) {
+func TestPortedDatasetRequestsAcrossFrameworkCompilerShapes(t *testing.T) {
 	cases := []struct {
 		name string
 		src  string
@@ -121,7 +118,7 @@ func TestDatasetRequestsAcrossFrameworkCompilerShapes(t *testing.T) {
 	}
 }
 
-func TestStaticRequestWithEncodedPrefixAndJoinedRoute(t *testing.T) {
+func TestPortedStaticRequestWithEncodedPrefixAndJoinedRoute(t *testing.T) {
 	src := []byte(`const prefix=String.fromCharCode(47,97,112,105,47);const route=["interaction","nested-scroll"].join("-");fetch(prefix+route);`)
 	reqs, err := Extract(src)
 	if err != nil {
@@ -135,8 +132,80 @@ func TestStaticRequestWithEncodedPrefixAndJoinedRoute(t *testing.T) {
 	t.Fatalf("failed to resolve constant request fragments: %+v", reqs)
 }
 
+func TestPortedStaticRequestWithStringConcat(t *testing.T) {
+	src := []byte(`const origin="http://127.0.0.1:8090/api/";const site="framework-nextjs";fetch(origin.concat(site,"/catalog"));`)
+	reqs, err := Extract(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range reqs {
+		if req.URL == "http://127.0.0.1:8090/api/framework-nextjs/catalog" && req.Confidence == jsext.Certain {
+			return
+		}
+	}
+	t.Fatalf("string concat request was not resolved: %+v", reqs)
+}
+
+func TestPortedExtractCompiledNextClientActions(t *testing.T) {
+	src := []byte(`function Actions() {
+  const site = 'framework-nextjs';
+  async function load() {
+    return (await fetch("http://127.0.0.1:8090/api/".concat(site, "/catalog"))).text();
+  }
+  async function search(e) {
+    e.preventDefault();
+    return (await fetch("http://127.0.0.1:8090/api/".concat(site, "/search"), {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ query: new FormData(e.currentTarget).get('query') })
+    })).text();
+  }
+}`)
+	reqs, err := Extract(src)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	want := map[string]struct {
+		method string
+		body   string
+	}{
+		"http://127.0.0.1:8090/api/framework-nextjs/catalog": {method: "GET"},
+		"http://127.0.0.1:8090/api/framework-nextjs/search":  {method: "POST", body: "query"},
+	}
+	for _, req := range reqs {
+		contract, ok := want[req.URL]
+		if !ok {
+			continue
+		}
+		if req.Method != contract.method {
+			t.Errorf("%s method = %q, want %q", req.URL, req.Method, contract.method)
+		}
+		if contract.body != "" && strings.Join(req.JSONBodyParams, ",") != contract.body {
+			t.Errorf("%s JSON body contract = %v, want [%s]", req.URL, req.JSONBodyParams, contract.body)
+		}
+		delete(want, req.URL)
+	}
+	if len(want) > 0 {
+		t.Fatalf("compiled Next request calls were not extracted: missing=%v got=%+v", want, reqs)
+	}
+}
+
+func TestPortedStringConcatRetainsUnknownURLTemplate(t *testing.T) {
+	src := []byte(`fetch("/api/items/".concat(itemId,"/details"));`)
+	reqs, err := Extract(src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, req := range reqs {
+		if req.URL == "/api/items/EXPR/details" && req.Confidence == jsext.Template {
+			return
+		}
+	}
+	t.Fatalf("unknown concat value should remain a template: %+v", reqs)
+}
+
 // TestExtractInfersParams 锁定参数推断与 goja 对齐。
-func TestExtractInfersParams(t *testing.T) {
+func TestPortedExtractInfersParams(t *testing.T) {
 	cases := []struct {
 		name       string
 		src        string
@@ -182,4 +251,34 @@ func TestExtractInfersParams(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestPortedExtractOfetchRequestContract(t *testing.T) {
+	src := []byte(`const site = "framework-nuxt";
+async function search(form) {
+  return $fetch(` + "`http://127.0.0.1:8090/api/${site}/search`" + `, {
+    method: "POST",
+    body: { query: new FormData(form).get("query") }
+  });
+}`)
+	reqs, err := Extract(src)
+	if err != nil {
+		t.Fatalf("Extract: %v", err)
+	}
+	for _, req := range reqs {
+		if req.URL != "http://127.0.0.1:8090/api/framework-nuxt/search" {
+			continue
+		}
+		if req.Method != "POST" {
+			t.Fatalf("method = %q, want POST: %+v", req.Method, req)
+		}
+		if strings.Join(req.BodyParams, ",") != "query" {
+			t.Fatalf("body params = %v, want [query]", req.BodyParams)
+		}
+		if strings.Join(req.JSONBodyParams, ",") != "query" {
+			t.Fatalf("JSON body params = %v, want [query]", req.JSONBodyParams)
+		}
+		return
+	}
+	t.Fatalf("Nuxt $fetch request not extracted: %+v", reqs)
 }

@@ -83,8 +83,11 @@ func serializeDocumentNodes(doc *html.Node) ([]documentNode, error) {
 }
 
 func installDocumentDOM(vm *goja.Runtime, opts ExecOptions) error {
+	if err := installBrowserRandom(vm); err != nil {
+		return err
+	}
 	if opts.DocumentHTML == nil {
-		return nil
+		return installDocumentCookie(vm, opts)
 	}
 	_ = vm.Set("__parseDocumentFragment", func(call goja.FunctionCall) goja.Value {
 		markup := call.Argument(0).String()
@@ -133,9 +136,12 @@ func installDocumentDOM(vm *goja.Runtime, opts ExecOptions) error {
 	_ = vm.Set("__documentSnapshotJSON", string(encoded))
 	_ = vm.Set("__observedDocumentURL", opts.DocumentURL)
 	_ = vm.Set("__observedDocumentBase", opts.DocumentBase)
-	_, err = vm.RunScript("basecrawler:document", domNodesSrc+domSelectorsSrc+inlineStyleSrc+domElementsSrc+domSnapshotSrc)
+	_, err = vm.RunScript("basecrawler:document", domNodesSrc+domSelectorsSrc+inlineStyleSrc+domElementsSrc+domSnapshotSrc+domNamespaceSrc)
 	if err != nil {
 		return fmt.Errorf("install document DOM: %w", err)
+	}
+	if err := installDocumentCookie(vm, opts); err != nil {
+		return err
 	}
 	if err := installComputedStyle(vm, opts); err != nil {
 		return err

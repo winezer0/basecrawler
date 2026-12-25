@@ -1,11 +1,11 @@
-package treesitter
+package goja
 
 import (
 	"strings"
 	"testing"
 )
 
-func TestParametersShadowOuterConstants(t *testing.T) {
+func TestPortedParametersShadowOuterConstants(t *testing.T) {
 	for _, src := range []string{
 		"const e='wrong'; function f(e){fetch(`/api/${e}/metadata.json`)}",
 		"const e='wrong'; const f=e=>fetch(`/api/${e}/metadata.json`)",

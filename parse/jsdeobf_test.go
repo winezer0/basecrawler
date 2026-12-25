@@ -1,8 +1,11 @@
 package parse
 
 import (
+	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/winezer0/basecrawler/internal/jsast"
 )
 
 // TestFromJSDeobfEvalString 集成：eval 藏的接口路径经反混淆后被提取。
@@ -42,5 +45,70 @@ func TestFromJSDeobfNormalUnaffected(t *testing.T) {
 	with := FromJS(src, Options{Deobf: DeobfLight})
 	if len(base) != len(with) {
 		t.Errorf("正常代码结果数变化：%d -> %d", len(base), len(with))
+	}
+}
+
+func TestFromJSExtractsConditionalRequestsFromWebpackEvalWrapper(t *testing.T) {
+	module := `fetch("/api/runtime");
+function Actions() {
+  const site = "framework-nextjs";
+  async function load() {
+    return fetch("http://127.0.0.1:8090/api/".concat(site, "/catalog"));
+  }
+  async function search(e) {
+    e.preventDefault();
+    return fetch("http://127.0.0.1:8090/api/".concat(site, "/search"), {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ query: new FormData(e.currentTarget).get("query") })
+    });
+  }
+  return jsxDEV("section", { children: [
+    jsxDEV("button", { onClick: load }),
+    jsxDEV("form", { onSubmit: search })
+  ] });
+}`
+	source := "eval(__webpack_require__.ts(" + strconv.Quote(module) + "));"
+	requests := FromJS(source, Options{
+		JSMode: JSModeAST, JSExtract: jsast.AutoWithConditionalCalls, Deobf: DeobfLight,
+	})
+	want := map[string]string{
+		"/api/runtime": "GET",
+		"http://127.0.0.1:8090/api/framework-nextjs/catalog": "GET",
+		"http://127.0.0.1:8090/api/framework-nextjs/search":  "POST",
+	}
+	found := make(map[string]Request)
+	for _, request := range requests {
+		if method, ok := want[request.Raw]; ok {
+			if request.Method != method {
+				t.Errorf("%s method = %s, want %s", request.Raw, request.Method, method)
+			}
+			found[request.Raw] = request
+		}
+	}
+	if len(found) != len(want) {
+		t.Fatalf("compiled request candidates missing: found=%+v all=%+v", found, requests)
+	}
+	for _, raw := range []string{
+		"http://127.0.0.1:8090/api/framework-nextjs/catalog",
+		"http://127.0.0.1:8090/api/framework-nextjs/search",
+	} {
+		if !found[raw].Conditional || found[raw].Evidence != "request-call" {
+			t.Errorf("handler request lost conditional metadata: %+v", found[raw])
+		}
+	}
+	post := found["http://127.0.0.1:8090/api/framework-nextjs/search"]
+	if len(post.JSONBodyParams) != 1 || post.JSONBodyParams[0] != "query" || post.Headers["Content-Type"] != "application/json" {
+		t.Errorf("POST contract = %+v", post)
+	}
+}
+
+func TestFromJSDoesNotExecuteComputedWebpackEvalWrapper(t *testing.T) {
+	source := `eval(__webpack_require__.ts(loadModuleSource()));`
+	requests := FromJS(source, Options{JSMode: JSModeAST, JSExtract: jsast.AutoWithConditionalCalls, Deobf: DeobfLight})
+	for _, request := range requests {
+		if strings.Contains(request.Raw, "/api/computed") {
+			t.Fatalf("computed eval wrapper was treated as static source: %+v", request)
+		}
 	}
 }

@@ -26,12 +26,14 @@ import (
 
 // Response 是一次抓取的结果。
 type Response struct {
-	URL         *url.URL
-	StatusCode  int
-	Header      http.Header
-	ContentType string
-	Body        []byte
-	Truncated   bool // Response body was cut by the byte limit or an interrupted read.
+	// HeaderReceivedAt anchors relative cookie expiry without extending it on VM replay.
+	HeaderReceivedAt time.Time `json:"-"`
+	URL              *url.URL
+	StatusCode       int
+	Header           http.Header
+	ContentType      string
+	Body             []byte
+	Truncated        bool // Response body was cut by the byte limit or an interrupted read.
 	// Redirects 记录本次请求经过的每一跳 Location，跳转目标本身也是资产。
 	Redirects []string
 }

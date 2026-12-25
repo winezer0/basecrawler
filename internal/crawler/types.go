@@ -56,7 +56,8 @@ type Result struct {
 	RequestBody  *string           `json:"request_body,omitempty"`
 	// Confidence 为空表示地址可直接访问；"template" 表示含 EXPR 占位符，
 	// "interface" 表示非 GET 的接口形状（表单 action 等），"clue" 表示
-	// 只报告不请求的情报线索（CSP 允许域、robots Disallow/Allow 等）。
+	// 通常只报告不请求的情报线索（CSP 允许域、robots Disallow/Allow 等）。
+	// 完整同源的条件导航 GET 可按普通预算抓取，仍保留 Conditional 标记。
 	// template/interface 会生成测试请求；clue 与路由形状不会。
 	Confidence string `json:"confidence,omitempty"`
 	// Kind 标记类别："chunk"（打包分片）、"route"（前端路由）、"icon"（明确声明的页面图标）；空为普通 URL。
@@ -231,8 +232,8 @@ type Options struct {
 	ExcludeRegex []*regexp.Regexp
 	// IncludeRegex 非空时，仅保留命中的 URL。
 	IncludeRegex []*regexp.Regexp
-	// OnResult 每抓取完一个 URL 回调一次。库内部已串行化，
-	// 调用方无需自行加锁即可直接写文件或 channel。
+	// OnResult streams qualified candidates (status 0), responses and failures.
+	// Callbacks are serialized; one URL may have both candidate and response rows.
 	OnResult func(Result)
 	// OnDiscovery receives source edges before navigation deduplication. No status
 	// is attached: discovering a URL does not prove a request was sent.
@@ -342,10 +343,14 @@ func (o *Options) frontierOptions() frontier.Options {
 
 // parseOptions 把编排层配置映射成提取配置。
 func (o *Options) parseOptions(limits *base.LimitReport) parse2.Options {
+	return o.parseOptionsReporting(limits, nil)
+}
+
+func (o *Options) parseOptionsReporting(limits *base.LimitReport, onError func(error)) parse2.Options {
 	engines := engineChain(o.JSEngine)
 	opts := parse2.Options{
 		JSMode:       parse2.JSModeRegex,
-		JSExtract:    adaptEngine(engines),
+		JSExtract:    adaptEngineReporting(engines, onError),
 		ChunkRecover: o.ExtractChunkGraph,
 		SkipJS:       !o.ExtractJS,
 		SkipStyle:    !o.ExtractFromStyle,

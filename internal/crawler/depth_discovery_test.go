@@ -50,7 +50,15 @@ func TestDepthBoundaryRecordsWithoutFollowing(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(fetched) != 2 || len(results) != 2 {
+			responses := 0
+			for _, row := range results {
+				if row.StatusCode > 0 {
+					responses++
+				} else if row.Error == "" && row.Confidence != "clue" && row.Confidence != "template" && row.Confidence != "interface" {
+					t.Fatalf("unrequested result is not identified: %+v", row)
+				}
+			}
+			if len(fetched) != 2 || responses != 2 {
 				t.Fatalf("boundary triggered navigation or active results: fetched=%v results=%+v", fetched, results)
 			}
 			found := false

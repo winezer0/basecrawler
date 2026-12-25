@@ -1,12 +1,8 @@
 package crawler
 
 import (
-	"crypto/sha256"
-	"encoding/json"
 	"fmt"
-	"maps"
 	"net/url"
-	"sort"
 	"strings"
 
 	"github.com/winezer0/basecrawler/base"
@@ -31,17 +27,8 @@ func (c *Crawler) recordDiscovery(r base.Request, baseURL *url.URL, depth int, p
 	if strings.HasPrefix(r.Source, "js-ast:") && r.Evidence == "literal" && crawlpolicy.SourceModulePath(r.Raw) {
 		confidence = "clue"
 	}
-	result := Result{URL: u.String(), Method: r.Method, Source: r.Source, Referer: parent,
-		Depth: depth, Kind: r.Kind, Confidence: confidence, Evidence: r.Evidence, Conditional: r.Conditional, Tag: r.Tag, Attribute: r.Attribute,
-		Params: r.Params, JSONBodyParams: r.JSONBodyParams, ParamValues: r.ParamValues}
-	result.Headers = maps.Clone(r.Headers)
-	result.RequestBody = r.RequestBody
-	params := append([]string(nil), r.Params...)
-	sort.Strings(params)
-	body := append([]string(nil), r.JSONBodyParams...)
-	sort.Strings(body)
-	canonicalKey, _ := json.Marshal([]any{result.URL, r.Method, r.Source, parent, r.Kind, r.Tag, r.Attribute, r.Evidence, params, body, r.ParamValues, result.Headers, result.RequestBody, confidence, r.Conditional})
-	key := sha256.Sum256(canonicalKey)
+	result := candidateResult(r, u, depth, parent, confidence)
+	key := sourceEdgeIdentity(result)
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
 	if c.discoveries == nil {

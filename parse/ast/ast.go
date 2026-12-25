@@ -6,7 +6,7 @@ import (
 	"github.com/winezer0/basecrawler/internal/jsast"
 )
 
-// Auto tries Goja and then tree-sitter without executing the input source.
+// Auto uses Goja with module lowering without executing the input source.
 // Assign it to parse.Options.JSExtract when using parse.JSModeAST.
 // Returned requests identify the selected engine in Request.Source.
 func Auto(src string) ([]base.Request, bool) {

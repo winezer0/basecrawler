@@ -29,10 +29,9 @@ bundle / 混淆解码器，用来恢复静态看不见的运行时路由与字�
 | `hakrawler` / `gospider` / `cariddi` / `URLFinder` | 都是 CLI，核心逻辑在 `main` 包里，无法作为库复用 |
 | `projectdiscovery/urlfinder` | 纯被动（只查存档），完全不访问目标，不是爬虫 |
 
-直接依赖 6 个（`go.mod` 的 direct require）：`golang.org/x/net`（HTML）、
-`dop251/goja`（JS VM / AST）、`odvcencio/gotreesitter`（容错 AST）、
-`winezer0/requestfilter`（相似 URL 过滤）、`alecthomas/kong`（CLI）、
-`evanw/esbuild`（ESM→CJS 转译）。「零依赖」只指**零浏览器依赖**，
+直接依赖（以 `go.mod` 为准）：`golang.org/x/net`（HTML）、
+`dop251/goja`（JS VM / AST）、`alecthomas/kong`（CLI）、
+`evanw/esbuild`（ESM / JSX 静态转换）。「零依赖」只指**零浏览器依赖**，
 不是零第三方库。
 二进制体积、代码行数、用例数这类可变量由 `python tools/metrics.py` 生成，
 不在文档里写死。
@@ -230,7 +229,7 @@ basecrawler -u https://target/                          # 默认探内置 48 条
 basecrawler -u https://target/ --no-fuzz                # 显式关闭
 basecrawler -u https://target/ --fuzz-dict fuzzdict.txt # 追加还原完整 154 条（自动去重）
 basecrawler -u https://target/ --fuzz-dict my.txt       # 追加自定义路径
-basecrawler -u https://target/ --fsu                    # 路径形状归并，对齐 katana --fsu
+basecrawler -u https://target/ --fsu                    # 同路径查询值归并，保留不同路径与请求契约
 ```
 
 内置字典是面向 API 发现的高价值子集（48 条，`fuzzdict-core.txt`），已包含
@@ -239,8 +238,12 @@ basecrawler -u https://target/ --fsu                    # 路径形状归并，�
 最终字典 = 内置 48 条 + 文件里的路径，补前导斜杠、保序去重；`--no-fuzz` 优先关闭。
 fuzz 命中页面纳入正常爬取；探测类来源（fuzz / openapi-probe）404 即 miss，
 不产出不提取，不污染输出。命中但返回非白名单状态码的，还会被下面的**状态码
-输出过滤**挡在结果文件之外。`--fsu` 基于 requestfilter 的覆盖参数策略 + 动态路径段
-泛化（阈值 10），非法 URL fail-open 不影响主流程。
+输出过滤**挡在结果文件之外。`--fsu` 仅合并同路径、同查询参数结构且结果证据相同的查询值变体，
+不再根据路径段数量泛化 `/users/123` 与 `/users/456`。方法、状态码、来源、父页、
+请求体或 header 不同的结果分别保留；header 名按大小写不敏感比较，未知方法与 GET
+也分别保留。比较不改写输出 URL；非法 URL、查询参数或歧义 header 放行。
+因此启用 `--fsu` 后结果可能比旧版本更多，但不改变请求预算或调度。
+`-v` 会记录被过滤 URL、保留 URL 和原因；默认仅输出汇总计数。
 
 **总时长控制（`--ct`）与输出格式（`-O`）**
 
@@ -387,29 +390,16 @@ opts.CSPHints = false
 
 | 取值 | 行为 |
 |---|---|
-| `auto`（默认） | goja 快路径优先，解析失败自动落到 treesitter |
-| `goja` | 只用 goja；遇到 ESM 直接失败并回退正则 |
-| `treesitter` | 只用 treesitter，最全但慢约 1.8 倍 |
-| `regex` | 零依赖正则，最快，拿不到方法与参数 |
+| `auto` / `goja` | Goja AST；ESM / JSX 先经 esbuild 转换，再静态提取 |
+| `regex` | 仅正则提取，不推断 AST 请求契约 |
 
-为什么默认是 `auto` 而不是单引擎：
+普通脚本直接使用 Goja。ESM、JSX 和顶层 await 使用有输出大小限制的静态转换，
+这条提取链不执行 JavaScript。损坏源码可按完整语句有限恢复，并显式报告分析不完整；
+歧义或截断输入保留字面量线索，不虚构请求方法或 body。
+事件回调、未选中的模块工厂仍保留条件执行标记。
 
-- **goja 解析不了 ESM**（`import`/`export`/`import.meta`/顶层 `await`），
-  而 Vite 构建的站点入口 chunk 就是 ESM——实测 `vuejs.org` 与 `vite.dev` 的入口文件
-  让 goja 在第一个 token 就报错，整份文件会退化成正则。
-- **treesitter 全能但慢**：1MB 输入约 3.1s（goja 1.7s），语法表让二进制多约 4.1MB（符号段实测）。
-- 串联之后：常规脚本走快路径，ESM 走完整解析，两者都不牺牲。
-
-注意 `--js-engine` 只管**提取链**的 AST 解析。bundle 执行兜底是另一条路径，
-由 `--no-route-exec` 控制；那里 ESM 会先经 esbuild 转译为 CJS，不受 goja 的
-ESM 解析限制，两条链路不要混为一谈。
-
-goja 遇到 ESM 时**显式报错**而不是「剥掉 import/export 再试」——后者会让
-`export default {a:"/x"}` 变成代码块解析成功，既不报错也提取不到内容，
-自动兜底链根本不会触发。详见 `ESM-ANALYSIS.md`。
-
-为什么不用 esbuild 换掉 treesitter：真实产物上零增量，它的优势（作用域、import 溯源）
-可以用本地代码覆盖，详见 `ESBUILD-ANALYSIS.md`。
+`--js-engine` 只控制静态提取。运行时执行仍是独立链路，由 `--no-route-exec` 控制。
+历史 ESM 与 esbuild 分析文档描述的是旧解析器实现，不能作为当前引擎行为说明。
 
 **入口补充**
 `robots.txt`（Sitemap 声明）、`sitemap.xml`（递归处理 sitemap index、支持 gzip）、
@@ -583,7 +573,7 @@ basecrawler -u https://target/ --testdata curl --no-testfill -o test.sh
 爬取导航入队，也约束输出显示（范围外结果一律不打印）；种子
 始终作为起点抓取，不受范围判定拦截。
 `--include` / `--exclude` 正则过滤、`-v` 打印错误、
-`--js-engine`（auto|regex|goja|treesitter）、`--fsu` 相似 URL 过滤。
+`--js-engine`（auto|regex|goja）、`--fsu` 相似 URL 过滤。
 以下能力**默认开启**，各有对应的 `--no-*` 关闭开关（`-h` 的 `Active actions` 分组）：
 `--no-fuzz`（字典探测）、`--no-probe-openapi`（spec 探测）、
 `--no-route-expand`（路由占位值展开）、`--no-deobf`（混淆探测链）、
@@ -676,11 +666,12 @@ type Result struct {
 
 **JS 提取默认走 AST，正则只是兜底。**
 `parse` 不发起网络请求，也不执行目标代码；AST 能力由
-`parse.Options.JSExtract` 注入，实现在 `internal/jsext/` 子包（goja 严格解析 +
-treesitter 容错解析）。string-array 沙箱在 `internal/deobfexec`，bundle 执行兜底在
+`parse.Options.JSExtract` 注入，实现在 `internal/jsext/goja`。ESM/JSX 使用 esbuild 做静态转换，
+再由 Goja 提取；保留导入来源、作用域、方法、参数和条件标记，不执行转换后的代码。
+string-array 沙箱在 `internal/deobfexec`，bundle 执行兜底在
 `internal/routeexec`，静态解析包不引入这些执行依赖。
-默认引擎 `auto` 先 goja 再 treesitter，两者都失败
-（或零产出）才回退正则。关掉用 `--no-js`，强制正则用 `--js-engine regex`。
+默认引擎 `auto` 使用 Goja；不能完成语义解析时保留已下载原文中的线索并报告分析不完整，
+没有可用结果时回退正则。关掉用 `--no-js`，强制正则用 `--js-engine regex`。
 引 AST 的代价是依赖变重，收益是能还原 `"/api/" + id` 这类拼接、不做无谓的
 碎片召回——A/B 实测同一站点 AST 档 169 条 vs 正则档 58 条。
 
@@ -720,7 +711,7 @@ treesitter 容错解析）。string-array 沙箱在 `internal/deobfexec`，bundl
   运行，用 `--no-route-exec --no-deobf-exec`。
 - 不提供断点续爬（`--resume`）：`--ct`/Ctrl+C 中断后需要从头再爬。这是明确的范围边界，不列入后续待办。
 - 登录态需手动传：`-H "Cookie: sid=xxx"` 单头注入，无 cookie 文件批量加载。
-- `--fsu` 的路径归并状态不持久化，跨次运行不共享。
+- `--fsu` 的结果指纹不持久化，跨次运行不共享；索引不额外保存请求体。
 - 前端路由的 `:param` 展开默认开启（`--no-route-expand` 可关），占位值
   不代表真实取值；SPA 上可能只是重复抓首页。
 - webpack 执行产出的数字 chunk ID 只有在同一 body 静态扫到 `u` 函数表时才能
@@ -731,7 +722,7 @@ treesitter 容错解析）。string-array 沙箱在 `internal/deobfexec`，bundl
 
 **结构性取舍：**
 
-- JS 提取默认走 AST（goja + treesitter 串联），正则只是最终兜底；AST 能还原
+- JS 提取默认走 Goja AST，正则只是最终兜底；AST 能还原
   `"/api/" + id` 拼接，但动态拼接出的地址仍是候选而非确认可达。
 - 分层 BFS 每层之间有屏障，同一层的慢请求会拖住整层。追求极限吞吐时应改用连续 worker pool。
 - 已见集合常驻内存（`--max-seen` 默认 20 万封顶），超大站点上它是唯一无上限增长点。
@@ -756,6 +747,22 @@ hidden 值占位符化与每接口用例数量限制，但都不是强保证。
 - Source Map 中实际代码引用 `VITE_API_BASE_URL` 时，会在同一访问预算内读取配套 `.js`，从唯一明确的客户端 `create({baseURL: ...})` 配置恢复 `/api/` 地址。配置不明确、超出 scope 或未取得编译脚本时保留线索。多客户端分别绑定、其他环境变量命名尚未支持。
 - JSONL/CSV 保留 `api_base_url`、`api_base_evidence`、`original_url`。`URLSearchParams` 只恢复可静态确定的参数名。
 - 相似过滤继续工作；同 URL 的不同 HTTP 方法、查询字段或 JSON 请求体字段属于不同接口契约，不应互相过滤。来源发现记录保留过滤前证据。
+- Webpack 文件名按同一分块 ID 对齐名称映射和 hash 映射，支持显式的 `nameMap[id] || id` 回退；未知函数、未知索引或缺失的必要映射不生成猜测文件名。显式请求调用的 URL 清理首尾 C0/空格字符，保留内部空格和 `%20` 等编码；无调用依据的字符串规则不因此放宽。
+- 显式导航调用中的条件线索，只有完整、同源、无查询参数的 GET 页面路径才可进入普通抓取队列，继续受作用域、深度和请求预算限制。线索与响应均保留 `conditional`，表示未证明该交互分支实际执行；这不影响依据返回 HTML 继续发现子应用资源。未知参数、跨源目标和非 GET 仍只记录线索。
+- CSS 继续按后缀排除请求与结果。普通样式链接不主动阻塞独立 JS；自动交互遇到被排除的样式依赖时跳过状态未知的点击，独立任务仍可执行。业务样式/布局读取及 CSS 模块导入不提供默认值、空导出或加载成功事件，保留 `execution_stylesheet_unverified` 完成原因；真正缺失的 JS 依赖仍单独追踪。这不表示页面样式环境或交互已完整验证。
+- 显式 API GET 与页面、脚本采用有限批次轮转，避免 API 候选整体占满预算；空闲的页面或资源机会可供另一类使用。直接脚本仍按已有来源和深度排序，所有请求共用原有总量上限，未请求的接口契约继续输出。
+- HTML 明示的同主机直接脚本尚未获取完时，为启动依赖保留较多机会；这些脚本完成后收紧推导资源的配额，为 API 留出更多请求机会。资源与页面的轮转进度跨批次保留，避免每次重新排序后一直选中同一类。
+- `document.cookie` 使用当前 VM 独立的已观察页面快照，支持已知空状态、可见 Cookie、JS 写入/删除、域/路径/Secure 校验及虚拟时间过期；不会新增真实 HTTP Cookie jar。HttpOnly 不暴露，JS 写入不自动进入网络，执行捕获中的浏览器禁用 `Cookie` 请求头会被移除，CLI 配置的 Cookie 头仍保持原有网络行为。
+- 请求携带缺少属性元数据的 Cookie 头、重定向/截断、后续响应改变 Cookie、分区状态不明或容量超限时，保留 `execution_cookie_unverified`，不以空字符串替代未知状态。HttpOnly 同名写入采取保守限制。单个 Cookie 限 4 KiB，初始快照至多 128 项、每 VM 至多 128 次写入、累计输入至多 64 KiB；不宣称完整浏览器 Cookie 兼容。未知读取后的执行回退分支不升级为已验证请求，静态 URL 线索仍可保留。
+- Classic script 在 Goja 编译阶段遇到明确的未支持语法时，复用现有 esbuild 目标版本降级，保持 classic 全局绑定，不套 CommonJS 包装；输入与转换后代码均受原有源码体积上限约束，转换、编译和执行仍计入端到端超时。语法错误和实际运行异常不会作为成功重试。
+- 同一爬虫实例可复用 classic script 的不可变编译程序，按源码、文件名和源码上限区分，最多 64 项、累计源输入与名称 4 MiB；此数值不是实际堆内存估算。不会复用 VM、DOM、Cookie、模块导出或执行结果。临近爬取截止时间不足一次默认 VM 时间预算时，保留静态发现并记录 `execution_deadline_deferred`，不以省略执行宣称完整成功。
+- 单次采集结束（含取消或失败）后释放编译缓存，`Close()` 再次兜底清理；结果和完成状态证据仍可查询。
+- 静态分析已迁移到 Goja，实际来源为 `js-ast:goja`。转换输出受大小限制；语法损坏时只恢复原文中健康语句或已闭合字面量，不补造代码。损坏上下文、变更过的 options 和未知输入不能被当成确定请求；通过既有报告记录 `js_parser_source_limit` 或 `js_parser_incomplete`，状态为 `limited`、`complete=false`。不承诺整个进程的堆或 RSS 硬上限。
+- 虚拟执行器的 `crypto.getRandomValues` 使用 Go 安全随机源，校验整数 TypedArray 的实际类型、偏移与长度，单次上限 65536 字节；不提供固定随机值。SVG 的 `setAttributeNS/getAttributeNS/hasAttributeNS/removeAttributeNS` 支持常见 ASCII 限定名称及命名空间绑定检查，按 namespace/localName 保存独立属性，保留更新、删除和属性变更通知；这不表示完整 XML DOM 兼容。
+- 导航调用支持单目录尾斜杠路径，并区分 `window.open(url, target)` 与 `xhr.open(method, url)`。Goja 静态分析可保留零参数简单函数返回值及当前地址拼接中的导航路径；这些仍标为条件线索，不假定环境分支、当前端口或交互已经执行，不自动访问其他环境域名。
+- 有明确链接、脚本引用、请求调用或具体前端路由依据的候选，在请求入队前就会作为 `status=0`、`confidence=clue` 的结果报告；JSON 可能省略值为 0 的 `status`。后续响应单独报告实际状态，不把发现当作访问成功。未请求原因继续见完成报告的 `unvisited`，包括 `url_limit`、`depth_limit` 等；增加报告不会增加请求预算或自动提交表单。
+- `-s all` 或显式包含状态码 `0` 时可输出未请求候选；`-s 200` 仍只输出 HTTP 200 响应，默认状态码范围不变。JSONL/CSV 和 `OnResult` 是证据记录流，同 URL 可以有多条发现、响应或不同来源记录；TXT 按 URL 去重。统计 URL 或请求次数时不能直接使用结果行数。
+- 候选到结果的转换完整保留方法、参数、headers、body 和父页，并独立于可选的 `--discoveries` 文件。未响应结果的去重仅保存受 `--max-seen` 约束的指纹；达到上限报告 `candidate_result_limit`，已有响应和失败结果继续保留。响应正文不为此额外缓存，但 `Crawl` 返回的结果集合本身仍占用内存。
 
 ```bash
 go test ./...              # 10 个包的全量单测（用例数见 tools/metrics.py）

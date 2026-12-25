@@ -1,12 +1,5 @@
-// Package jsext 定义从 JavaScript 源码中提取「请求候选」的统一类型。
-//
-// 包本身不含任何实现，只规定两个引擎（goja / gotreesitter）共同的输出契约，
-// 便于在同一套验收夹具下横向对比。选择哪个引擎由上层编排决定。
-//
-// 设计约束：
-//   - 不执行 JavaScript，只做静态解析与部分求值
-//   - 输出保留「置信度」：能完全确定的 URL 与含占位符的模板必须区分开，
-//     否则模板会被当成真实资产去抓取，制造 404
+// Package jsext defines static JavaScript request evidence and extraction contracts.
+// Extraction never executes source; definite requests and template clues remain distinct.
 package jsext
 
 import (
@@ -432,7 +425,7 @@ func IsInteractionHandler(name string) bool {
 	switch strings.ToLower(name) {
 	case "onclick", "ondblclick", "onchange", "oninput", "onsubmit", "onkeydown", "onkeyup",
 		"onmousedown", "onmouseup", "onpointerdown", "onpointerup", "ontouchstart", "ontouchend",
-		"onfocus", "onblur", "onmouseover", "onmouseout", "onscroll":
+		"onfocus", "onblur", "onmouseover", "onmouseout", "onscroll", "onload", "onerror", "onabort", "onreadystatechange":
 		return true
 	}
 	return false

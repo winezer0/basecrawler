@@ -1,4 +1,4 @@
-package treesitter
+package goja
 
 import (
 	"strings"
@@ -7,7 +7,7 @@ import (
 	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
-func TestAxiosCreateBaseURLIsAssociated(t *testing.T) {
+func TestPortedAxiosCreateBaseURLIsAssociated(t *testing.T) {
 	src := "const API_ROOT=\"/api/v2\"; const api=axios.create({baseURL:API_ROOT}); api.get(\"/users\",{params:{page:1}}); api.post(`/orders/${id}`,{name:\"x\"});"
 	got, err := Extract([]byte(src))
 	if err != nil {
@@ -33,7 +33,7 @@ func TestAxiosCreateBaseURLIsAssociated(t *testing.T) {
 	}
 }
 
-func TestUnknownAxiosBaseURLIsAClue(t *testing.T) {
+func TestPortedUnknownAxiosBaseURLIsAClue(t *testing.T) {
 	got, err := Extract([]byte(`const api=axios.create({baseURL:config.api}); api.get("/users");`))
 	if err != nil {
 		t.Fatal(err)
@@ -43,7 +43,7 @@ func TestUnknownAxiosBaseURLIsAClue(t *testing.T) {
 	}
 }
 
-func TestURLLikeRejectsPropertyNamesAndSingleSegmentFolders(t *testing.T) {
+func TestPortedURLLikeRejectsPropertyNamesAndSingleSegmentFolders(t *testing.T) {
 	got, err := Extract([]byte(`Symbol("Comlink.endpoint"); globalThis.Symbol("nuxtSiteConfig.name"); Symbol.for("react.element"); t.te("nuxtSiteConfig.description"); t.t("nuxtSiteConfig.name"); client.get("Comlink.endpoint"); client.Symbol("/api/symbol"); fetch("react.element"); fetch("Edge/"); fetch("/api/orders");`))
 	if err != nil {
 		t.Fatal(err)
@@ -62,7 +62,7 @@ func TestURLLikeRejectsPropertyNamesAndSingleSegmentFolders(t *testing.T) {
 	}
 }
 
-func TestVirtualFilesystemPathsDoNotBecomeRequests(t *testing.T) {
+func TestPortedVirtualFilesystemPathsDoNotBecomeRequests(t *testing.T) {
 	got, err := Extract([]byte(`fs.mkdir("/dev/shm"); fs.mkdev("/dev/tty"); fetch("/api/dev/shm"); fetch("/api/orders");`))
 	if err != nil {
 		t.Fatal(err)
@@ -76,7 +76,7 @@ func TestVirtualFilesystemPathsDoNotBecomeRequests(t *testing.T) {
 	}
 }
 
-func TestRecognizedCallEvidenceFiltersReactSourceHelpers(t *testing.T) {
+func TestPortedRecognizedCallEvidenceFiltersReactSourceHelpers(t *testing.T) {
 	src := []byte(`const appFile="/src/App.js", styles="/src/styles.css";
 const files=[appFile,styles];
 function renderExample(file, source) { return {file, source}; }

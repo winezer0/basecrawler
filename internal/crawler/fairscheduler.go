@@ -116,16 +116,15 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		return c.lessServedBranch(pages[i], pages[j])
 	})
 	pages = interleaveCuratedPageIndexes(pages)
-	// Finish observed dependency chains inside their reserved lane. HTML imports
-	// can expose additional documents and routes; stylesheets mostly expose
-	// static assets, so keep them behind HTML/JS dependencies when a crawl is
-	// time-bounded. Within each class, finish deeper dependency chains first.
+	// Keep route-bearing HTML/JS dependencies ahead of stylesheets. Within the
+	// dependency lane, visit shallower modules first so an application component
+	// is not crowded out by a broad transitive framework/runtime graph.
 	sort.SliceStable(resources, func(i, j int) bool {
 		iRank, jRank := resourceLaneRank(resources[i]), resourceLaneRank(resources[j])
 		if iRank != jRank {
 			return iRank < jRank
 		}
-		return resources[i].resourceDepth > resources[j].resourceDepth
+		return resources[i].resourceDepth < resources[j].resourceDepth
 	})
 	// Keep breadth-first preference, but reserve one in four page slots for
 	// the next observed layer. Otherwise a large global navigation menu prevents
@@ -159,19 +158,19 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		}
 	}
 	pages = reserveRelativeEndpointSlots(pages, c.schedulePages)
-	out := append(make([]task, 0, len(in)), calls...)
-	out = append(out, contexts...)
+	out := make([]task, 0, len(in))
 	hasMediaResources, hasHTMLDependency := false, false
 	for _, dependency := range resources {
 		hasMediaResources = hasMediaResources || mediaResourceTask(dependency)
 		hasHTMLDependency = hasHTMLDependency || dependency.kind == "resource"
 	}
-	r, p, q, h := 0, 0, 0, 0
+	r, p, q, h, call := 0, 0, 0, 0, 0
+	alternativePhase := c.scheduleAlternatives
 	slotsPending := hydrationSlots
 	if slotsPending > len(hydration) {
 		slotsPending = len(hydration)
 	}
-	for r < len(resources) || p < len(pages) || q < len(protocols) || slotsPending > 0 {
+	for call < len(calls) || r < len(resources) || p < len(pages) || q < len(protocols) || slotsPending > 0 {
 		resourceSlots := 2
 		pageSlots := 3
 		// HTML imports can expose routes, scripts, and nested components, so
@@ -189,6 +188,37 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 				resourceSlots = 4
 				pageSlots = 1
 			}
+		}
+		if call < len(calls) {
+			// Explicit calls keep priority, but may not consume an entire wave.
+			// One resource and one page slot keep new application bootstraps moving.
+			callSlots := 3
+			// Once concrete HTML script entries are drained, speculative resource
+			// graphs get fewer slots. Persist the resource/page rotation across waves.
+			entryPending := r < len(resources) && firstPartyScriptEntry(resources[r])
+			if !entryPending && q >= len(protocols) && slotsPending == 0 {
+				callSlots = 4
+			}
+			for n := 0; n < callSlots && call < len(calls); n++ {
+				out = append(out, calls[call])
+				call++
+			}
+			resourceSlots, pageSlots = 1, 1
+			if p >= len(pages) && q >= len(protocols) && slotsPending == 0 {
+				resourceSlots, pageSlots = 2, 0
+			} else if r >= len(resources) && q >= len(protocols) && slotsPending == 0 {
+				resourceSlots, pageSlots = 0, 2
+			}
+			if callSlots == 4 {
+				resourceSlots, pageSlots = 1, 0
+				if p < len(pages) && (r >= len(resources) || alternativePhase%3 == 2) {
+					resourceSlots, pageSlots = 0, 1
+				}
+			}
+		}
+		if len(contexts) > 0 {
+			out = append(out, contexts...)
+			contexts = nil
 		}
 		if q < len(protocols) {
 			if resourceSlots > 2 {
@@ -214,10 +244,12 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 		for i := 0; i < resourceSlots && r < len(resources); i++ {
 			out = append(out, resources[r])
 			r++
+			alternativePhase++
 		}
 		for i := 0; i < pageSlots && p < len(pages); i++ {
 			out = append(out, pages[p])
 			p++
+			alternativePhase++
 		}
 		if q < len(protocols) {
 			out = append(out, protocols[q])
@@ -228,6 +260,7 @@ func (c *Crawler) fairFrontierWithHydrationSlots(in []task, hydrationSlots int) 
 			h++
 		}
 	}
+	out = append(out, contexts...)
 	out = append(out, hydration[h:]...)
 	out = append(out, deferred...)
 	return interleaveRSCPageSegments(c.prioritizeUnresolvedFlightTrees(out))
@@ -455,6 +488,9 @@ func (c *Crawler) rememberSchedule(tasks []task) {
 		c.scheduleBranches = map[string]int{}
 	}
 	for _, t := range tasks {
+		if !observedJSGETRequest(t) && t.kind != "rsc" && !t.deferPage && t.source != "sourcemap:generated" {
+			c.scheduleAlternatives++
+		}
 		if t.kind == "rsc" {
 			if c.protocolBranches == nil {
 				c.protocolBranches = map[string]int{}

@@ -51,6 +51,29 @@ func TestExecDynamicRoutes(t *testing.T) {
 	}
 }
 
+func TestExecCapturesNextWebpackChunkRegistrationName(t *testing.T) {
+	source := []byte(`(self["webpackChunk_N_E"] = self["webpackChunk_N_E"] || []).push([["app"], {
+  501: function (module) {
+    fetch("/api/framework-nextjs/catalog");
+    module.exports = { routes: [{ path: "/items/item-01" }] };
+  }
+}]);`)
+	got, err := ExtractByExec(source, ExecOptions{
+		SourceURL:    "http://127.0.0.1:4301/_next/static/chunks/app.js",
+		DocumentURL:  "http://127.0.0.1:4301/",
+		DocumentHTML: []byte(`<main></main>`),
+	})
+	if err != nil {
+		t.Fatalf("ExtractByExec: %v", err)
+	}
+	if len(got.Routes) != 1 || got.Routes[0].Path != "/items/item-01" {
+		t.Fatalf("routes = %+v", got.Routes)
+	}
+	if len(got.Requests) != 1 || got.Requests[0].Raw != "http://127.0.0.1:4301/api/framework-nextjs/catalog" {
+		t.Fatalf("requests = %+v, want Next chunk API call", got.Requests)
+	}
+}
+
 // TestStaticMissesDynamicRoutes 明确静态层的边界：
 // map 生成的路由在源码里没有完整 path 字面量，静态必然拿不到。
 func TestStaticMissesDynamicRoutes(t *testing.T) {

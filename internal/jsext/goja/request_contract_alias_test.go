@@ -42,7 +42,7 @@ fetch("/api/search", options);
 		t.Fatal(err)
 	}
 	for _, request := range requests {
-		if request.URL == "/api/search" && (request.Method != "GET" || len(request.JSONBodyParams) != 0) {
+		if request.URL == "/api/search" && (request.Method != "" || request.Confidence != "clue" || len(request.JSONBodyParams) != 0) {
 			t.Fatalf("mutable options were guessed: %+v", request)
 		}
 	}

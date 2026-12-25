@@ -44,6 +44,22 @@ func resourceTask(t task) bool {
 	return resourceRequest(base.Request{Raw: t.url.String(), Method: t.method, Kind: t.kind, Source: t.source, Attribute: t.attribute})
 }
 
+// resourceDepthIncrement counts fetched resource layers while treating Vite's
+// observed /@id/ module aliases as transparent graph edges. They still pass
+// through the normal scheduler, request/body budgets, and module cache; only
+// the alias wrapper itself does not consume an additional resource-depth slot.
+func resourceDepthIncrement(r base.Request) int {
+	if !resourceRequest(r) {
+		return 0
+	}
+	u, err := url.Parse(r.Raw)
+	if err == nil && strings.Contains(strings.ToLower(u.Path), "/@id/") &&
+		(r.Kind == "chunk" || strings.HasPrefix(r.Source, "js-ast:") || strings.HasPrefix(r.Source, "js-exec:")) {
+		return 0
+	}
+	return 1
+}
+
 func mediaResourceTask(t task) bool {
 	return mediaResourceRequest(base.Request{Method: t.method, Source: t.source, Attribute: t.attribute})
 }

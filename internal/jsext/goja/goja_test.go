@@ -41,7 +41,7 @@ func TestExtractBoundaries(t *testing.T) {
 		{
 			name:    "ESM import 应拒绝",
 			src:     "import x from \"./mod.js\";\nfetch(\"/api/y\")",
-			wantErr: true,
+			wantURL: "/api/y",
 		},
 		{
 			name:    "空输入",

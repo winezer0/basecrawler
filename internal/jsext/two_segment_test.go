@@ -3,12 +3,11 @@ package jsext_test
 import (
 	"github.com/winezer0/basecrawler/internal/jsext"
 	"github.com/winezer0/basecrawler/internal/jsext/goja"
-	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
 	"testing"
 )
 
 func TestTwoSegmentAPIConstant(t *testing.T) {
-	for name, fn := range map[string]jsext.Engine{"goja": goja.Extract, "treesitter": treesitter.Extract} {
+	for name, fn := range map[string]jsext.Engine{"goja": goja.Extract} {
 		rows, err := fn([]byte(`const endpoint="/api/show-consent-banner"; const prefix="/api/v3"; useData(endpoint);`))
 		if err != nil {
 			t.Fatal(err)

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/dop251/goja"
 	"golang.org/x/net/html"
@@ -13,6 +14,10 @@ import (
 // installClassicDocumentBootstrap executes only scripts observed in this document.
 // External inputs use the normal scoped HTTP scheduler; the VM never downloads.
 func installClassicDocumentBootstrap(vm *goja.Runtime, opts ExecOptions) error {
+	deadline := opts.executionDeadline
+	if deadline.IsZero() {
+		deadline = time.Now().Add(opts.Timeout)
+	}
 	if len(opts.DocumentHTML) > maxDocumentBytes {
 		return ErrDocumentLimit
 	}
@@ -115,7 +120,10 @@ func installClassicDocumentBootstrap(vm *goja.Runtime, opts ExecOptions) error {
 				return value
 			})
 		}
-		_, runErr := vm.RunScript(item.name, string(rewriteDynamicImport([]byte(item.body))))
+		program, runErr := compileClassicScript(item.name, []byte(item.body), opts, deadline)
+		if runErr == nil {
+			_, runErr = vm.RunProgram(program)
+		}
 		if callable {
 			_ = vm.Set("__import", originalImport)
 		}

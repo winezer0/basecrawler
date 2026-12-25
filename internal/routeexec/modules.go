@@ -44,6 +44,10 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 			return v
 		}
 		u := baseURL.ResolveReference(ref)
+		if opts.StylesheetExcluded != nil && opts.StylesheetExcluded(u.String()) {
+			_ = vm.Set("__excludedStylesheetModule", u.String())
+			panic(vm.NewGoError(ErrStylesheetExcluded))
+		}
 		body, ok := opts.Modules[u.String()]
 		if !ok || u.Scheme != root.Scheme || u.Host != root.Host {
 			if !ok && u.Scheme == root.Scheme && u.Host == root.Host && opts.OnDependency != nil {

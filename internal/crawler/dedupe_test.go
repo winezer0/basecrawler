@@ -116,7 +116,7 @@ func TestCrawlFetchesSameLayerDuplicateOnce(t *testing.T) {
 	}
 	var rows int
 	for _, r := range res {
-		if r.URL == srv.URL+"/shared" {
+		if r.URL == srv.URL+"/shared" && r.StatusCode > 0 {
 			rows++
 		}
 	}

@@ -84,6 +84,9 @@ func TestCrawlEndToEnd(t *testing.T) {
 
 	got := make(map[string]Result)
 	for _, r := range results {
+		if previous, exists := got[r.URL]; exists && previous.StatusCode > 0 && r.StatusCode == 0 {
+			continue
+		}
 		got[r.URL] = r
 	}
 
@@ -120,7 +123,7 @@ func TestCrawlEndToEnd(t *testing.T) {
 	// 去重：a.html 被 c.html 再次引用，不应重复出现
 	n := 0
 	for _, r := range results {
-		if r.URL == srv.URL+"/a.html" {
+		if r.URL == srv.URL+"/a.html" && r.StatusCode > 0 {
 			n++
 		}
 	}
@@ -170,8 +173,14 @@ func TestMaxURLs(t *testing.T) {
 	if err != nil {
 		t.Fatalf("crawl returned error: %v", err)
 	}
-	if len(results) > 3 {
-		t.Errorf("fetched %d pages, want <= 3", len(results))
+	responses := 0
+	for _, r := range results {
+		if r.StatusCode > 0 {
+			responses++
+		}
+	}
+	if responses > 3 {
+		t.Errorf("fetched %d pages, want <= 3", responses)
 	}
 	if errCount != 0 {
 		t.Errorf("quota exhaustion should not report errors, got %d", errCount)
@@ -255,6 +264,10 @@ func TestChunkGraphEndToEnd(t *testing.T) {
 
 	byPath := map[string]Result{}
 	for _, r := range results {
+		previous, exists := byPath[r.URL]
+		if exists && (previous.StatusCode > 0 && r.StatusCode == 0 || previous.Kind == "route" && r.Kind == "" && r.StatusCode == 0) {
+			continue
+		}
 		byPath[r.URL] = r
 	}
 	base := srv.URL
@@ -372,6 +385,9 @@ func TestSitemapDoesNotStarveAssets(t *testing.T) {
 
 	byURL := map[string]Result{}
 	for _, r := range results {
+		if previous, exists := byURL[r.URL]; exists && previous.StatusCode > 0 && r.StatusCode == 0 {
+			continue
+		}
 		byURL[r.URL] = r
 	}
 

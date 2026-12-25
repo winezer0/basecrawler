@@ -7,7 +7,6 @@ import (
 	"github.com/winezer0/basecrawler/internal/jsast"
 	"github.com/winezer0/basecrawler/internal/jsext"
 	"github.com/winezer0/basecrawler/internal/jsext/goja"
-	"github.com/winezer0/basecrawler/internal/jsext/treesitter"
 )
 
 func TestExtractsStaticHeadersFromRequestSinks(t *testing.T) {
@@ -41,7 +40,6 @@ function secondXHR() {
 		parse jsext.Engine
 	}{
 		{name: "goja", parse: goja.Extract},
-		{name: "treesitter", parse: treesitter.Extract},
 	}
 	want := map[string]map[string]string{
 		"/api/fetch":               {"X-Request-Context": "fetch"},

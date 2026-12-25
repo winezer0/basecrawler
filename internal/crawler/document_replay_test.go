@@ -66,6 +66,35 @@ func TestHTMLModuleEntryUsesOnlyActiveScopedModuleScripts(t *testing.T) {
 	}
 }
 
+func TestHTMLModuleEntryDoesNotInventAsyncScriptOrder(t *testing.T) {
+	c, err := New(testNoProbeOptions())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	u, _ := url.Parse("https://example.test/page")
+	c.frontier.AddSeed(u)
+	body := []byte(`<script type="module" src="/ordered.mjs"></script><script type="module" async src="/async.mjs"></script><script async src="/classic-async.js"></script>`)
+	doc, err := html.Parse(bytes.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	c.rememberHTMLModuleEntry(doc, &fetcher.Response{URL: u, Body: body, StatusCode: http.StatusOK}, u, task{url: u})
+
+	key := u.String() + "#basecrawler-html-module-entry"
+	if got := string(c.moduleBodies[key]); got != `import "https://example.test/ordered.mjs";` {
+		t.Fatalf("async scripts were placed into the ordered entry: %s", got)
+	}
+	if got := c.completionReasons["execution_async_script_order_unobserved"]; got != 1 {
+		t.Fatalf("async ordering gap count = %d, want 1", got)
+	}
+	for _, source := range []string{"https://example.test/async.mjs", "https://example.test/classic-async.js"} {
+		if c.moduleDocumentScripts[u.String()][source] {
+			t.Fatalf("async script %s was marked as an ordered document dependency", source)
+		}
+	}
+}
+
 func TestSharedHTMLModuleKeepsEachPageContext(t *testing.T) {
 	for _, concurrency := range []int{1, 4} {
 		t.Run(fmt.Sprint(concurrency), func(t *testing.T) {

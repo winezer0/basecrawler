@@ -48,6 +48,7 @@ type Crawler struct {
 	routeExpanded              int
 	results                    []Result
 	discoveries                map[[32]byte]struct{}
+	reportedCandidates         map[[32]byte]struct{}
 	discoveryDropped           bool
 	completionMu               sync.Mutex
 	completionReasons          map[string]int
@@ -78,6 +79,10 @@ type Crawler struct {
 	runtimeResponseBytes       int
 	moduleDependencyParents    map[string]map[string]string
 	schedulePages              int
+	scheduleAlternatives       int
+	cookieRevision             uint64
+	compileCache               *routeexec2.CompileCache
+	executionDeadline          time.Time
 	scheduleBranches           map[string]int
 	protocolBranches           map[string]int
 	flightContexts             map[string]*flightContext
@@ -85,6 +90,10 @@ type Crawler struct {
 	apiPending                 []Result
 	apiContexts                map[string]string
 	routeContexts              []*url.URL
+	routeContextExpanded       map[string]struct{}
+	routeRequestTemplates      []routeRequestTemplate
+	routeRequestTemplateSet    map[string]int
+	routeRequestPeers          []base.Request
 	sveltePages                map[string]map[string]*url.URL
 	svelteManifests            map[string]*parse2.SvelteManifest
 	svelteIssued               map[string]bool
@@ -112,6 +121,9 @@ type task struct {
 	kind           string
 	evidence       string
 	confidence     string
+	conditional    bool
+	cookieContext  *routeexec2.DocumentCookieContext
+	cookieRevision uint64
 	params         []string
 	jsonBodyParams []string
 	paramValues    []base.ParamValue
@@ -187,6 +199,7 @@ func (c *Crawler) Limits() []base.LimitEvent {
 
 // Close 释放连接池与后台协程。
 func (c *Crawler) Close() error {
+	c.releaseCompileCache()
 	if c.fetcher != nil {
 		c.fetcher.Close()
 		// 置 nil 让 Crawl 的 closed 检查真正生效：
@@ -203,6 +216,7 @@ func (c *Crawler) Close() error {
 // 第二次调用会直接报错——需要再采一次就再 New 一个实例。
 // Crawler 亦不支持多 goroutine 并发调用 Crawl。
 func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, runErr error) {
+	c.executionDeadline, _ = ctx.Deadline()
 	if len(seeds) == 0 {
 		return nil, fmt.Errorf("no seed URL provided")
 	}
@@ -213,6 +227,7 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, run
 		return nil, fmt.Errorf("crawler already used: one instance per crawl, create a new Crawler")
 	}
 	c.used = true
+	defer c.releaseCompileCache()
 	defer func() { c.finishCompletion(ctx, runErr) }()
 
 	current, err := c.seedTasks(seeds)
@@ -220,7 +235,7 @@ func (c *Crawler) Crawl(ctx context.Context, seeds ...string) (out []Result, run
 		return nil, err
 	}
 	for _, t := range current {
-		c.routeContexts = append(c.routeContexts, t.url)
+		c.rememberRouteContext(t.url)
 	}
 
 	// robots.txt / sitemap.xml / 已知路径：sitemap 页面是 depth 1，
@@ -559,6 +574,12 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 		}
 	}
 	res, err := c.fetcher.Send(ctx, request)
+	c.mu.Lock()
+	if res != nil && len(res.Header.Values("Set-Cookie")) > 0 {
+		c.cookieRevision++
+	}
+	t.cookieRevision = c.cookieRevision
+	c.mu.Unlock()
 	c.finishRequest(t, res, err)
 	c.rememberSourceMapNegative(t, res)
 	c.rememberSourceMapRedirectAlias(t, res)
@@ -591,13 +612,31 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	c.rememberRuntimeResponse(res, t)
 
 	nextDepth := t.depth + 1
-	reqs, doc, baseURL := c.extractAll(res)
+	parseResponse := res
+	if isUnlabeledModuleScript(t, res) {
+		copy := *res
+		copy.ContentType = "text/javascript"
+		parseResponse = &copy
+	}
+	reqs, doc, baseURL := c.extractAll(parseResponse)
+	if fallback := extensionlessModuleFallback(t, res); fallback != nil {
+		reqs = append(reqs, *fallback)
+	}
+	if doc != nil && t.resourceDepth == 0 && t.source != "route-expand" {
+		c.rememberRouteContext(t.url)
+		c.rememberRouteContext(res.URL)
+	}
 	c.rememberTurbopackBootstrap(doc, res, baseURL, t)
 	c.rememberHTMLModuleEntry(doc, res, baseURL, t)
 	reqs = append(reqs, c.contextRequests(res, t, doc, baseURL)...)
 	reqs = c.captureSvelteContext(reqs, res, t.url)
 	reqs = c.captureFlightContext(reqs, res, t)
 	reqs = c.captureAPIContext(reqs, res, nextDepth)
+	c.rememberRouteRequestTemplates(reqs, res.URL, t.referer)
+	reqs = append(reqs, c.rememberObservedRouteRequest(t, res)...)
+	if doc != nil && t.resourceDepth == 0 && t.source != "route-expand" {
+		reqs = append(reqs, c.expandKnownRouteRequestTemplates()...)
+	}
 	reqs = c.expandDataContext(reqs, res.URL, t.referer)
 	navigationAllowed := c.opts.MaxDepth <= 0 || nextDepth <= c.opts.MaxDepth
 	var eligible []base.Request
@@ -607,12 +646,14 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 		}
 		resource := c.opts.MaxResourceDepth > 0 && resourceRequest(r)
 		protocolContinuation := t.kind == "rsc" && r.Source == "next-rsc:segment"
-		if protocolContinuation || resource && t.resourceDepth < c.opts.MaxResourceDepth || !resource && navigationAllowed {
+		resourceDepthAllowed := resource && t.resourceDepth+resourceDepthIncrement(r) <= c.opts.MaxResourceDepth
+		if protocolContinuation || resourceDepthAllowed || !resource && navigationAllowed {
 			eligible = append(eligible, r)
 			continue
 		}
 		if !base.IsStaticAsset(r.Raw) {
 			c.recordDiscovery(r, baseURL, nextDepth, res.URL.String())
+			c.reportConcreteCandidate(r, baseURL, nextDepth, res.URL.String())
 			if resource {
 				c.noteCompletion("resource_depth_limit", 1)
 				c.recordDeferred(r, baseURL, nextDepth, res.URL.String(), "resource_depth_limit")
@@ -657,7 +698,10 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 		}
 		if c.opts.MaxResourceDepth > 0 && resourceTask(next[i]) {
 			next[i].depth = t.depth
-			next[i].resourceDepth = t.resourceDepth + 1
+			next[i].resourceDepth = t.resourceDepth + resourceDepthIncrement(base.Request{
+				Raw: next[i].url.String(), Method: next[i].method, Kind: next[i].kind,
+				Source: next[i].source, Attribute: next[i].attribute,
+			})
 		}
 	}
 	c.trackPending(next)
@@ -682,7 +726,7 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 	// source map 与下面的内容分派并行：`.map` 常以 application/json 返回，
 	// 会被 JSON 分支按普通响应处理，而它的 sources 需要专门归一化。
 	if parse2.LooksLikeSourceMap(res.URL.Path, res.Body) {
-		out = append(out, parse2.ParseSourceMapWithOptionsAndLimits(res.Body, c.opts.parseOptions(c.limits), c.limits)...)
+		out = append(out, parse2.ParseSourceMapWithOptionsAndLimits(res.Body, c.parseOptions(res.URL.String()), c.limits)...)
 	}
 
 	// Q-4：OpenAPI/Swagger spec（opt-in）。放在内容分派之前：spec 是
@@ -699,7 +743,7 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 			c.emitError(res.URL.String(), err)
 			return out, nil, baseURL
 		}
-		out = append(out, parse2.ParseHTMLNode(doc, c.opts.parseOptions(c.limits))...)
+		out = append(out, parse2.ParseHTMLNode(doc, c.parseOptions(res.URL.String()))...)
 		out = append(out, parse2.NextDataRequests(doc, out, res.URL)...)
 		out = append(out, parse2.SvelteKitDataRequests(doc, res.URL)...)
 		// <base href> 会改变相对路径的解析基准；是否采纳由编排层决定，
@@ -723,15 +767,15 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 		if c.opts.ExtractFromStyle {
 			out = append(out, parse2.ParseCSS(res.Body)...)
 		}
-		links, _ := parse2.ParseSourceMapLinks(res.Header, res.Body, c.opts.parseOptions(c.limits), c.limits)
+		links, _ := parse2.ParseSourceMapLinks(res.Header, res.Body, c.parseOptions(res.URL.String()), c.limits)
 		out = append(out, links...)
 	case c.opts.ExtractJS && parse2.LooksLikeJS(res.ContentType, res.URL.Path):
 		// 先跑带类型标记的 chunk/route 恢复，再跑通用 JS 提取。
 		// 顺序有讲究：两者可能产出同一 URL，frontier 的「先到先得」去重
 		// 会让后到的类型标记丢掉，所以带标记的必须排在前面。
 		out = append(out, c.extractRouteGraph(res.Body, res.URL.String())...)
-		links, headerPresent := parse2.ParseSourceMapLinks(res.Header, res.Body, c.opts.parseOptions(c.limits), c.limits)
-		jsRequests := parse2.ParseJS(res.Body, c.opts.parseOptions(c.limits))
+		links, headerPresent := parse2.ParseSourceMapLinks(res.Header, res.Body, c.parseOptions(res.URL.String()), c.limits)
+		jsRequests := parse2.ParseJS(res.Body, c.parseOptions(res.URL.String()))
 		if headerPresent {
 			jsRequests = withoutSourceMapCommentCandidates(jsRequests)
 		}
@@ -810,7 +854,7 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 	if !c.opts.ExtractChunkGraph || !pageEntry && !parse2.LooksLikeBundle(body) {
 		return nil
 	}
-	res := parse2.ParseBundle(body, c.opts.parseOptions(c.limits))
+	res := parse2.ParseBundle(body, c.parseOptions(source))
 	if res.Truncated {
 		c.noteCompletion("bundle_scan_limit", 1)
 		// 明确报出来：静默截断会让人误以为「这个包里没有 chunk 清单」
@@ -820,7 +864,12 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 	// 执行兜底与静态结果合并，而不是「静态为空才补跑」：
 	// 运行时 map 生成的路由常与显式路由共存，只补空结果会漏掉一半。
 	// 门槛是双签名粗筛（bundle + 运行时/路由构造特征），普通 JS 不进 VM。
-	if c.opts.RouteExec && (pageEntry || routeexec2.LooksExecutable(body)) {
+	eligibleExecution := c.opts.RouteExec && (pageEntry || routeexec2.LooksExecutable(body))
+	if eligibleExecution && !c.executionDeadline.IsZero() && time.Until(c.executionDeadline) < 2*time.Second {
+		c.noteCompletion("execution_deadline_deferred", 1)
+		eligibleExecution = false
+	}
+	if eligibleExecution {
 		execOptions := c.moduleExecOptions(source)
 		var styleDependencies []string
 		dependencyCallback := execOptions.OnDependency
@@ -851,6 +900,10 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 					reason := "analysis_failure"
 					if errors.Is(err, routeexec2.ErrSourceLimit) {
 						reason = "execution_source_limit"
+					} else if errors.Is(err, routeexec2.ErrStylesheetExcluded) {
+						reason = "execution_stylesheet_unverified"
+					} else if errors.Is(err, routeexec2.ErrCookieContext) {
+						reason = "execution_cookie_unverified"
 					} else if errors.Is(err, routeexec2.ErrTimeLimit) {
 						reason = "execution_time_limit"
 					} else if errors.Is(err, routeexec2.ErrExecutionPending) {
@@ -971,9 +1024,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// its parameter contract before navigation deduplication discards it.
 		if r.Source == "form" && r.Method == "GET" {
 			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
-				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source,
-					Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer,
-					Confidence: "interface", Evidence: r.Evidence, Params: r.Params, ParamValues: r.ParamValues})
+				c.emit(candidateResult(r, u, depth, referer, "interface"))
 			}
 			// A browser GET submission replaces the action's query with the
 			// form's original successful controls; it does not append test data.
@@ -987,20 +1038,24 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 				}
 			}
 		}
+		followNavigation := followConditionalNavigation(r, baseURL)
 		if r.Confidence == "clue" {
 			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
-				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source, Attribute: r.Attribute, Tag: r.Tag, Depth: depth, Referer: referer, Confidence: "clue", Evidence: r.Evidence, Conditional: r.Conditional, Params: r.Params, JSONBodyParams: r.JSONBodyParams})
-				c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, clueReason(r))
+				c.emit(candidateResult(r, u, depth, referer, "clue"))
+				if !followNavigation {
+					c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, clueReason(r))
+				}
 			}
-			continue
+			if !followNavigation {
+				continue
+			}
 		}
 		// A standalone literal can be documentation or a source-module example.
 		// Resolve it for reporting without reserving it in the navigation frontier,
 		// so a later explicit request call can still schedule the same URL.
 		if sourceModuleLiteral {
 			if u, ok := c.frontier.Resolve(r.Raw, baseURL); ok {
-				c.emit(Result{URL: u.String(), Method: r.Method, Source: r.Source,
-					Depth: depth, Referer: referer, Confidence: "clue", Evidence: r.Evidence})
+				c.emit(candidateResult(r, u, depth, referer, "clue"))
 				c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, "source_module_literal")
 			}
 			continue
@@ -1008,6 +1063,8 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// Interface shapes are input to testfill, which distinguishes HTTP
 		// methods. Navigation deduplication only keys on URL and would drop
 		// POST/DELETE variants sharing a path with GET.
+		// Reporting is independent of frontier admission and request budgets.
+		c.reportConcreteCandidate(r, baseURL, depth, referer)
 		var u *url.URL
 		var ok bool
 		if r.Confidence == "template" || r.Method != "" && r.Method != "GET" || routeTemplate {
@@ -1034,15 +1091,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		noisy := false
 		if c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") && crawlpolicy.NoisyJSPath(r.Raw) {
 			if crawlpolicy.HasRouteParam(r.Raw) {
-				c.emit(Result{
-					URL:        u.String(),
-					Method:     r.Method,
-					Source:     r.Source,
-					Depth:      depth,
-					Referer:    referer,
-					Confidence: "template",
-					Evidence:   r.Evidence,
-				})
+				c.emit(candidateResult(r, u, depth, referer, "template"))
 				continue
 			}
 			noisy = true
@@ -1059,15 +1108,9 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// SPA 上它们会返回同一个 index.html，把首页重复抓 N 次；
 		// 传统站点上则是一串 404。两者都只是浪费配额。
 		if routeTemplate {
-			c.emit(Result{
-				URL:        u.String(),
-				Method:     r.Method,
-				Source:     r.Source,
-				Depth:      depth,
-				Referer:    referer,
-				Kind:       "route",
-				Confidence: "clue",
-			})
+			result := candidateResult(r, u, depth, referer, "clue")
+			result.Kind = "route"
+			c.emit(result)
 			c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, "route_template")
 			// 开关打开时用占位值展开一次。静态爬取拿不到参数取值，
 			// 但 `/user/1` 这类地址往往与真实记录走同一套模板，
@@ -1092,21 +1135,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// Params/ParamValues 必须带上——OpenAPI spec（Q-4）与模板路由
 		// 的意义正是「形状 + 参数名」，丢了参数名就只剩一条半成品地址。
 		if r.Confidence == "template" {
-			c.emit(Result{
-				URL:            u.String(),
-				Method:         r.Method,
-				Source:         r.Source,
-				Attribute:      r.Attribute,
-				Tag:            r.Tag,
-				Depth:          depth,
-				Referer:        referer,
-				Confidence:     "template",
-				Kind:           r.Kind,
-				Evidence:       r.Evidence,
-				Params:         r.Params,
-				JSONBodyParams: r.JSONBodyParams,
-				ParamValues:    r.ParamValues,
-			})
+			c.emit(candidateResult(r, u, depth, referer, "template"))
 			c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, "template_candidate")
 			continue
 		}
@@ -1115,23 +1144,7 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 		// 404 噪音（I-1 实测数据）；而 method + 参数名 + 参数候选正是
 		// testfill 填充与发送确认的输入（P-2 修正）。
 		if r.Method != "" && r.Method != "GET" {
-			c.emit(Result{
-				URL:            u.String(),
-				Method:         r.Method,
-				Source:         r.Source,
-				Attribute:      r.Attribute,
-				Tag:            r.Tag,
-				Depth:          depth,
-				Referer:        referer,
-				Confidence:     "interface",
-				Headers:        r.Headers,
-				RequestBody:    r.RequestBody,
-				Kind:           r.Kind,
-				Evidence:       r.Evidence,
-				Params:         r.Params,
-				JSONBodyParams: r.JSONBodyParams,
-				ParamValues:    r.ParamValues,
-			})
+			c.emit(candidateResult(r, u, depth, referer, "interface"))
 			c.recordDeferredRequest(task{url: u, method: r.Method, source: r.Source, evidence: r.Evidence, depth: depth, referer: referer}, "non_get_interface")
 			// 授权场景下库调用方可额外按 GET 语义抓一次 action 地址，
 			// 用于发现页面背后的链接；404 由 isProbeSource 丢弃。
@@ -1146,6 +1159,24 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			continue
 		}
 		relativeEndpoint := shouldPromoteRelativeEndpoint(r.Source, r.Evidence, u, baseURL)
+		headers := r.Headers
+		if r.Kind == "chunk" && r.Evidence == "module-load" && (r.Method == "" || strings.EqualFold(r.Method, "GET")) {
+			hasAccept := false
+			for name := range headers {
+				if strings.EqualFold(name, "Accept") {
+					hasAccept = true
+					break
+				}
+			}
+			if !hasAccept {
+				moduleHeaders := make(map[string]string, len(headers)+1)
+				for name, value := range headers {
+					moduleHeaders[name] = value
+				}
+				moduleHeaders["Accept"] = "*/*"
+				headers = moduleHeaders
+			}
+		}
 		next = append(next, task{
 			url:              u,
 			depth:            depth,
@@ -1157,10 +1188,11 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			kind:             r.Kind,
 			evidence:         r.Evidence,
 			confidence:       r.Confidence,
+			conditional:      r.Conditional,
 			params:           r.Params,
 			jsonBodyParams:   r.JSONBodyParams,
 			paramValues:      r.ParamValues,
-			headers:          r.Headers,
+			headers:          headers,
 			deferPage:        shouldDeferPage(r.Source, r.Attribute, noisy) && !relativeEndpoint,
 			boost:            r.Source == "sourcemap:generated" || r.Source == "svelte:manifest-script" || r.Source == "json-pagination" || isNavigationHub(u),
 			relativeEndpoint: relativeEndpoint,
@@ -1333,6 +1365,7 @@ func (c *Crawler) resultOf(t task, res *fetcher.Response) Result {
 		Headers:        t.headers,
 		Kind:           t.kind,
 		Evidence:       t.evidence,
+		Conditional:    t.conditional,
 		Params:         t.params,
 		JSONBodyParams: t.jsonBodyParams,
 		ParamValues:    t.paramValues,
@@ -1349,6 +1382,9 @@ func (c *Crawler) emit(r Result) {
 	}
 	c.emitMu.Lock()
 	defer c.emitMu.Unlock()
+	if !c.allowCandidateResult(r) {
+		return
+	}
 
 	if c.opts.OnResult != nil {
 		c.opts.OnResult(r)
