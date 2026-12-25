@@ -136,7 +136,7 @@ func installDocumentDOM(vm *goja.Runtime, opts ExecOptions) error {
 	_ = vm.Set("__documentSnapshotJSON", string(encoded))
 	_ = vm.Set("__observedDocumentURL", opts.DocumentURL)
 	_ = vm.Set("__observedDocumentBase", opts.DocumentBase)
-	_, err = vm.RunScript("basecrawler:document", domNodesSrc+domSelectorsSrc+inlineStyleSrc+domElementsSrc+domSnapshotSrc+domNamespaceSrc)
+	_, err = vm.RunScript("basecrawler:document", domNodesSrc+domSelectorsSrc+inlineStyleSrc+domElementsSrc+domSnapshotSrc+domNamespaceSrc+formDataSrc)
 	if err != nil {
 		return fmt.Errorf("install document DOM: %w", err)
 	}

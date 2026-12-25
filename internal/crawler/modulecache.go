@@ -103,6 +103,11 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 		c.compileCache = &routeexec.CompileCache{}
 	}
 	options.CompileCache = c.compileCache
+	options.OnRuntimeDiagnostic = func(kind, message string) {
+		if (kind == "module_fallback_limit" || kind == "module_fallback_missing") && c.opts.OnError != nil {
+			c.opts.OnError(source, fmt.Errorf("%s: %s", kind, message))
+		}
+	}
 	options.StylesheetExcluded = hasCSSSuffix
 	if c.moduleWaiting == nil {
 		c.moduleWaiting = map[string]map[string]bool{}

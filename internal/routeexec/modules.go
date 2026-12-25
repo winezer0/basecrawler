@@ -26,6 +26,7 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 	cache := map[string]*goja.Object{}
 	count, size := 0, 0
 	limitReported := false
+	missingReported := false
 	var resolve func(string, string) goja.Value
 	resolve = func(parent, id string) goja.Value {
 		if target, mapped := imports.resolve(parent, id); mapped {
@@ -50,6 +51,10 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 		}
 		body, ok := opts.Modules[u.String()]
 		if !ok || u.Scheme != root.Scheme || u.Host != root.Host {
+			if !missingReported && opts.OnRuntimeDiagnostic != nil {
+				missingReported = true
+				opts.OnRuntimeDiagnostic("module_fallback_missing", fmt.Sprintf("parent=%s module=%s cached=%t", parent, u.String(), ok))
+			}
 			if !ok && u.Scheme == root.Scheme && u.Host == root.Host && opts.OnDependency != nil {
 				opts.OnDependency(u.String())
 			}
@@ -65,10 +70,13 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 		count++
 		size += len(body)
 		if count > 16 || size > 4<<20 {
+			if opts.OnRuntimeDiagnostic != nil && !limitReported {
+				opts.OnRuntimeDiagnostic("module_fallback_limit", fmt.Sprintf("parent=%s module=%s count=%d bytes=%d", parent, u.String(), count, size))
+			}
 			if opts.OnLimit != nil && !limitReported {
 				opts.OnLimit("module_dependency_limit")
-				limitReported = true
 			}
+			limitReported = true
 			v, e := fallback(goja.Undefined(), vm.ToValue(id))
 			if e != nil {
 				panic(e)
