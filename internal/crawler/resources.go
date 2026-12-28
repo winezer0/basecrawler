@@ -1,6 +1,7 @@
 package crawler
 
 import (
+	"maps"
 	"net/url"
 	"path"
 	"strings"
@@ -76,4 +77,29 @@ func mediaResourceRequest(r base.Request) bool {
 		return true
 	}
 	return false
+}
+
+// resourceRequestHeaders selects the browser resource default without changing
+// explicit request contracts or caller configuration. The clone belongs to
+// this dispatched task, so cached response identities include the actual Accept.
+func (c *Crawler) resourceRequestHeaders(t task) map[string]string {
+	if !resourceTask(t) && !isSourceMapFetch(t) {
+		return t.headers
+	}
+	for key := range t.headers {
+		if strings.EqualFold(key, "Accept") {
+			return t.headers
+		}
+	}
+	for key := range c.opts.Headers {
+		if strings.EqualFold(key, "Accept") {
+			return t.headers
+		}
+	}
+	headers := maps.Clone(t.headers)
+	if headers == nil {
+		headers = make(map[string]string, 1)
+	}
+	headers["Accept"] = "*/*"
+	return headers
 }

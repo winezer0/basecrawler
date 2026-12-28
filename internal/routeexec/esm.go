@@ -2,7 +2,9 @@ package routeexec
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"net/url"
 	"sync/atomic"
 	"time"
 
@@ -178,7 +180,12 @@ globalThis.__require = function (id) {
 	var moduleErr error
 	if err := runCommonJSModule(vm, opts.SourceURL, cjs, module.Get("exports"), module, vm.Get("__require"), vm.Get("__import")); err != nil {
 		if timedOut.Load() {
+			reportExecutionTimeout(opts, "module execution", err)
 			return Result{}, execTimeoutErr(opts)
+		}
+		if errors.Is(err, ErrDependencyPending) || errors.Is(err, ErrModuleDependencyLimit) {
+			// Only collect already captured evidence after an uncatchable dependency stop.
+			vm.ClearInterrupt()
 		}
 		// Keep routes and imports initialized before a runtime exception.
 		moduleErr = fmt.Errorf("execute ESM module: %w", err)
@@ -192,12 +199,29 @@ globalThis.__require = function (id) {
 	}
 	reportRuntimeState(vm, opts)
 	v, err := vm.RunString(esmLoader)
+	var resultJSON []byte
 	if err != nil {
 		if timedOut.Load() {
 			return Result{}, execTimeoutErr(opts)
 		}
-		return Result{}, fmt.Errorf("读取导出: %w", err)
+		if !errors.Is(err, ErrDependencyPending) && !errors.Is(err, ErrModuleDependencyLimit) {
+			return Result{}, fmt.Errorf("read execution metadata: %w", err)
+		}
+		vm.ClearInterrupt()
+		// Lazy imports can stop during the microtask checkpoint after metadata was
+		// collected. Export only existing arrays without running more target JS.
+		// Keep an independent execution error rather than replacing it with a wait.
+		if moduleErr == nil {
+			moduleErr = err
+		}
+		resultJSON, err = json.Marshal(map[string]any{"routes": vm.Get("__out").Export(), "chunkIds": vm.Get("__imports").Export()})
+		if err != nil {
+			return Result{}, err
+		}
+	} else {
+		resultJSON = []byte(v.String())
 	}
+
 	if timedOut.Load() {
 		return Result{}, execTimeoutErr(opts)
 	}
@@ -209,10 +233,21 @@ globalThis.__require = function (id) {
 		} `json:"routes"`
 		ChunkIDs []string `json:"chunkIds"`
 	}
-	if err := json.Unmarshal([]byte(v.String()), &out); err != nil {
+	if err := json.Unmarshal(resultJSON, &out); err != nil {
 		return Result{}, fmt.Errorf("解析执行结果: %w", err)
 	}
 	result := buildExecResult(out.Routes, out.ChunkIDs)
+	// A resolved import URL is a resource edge, not an opaque bundler chunk ID.
+	// Keep all imports observed before the microtask checkpoint, even when one
+	// unavailable module stops execution before later imports can be loaded.
+	for i := range result.Chunks {
+		raw := result.Chunks[i].ID
+		if target, e := url.Parse(raw); e == nil && target.Host != "" && (target.Scheme == "http" || target.Scheme == "https") {
+			result.Chunks[i].Path = raw
+			result.Chunks[i].Source = "exec.import"
+		}
+	}
+
 	result.Requests = capturedRequests(vm, opts)
 	if moduleErr == nil {
 		moduleErr = executionAsyncError(vm)

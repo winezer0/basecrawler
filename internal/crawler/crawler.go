@@ -67,6 +67,7 @@ type Crawler struct {
 	moduleRevision             uint64
 	moduleInputRevision        map[string]uint64
 	moduleExecutionRevision    map[string]uint64
+	moduleExecutionAttempts    map[string]uint64
 	moduleTimeOrigins          map[string]time.Time
 	moduleReplayed             map[string]bool
 	moduleWaiting              map[string]map[string]bool
@@ -551,6 +552,7 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 		c.noteCompletion("request_filtered_css_suffix", 1)
 		return nil
 	}
+	t.headers = c.resourceRequestHeaders(t)
 	if c.sourceMapNegativeHit(t, t.url.String()) {
 		c.noteCompletion("source_map_negative_cache_hit", 1)
 		c.markPendingReason("GET", t.url, "source_map_negative_cache")
@@ -641,6 +643,21 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	navigationAllowed := c.opts.MaxDepth <= 0 || nextDepth <= c.opts.MaxDepth
 	var eligible []base.Request
 	for _, r := range reqs {
+		// Redirect locations of a resource retain its representation purpose.
+		// Otherwise a followed script/map can be requeued as HTML and bypass
+		// the response/negative cache under a different Accept context.
+		if r.Source == "redirect" && (resourceTask(t) || isSourceMapFetch(t)) {
+			r.Kind = t.kind
+			if r.Kind == "" {
+				r.Kind = "resource"
+			}
+			for key, value := range t.headers {
+				if strings.EqualFold(key, "Accept") {
+					r.Headers = map[string]string{"Accept": value}
+					break
+				}
+			}
+		}
 		if c.deferSelfGeneratedPathRequest(r, baseURL, nextDepth, res.URL.String()) {
 			continue
 		}
@@ -904,6 +921,8 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 						reason = "execution_stylesheet_unverified"
 					} else if errors.Is(err, routeexec2.ErrCookieContext) {
 						reason = "execution_cookie_unverified"
+					} else if errors.Is(err, routeexec2.ErrModuleDependencyLimit) {
+						reason = "execution_dependency_limit"
 					} else if errors.Is(err, routeexec2.ErrTimeLimit) {
 						reason = "execution_time_limit"
 					} else if errors.Is(err, routeexec2.ErrExecutionPending) {

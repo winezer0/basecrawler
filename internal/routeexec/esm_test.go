@@ -1,6 +1,7 @@
 package routeexec
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 	"testing"
@@ -123,7 +124,7 @@ func TestNestedESMModuleCanDeclareCommonJSExportsName(t *testing.T) {
 	}
 }
 
-func TestModuleDependencyLimitFallsBackAndReportsPartialExecution(t *testing.T) {
+func TestModuleDependencyLimitStopsBeforeUnexecutedExports(t *testing.T) {
 	modules := map[string][]byte{}
 	var imports []string
 	for i := 0; i < 17; i++ {
@@ -138,7 +139,7 @@ func TestModuleDependencyLimitFallsBackAndReportsPartialExecution(t *testing.T) 
 			limited = true
 		}
 	}})
-	if err != nil || !limited || len(got.Routes) != 1 || got.Routes[0].Path != "/kept-static-result" {
+	if !errors.Is(err, ErrModuleDependencyLimit) || !limited || len(got.Routes) != 0 {
 		t.Fatalf("routes=%+v limited=%v err=%v", got, limited, err)
 	}
 }

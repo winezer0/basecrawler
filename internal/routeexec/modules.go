@@ -18,7 +18,7 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 	}
 	fallback, _ := goja.AssertFunction(vm.Get("__require"))
 	imports := observedImportMap(opts)
-	makeImportValue, err := vm.RunString(`(function(require){return function(id){return Promise.resolve().then(function(){return require(id);});};})`)
+	makeImportValue, err := vm.RunString(`(function(require,parent){return function(id){var raw=String(id);__imports.push(/^(?:\.|\/|[a-zA-Z][a-zA-Z0-9+.-]*:)/.test(raw)?new URL(raw,parent).href:raw);return Promise.resolve().then(function(){return require(id);});};})`)
 	if err != nil {
 		return err
 	}
@@ -58,11 +58,12 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 			if !ok && u.Scheme == root.Scheme && u.Host == root.Host && opts.OnDependency != nil {
 				opts.OnDependency(u.String())
 			}
-			v, e := fallback(goja.Undefined(), vm.ToValue(id))
-			if e != nil {
-				panic(e)
+			if opts.OnDependencyFrom != nil && !ok && u.Scheme == root.Scheme && u.Host == root.Host {
+				opts.OnDependencyFrom(parent, u.String())
 			}
-			return v
+			// Interrupts cannot be caught by target JS and used as fabricated fallback values.
+			vm.Interrupt(ErrDependencyPending)
+			return goja.Undefined()
 		}
 		if mod := cache[u.String()]; mod != nil {
 			return mod.Get("exports")
@@ -77,11 +78,8 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 				opts.OnLimit("module_dependency_limit")
 			}
 			limitReported = true
-			v, e := fallback(goja.Undefined(), vm.ToValue(id))
-			if e != nil {
-				panic(e)
-			}
-			return v
+			vm.Interrupt(ErrModuleDependencyLimit)
+			return goja.Undefined()
 		}
 		cjs, e := esmToCJSWithURL(body, u.String())
 		if e != nil {
@@ -91,7 +89,7 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 		_ = mod.Set("exports", vm.NewObject())
 		cache[u.String()] = mod
 		require := vm.ToValue(func(call goja.FunctionCall) goja.Value { return resolve(u.String(), call.Argument(0).String()) })
-		importer, e := makeImport(goja.Undefined(), require)
+		importer, e := makeImport(goja.Undefined(), require, vm.ToValue(u.String()))
 		if e != nil {
 			panic(e)
 		}
@@ -103,7 +101,7 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 	if err := vm.Set("__require", func(call goja.FunctionCall) goja.Value { return resolve(root.String(), call.Argument(0).String()) }); err != nil {
 		return err
 	}
-	importer, err := makeImport(goja.Undefined(), vm.Get("__require"))
+	importer, err := makeImport(goja.Undefined(), vm.Get("__require"), vm.ToValue(root.String()))
 	if err != nil {
 		return err
 	}

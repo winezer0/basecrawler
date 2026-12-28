@@ -89,6 +89,12 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 		c.moduleExecutionRevision = map[string]uint64{}
 	}
 	c.moduleExecutionRevision[source] = c.moduleRevision
+	if c.moduleExecutionAttempts == nil {
+		c.moduleExecutionAttempts = map[string]uint64{}
+	}
+	c.moduleExecutionAttempts[source]++
+	attempt, inputRevision := c.moduleExecutionAttempts[source], c.moduleRevision
+
 	modules := make(map[string][]byte, len(c.moduleBodies))
 	styles := map[string][]byte{}
 	for k, body := range c.moduleBodies {
@@ -104,8 +110,8 @@ func (c *Crawler) moduleExecOptions(source string) routeexec.ExecOptions {
 	}
 	options.CompileCache = c.compileCache
 	options.OnRuntimeDiagnostic = func(kind, message string) {
-		if (kind == "module_fallback_limit" || kind == "module_fallback_missing") && c.opts.OnError != nil {
-			c.opts.OnError(source, fmt.Errorf("%s: %s", kind, message))
+		if (kind == "module_fallback_limit" || kind == "module_fallback_missing" || kind == "execution_timeout") && c.opts.OnError != nil {
+			c.opts.OnError(source, fmt.Errorf("%s: attempt=%d input_revision=%d modules=%d %s", kind, attempt, inputRevision, len(modules), message))
 		}
 	}
 	options.StylesheetExcluded = hasCSSSuffix
@@ -236,6 +242,10 @@ func (c *Crawler) replayObservedModules(ctx context.Context) []task {
 				requestDepth = parent.depth
 				resourceDepth += resourceDepthIncrement(req)
 				if resourceDepth > c.opts.MaxResourceDepth {
+					c.recordDiscovery(req, root.url, requestDepth, keys[i])
+					if !hasCSSSuffix(req.Raw) {
+						c.reportConcreteCandidate(req, root.url, requestDepth, keys[i])
+					}
 					c.noteCompletion("resource_depth_limit", 1)
 					c.recordDeferred(req, root.url, requestDepth, keys[i], "resource_depth_limit")
 					continue

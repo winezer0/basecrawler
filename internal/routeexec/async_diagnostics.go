@@ -7,6 +7,9 @@ import (
 	"github.com/dop251/goja"
 )
 
+// ErrModuleDependencyLimit means a known module could not be evaluated within its dependency budget.
+var ErrModuleDependencyLimit = errors.New("execution module dependency budget exceeded")
+
 var ErrExecutionPending = errors.New("execution has pending runtime input")
 var ErrResponsePending = errors.Join(ErrDependencyPending, ErrExecutionPending)
 var ErrReportedRuntime = errors.New("execution reported an uncaught runtime error")
@@ -301,4 +304,22 @@ func stylesheetExcludedError(vm *goja.Runtime) error {
 		}
 	}
 	return ErrStylesheetExcluded
+}
+
+// Keep the interrupted VM stack without calling back into the stopped runtime.
+func reportExecutionTimeout(opts ExecOptions, stage string, err error) {
+	if opts.OnRuntimeDiagnostic == nil {
+		return
+	}
+	message := stage
+	var interrupted *goja.InterruptedError
+	if errors.As(err, &interrupted) {
+		message += ": " + interrupted.String()
+	} else if err != nil {
+		message += ": " + err.Error()
+	}
+	if len(message) > 4096 {
+		message = message[:4096]
+	}
+	opts.OnRuntimeDiagnostic("execution_timeout", message)
 }
