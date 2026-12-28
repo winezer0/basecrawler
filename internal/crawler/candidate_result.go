@@ -48,7 +48,9 @@ func (c *Crawler) reportConcreteCandidate(r base.Request, baseURL *url.URL, dept
 		r.Method != "" && r.Method != "GET" || isRouteTemplateCandidate(r.Raw, r.Kind, r.Source, r.Evidence) {
 		return
 	}
-	if c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") && crawlpolicy.NoisyJSPath(r.Raw) {
+	// An explicit module import is resource evidence even when its suffix
+	// resembles source code. Reporting it does not authorize a request.
+	if c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") && crawlpolicy.NoisyJSPath(r.Raw) && !(r.Kind == "chunk" && r.Evidence == "module-load") {
 		return
 	}
 	qualified := (r.Evidence == "request-call" || r.Evidence == "navigation-call") && r.Method == "GET" || r.Kind == "route" || resourceRequest(r)

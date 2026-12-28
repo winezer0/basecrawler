@@ -112,3 +112,44 @@ func TestFromJSDoesNotExecuteComputedWebpackEvalWrapper(t *testing.T) {
 		}
 	}
 }
+
+func TestEvalSourceMapsDoNotInheritBundleURL(t *testing.T) {
+	module := "fetch('/api/observed');\n//# sourceMappingURL=internal.js.map\n"
+	source := "eval(" + strconv.Quote(module) + ");\n//# sourceMappingURL=bundle.js.map\n"
+	requests := FromJS(source, Options{JSMode: JSModeAST, JSExtract: jsast.AutoWithConditionalCalls, Deobf: DeobfLight})
+	found := map[string]bool{}
+	for _, request := range requests {
+		found[request.Raw] = true
+	}
+	if found["internal.js.map"] {
+		t.Fatalf("eval map inherited bundle context: %+v", requests)
+	}
+	if !found["bundle.js.map"] || !found["/api/observed"] {
+		t.Fatalf("outer map or API lost: %+v", requests)
+	}
+	inline := "//# sourceMappingURL=data:application/json;base64,e30="
+	if got := stripEvalExternalSourceMaps(inline); got != inline {
+		t.Fatalf("inline map lost: %q", got)
+	}
+}
+
+func TestSourceMapGetterKeysAreNotAPICalls(t *testing.T) {
+	requests := sourceMapAPILiterals(`headers.get("content-type"); deps.get("length"); form.get("query"); client.get("/api/users");`, "app.js")
+	if len(requests) != 1 || requests[0].Raw != "/api/users" {
+		t.Fatalf("getter keys or missing API: %+v", requests)
+	}
+}
+
+func TestEvalMapDirectivesPreserveAddressContext(t *testing.T) {
+	for _, reference := range []string{"data:application/json;base64,e30=", "/maps/app.map", "https://assets.example.test/app.map", "//assets.example.test/app.map"} {
+		source := "let value=1; /*# sourceMappingURL=" + reference + " */"
+		if got := stripEvalExternalSourceMaps(source); got != source {
+			t.Errorf("self-contained map removed: %q", reference)
+		}
+	}
+	source := "let text=`\n//# sourceMappingURL=fake.map\n`;\nlet value=1; /*# sourceMappingURL=relative.map */ value++;"
+	got := stripEvalExternalSourceMaps(source)
+	if !strings.Contains(got, "sourceMappingURL=fake.map") || strings.Contains(got, "sourceMappingURL=relative.map") || !strings.Contains(got, "value++") {
+		t.Fatalf("incorrect eval comment transformation: %q", got)
+	}
+}

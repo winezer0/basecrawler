@@ -8,6 +8,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
 // obfSignatures 是按混淆器族分的特征；命中任一即判定已混淆。
@@ -162,6 +164,7 @@ func unwrapEval(src string) (string, bool) {
 			}
 			sub := re.FindStringSubmatch(m)
 			code := unescapeJS(sub[1])
+			code = stripEvalExternalSourceMaps(code)
 			if !strings.ContainsAny(code, `."(=`) {
 				return m // 解出来不是代码，保持原样
 			}
@@ -259,4 +262,28 @@ func Do(src string, force bool) (string, bool) {
 		changed = true
 	}
 	return out, changed
+}
+
+// An eval body has no fetched resource URL of its own. Its external map
+// directives must not inherit the enclosing bundle URL after static expansion.
+// Inline maps remain usable because they carry their own contents.
+func stripEvalExternalSourceMaps(code string) string {
+	comments := jsext.SourceMapComments([]byte(code))
+	var out strings.Builder
+	last := 0
+	for _, comment := range comments {
+		reference := comment.URL
+		if strings.HasPrefix(reference, "data:") || strings.HasPrefix(reference, "/") || strings.HasPrefix(reference, "https://") || strings.HasPrefix(reference, "http://") {
+			continue
+		}
+		out.WriteString(code[last:comment.Start])
+		out.WriteByte(' ') // Preserve token separation when removing a block comment.
+		out.WriteString(strings.Repeat("\n", strings.Count(code[comment.Start:comment.End], "\n")))
+		last = comment.End
+	}
+	if last == 0 {
+		return code
+	}
+	out.WriteString(code[last:])
+	return out.String()
 }

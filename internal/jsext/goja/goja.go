@@ -435,7 +435,9 @@ func (e *extractor) callEvidence(obj, name string, args []ast.Expression) string
 			return jsext.EvidenceCall
 		}
 		if len(args) > 0 {
-			if raw, _ := e.eval(args[0]); urlLike(jsext.TrimCallURL(raw)) {
+			// Unknown receivers may be Map, Headers or FormData. Bare keys
+			// do not prove a request; known HTTP clients above retain them.
+			if raw, _ := e.eval(args[0]); urlLike(jsext.TrimCallURL(raw)) && (endpointShaped(raw) || strings.HasPrefix(raw, "/")) {
 				return jsext.EvidenceCall
 			}
 		}
@@ -445,7 +447,8 @@ func (e *extractor) callEvidence(obj, name string, args []ast.Expression) string
 	}
 	if obj != "" && e.isHTTPClient(obj) && len(args) > 0 {
 		if raw, _ := e.eval(args[0]); urlLike(jsext.TrimCallURL(raw)) {
-			return jsext.EvidenceCall
+			// A module name is insufficient to prove arbitrary exports send requests.
+			return jsext.EvidenceCallCandidate
 		}
 	}
 	if jsext.IsNavigationCall(obj, name) {
@@ -1335,13 +1338,9 @@ func keyName(x ast.Expression) string {
 	return ""
 }
 
-// sourceMapRe 匹配 //# sourceMappingURL=app.js.map 这类注释。
-var sourceMapRe = regexp.MustCompile(`[#@]\s*sourceMappingURL=(\S+)`)
-
-// collectComments 提取注释里的 sourceMappingURL。
 func (e *extractor) collectComments(src []byte) {
-	for _, m := range sourceMapRe.FindAllSubmatch(src, -1) {
-		if raw := string(m[1]); jsext.IsUsableSourceMapReference(raw) && urlLike(raw) {
+	for _, comment := range jsext.SourceMapComments(src) {
+		if raw := comment.URL; jsext.IsUsableSourceMapReference(raw) && urlLike(raw) {
 			e.out = append(e.out, jsext.Request{URL: raw, Confidence: jsext.Certain, Evidence: jsext.EvidenceComment})
 		}
 	}

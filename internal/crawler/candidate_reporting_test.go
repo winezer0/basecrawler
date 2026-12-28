@@ -272,3 +272,34 @@ func TestCandidateVisibleAfterRequestBudgetExhausted(t *testing.T) {
 		t.Fatalf("missing request-budget reason: %+v", c.Completion())
 	}
 }
+
+func TestExplicitSourceModuleSurvivesReportingNoiseFilter(t *testing.T) {
+	opts := testNoProbeOptions()
+	opts.NoiseFilter = true
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	seed, _ := url.Parse("https://example.test/")
+	c.frontier.AddSeed(seed)
+	c.toTasks([]base.Request{
+		{Raw: "/node_modules/widget/Component.vue", Method: "GET", Source: "js-ast:goja", Kind: "chunk", Evidence: "module-load", Confidence: "certain"},
+		{Raw: "/node_modules/widget/Example.vue", Source: "js-ast:goja", Evidence: "literal", Confidence: "certain"},
+	}, seed, 1, seed.String())
+	found := false
+	for _, result := range c.results {
+		if strings.HasSuffix(result.URL, "/Component.vue") {
+			found = true
+			if result.StatusCode != 0 || result.Evidence != "module-load" {
+				t.Fatalf("invented response: %+v", result)
+			}
+		}
+		if strings.HasSuffix(result.URL, "/Example.vue") && (result.Kind == "chunk" || result.Method != "" || result.StatusCode != 0) {
+			t.Fatalf("noise literal promoted: %+v", result)
+		}
+	}
+	if !found {
+		t.Fatal("explicit source module was not reported")
+	}
+}

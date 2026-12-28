@@ -44,6 +44,11 @@ func sourceMapAPILiterals(content, sourceName string) []base.Request {
 		raw = strings.TrimSpace(raw)
 		callName, inCall := sourceMapCallName(tokens, index, src)
 		callMethod := sourceMapCallMethod(tokens, index, src)
+		// The lexical fallback cannot distinguish HTTP verbs from getters on
+		// Headers, Map or FormData. Bare keys require AST receiver evidence.
+		if jsext.IsHTTPVerb(callName) && !strings.ContainsAny(raw, "/?.") {
+			continue
+		}
 		knownRequestCall := callMethod != "" ||
 			jsext.IsCommonRequestFunction(callName) || jsext.IsHTTPVerb(callName)
 		if (inCall && !knownRequestCall) || (!sourceMapAPIPath(raw) && !knownRequestCall) ||
