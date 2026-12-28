@@ -84,7 +84,7 @@ class DOMDocument extends DOMNode {
   get title(){var node=this.querySelector("title");return node?node.textContent:"";}
   get scripts(){return this.getElementsByTagName("script");}
   get links(){return this.querySelectorAll("a[href],area[href]");}
-  get currentScript(){return null;}
+  get currentScript(){return __classicScriptContext.CurrentScript();}
   createElement(name){name=String(name);if(!/^[A-Za-z][\w.-]*$/.test(name))throw new Error("InvalidCharacterError");return this.createElementNS("http://www.w3.org/1999/xhtml",name.toLowerCase());}
   createElementNS(namespace,name){return __createNamespacedElement(this,namespace,name);}
   createTextNode(data){return new DOMText(String(data),this);}

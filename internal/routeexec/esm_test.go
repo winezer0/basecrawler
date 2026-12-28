@@ -159,3 +159,41 @@ func TestRewriteDynamicImport(t *testing.T) {
 		t.Errorf("静态 import 被误改:\n%s", out)
 	}
 }
+
+func TestESMDependencyBudgetsHonorConfiguredCountAndBytes(t *testing.T) {
+	body := []byte(`export const value=1;`)
+	modules := map[string][]byte{"https://example.test/a.js": body, "https://example.test/b.js": body}
+	for _, tc := range []struct {
+		name         string
+		count, bytes int
+		limited      bool
+	}{
+		{"default", 0, 0, false}, {"count", 1, 0, true}, {"count exact", 2, 0, false}, {"bytes", 2, len(body), true}, {"bytes exact", 2, 2 * len(body), false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := ExtractByExec([]byte(`import './a.js';import './b.js';export const routes=[{path:'/ready'}];`), ExecOptions{SourceURL: "https://example.test/main.js", Modules: modules, MaxDependencyModules: tc.count, MaxDependencyBytes: tc.bytes})
+			if tc.limited {
+				if !errors.Is(err, ErrModuleDependencyLimit) {
+					t.Fatalf("budget not enforced: %+v %v", got, err)
+				}
+			} else if err != nil || len(got.Routes) != 1 || got.Routes[0].Path != "/ready" {
+				t.Fatalf("allowed input blocked: %+v %v", got, err)
+			}
+		})
+	}
+}
+
+func TestDependencyStopPreservesObservedPOSTContract(t *testing.T) {
+	got, err := ExtractByExec([]byte(`export const routes=[];fetch('/api/submit?mode=preview',{method:'POST',headers:{'Content-Type':'application/json','X-Context':'observed'},body:JSON.stringify({query:'blue'})});require('./missing.js');fetch('/api/invented',{method:'POST',body:'unknown'});`), ExecOptions{SourceURL: "https://example.test/app.js", DocumentURL: "https://example.test/page"})
+	if !errors.Is(err, ErrDependencyPending) || len(got.Requests) != 1 {
+		t.Fatalf("requests=%+v error=%v", got, err)
+	}
+	request := got.Requests[0]
+	headers := map[string]string{}
+	for key, value := range request.Headers {
+		headers[strings.ToLower(key)] = value
+	}
+	if request.Method != "POST" || request.Raw != "https://example.test/api/submit?mode=preview" || request.RequestBody == nil || *request.RequestBody != `{"query":"blue"}` || headers["content-type"] != "application/json" || headers["x-context"] != "observed" {
+		t.Fatalf("observed contract changed: %+v", request)
+	}
+}

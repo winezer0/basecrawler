@@ -70,7 +70,7 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 		}
 		count++
 		size += len(body)
-		if count > 16 || size > 4<<20 {
+		if count > opts.MaxDependencyModules || size > opts.MaxDependencyBytes {
 			if opts.OnRuntimeDiagnostic != nil && !limitReported {
 				opts.OnRuntimeDiagnostic("module_fallback_limit", fmt.Sprintf("parent=%s module=%s count=%d bytes=%d", parent, u.String(), count, size))
 			}

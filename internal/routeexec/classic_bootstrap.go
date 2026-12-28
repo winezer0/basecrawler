@@ -32,7 +32,14 @@ func installClassicDocumentBootstrap(vm *goja.Runtime, opts ExecOptions) error {
 	if ref, e := url.Parse(opts.DocumentBase); e == nil && opts.DocumentBase != "" {
 		base = base.ResolveReference(ref)
 	}
-	type script struct{ name, body string }
+	type script struct {
+		name, body string
+		node       goja.Value
+	}
+	nodes, err := observedClassicScriptNodes(vm, doc)
+	if err != nil {
+		return err
+	}
 	var immediate, deferred []script
 	var missing bool
 	var visit func(*html.Node)
@@ -60,7 +67,7 @@ func installClassicDocumentBootstrap(vm *goja.Runtime, opts ExecOptions) error {
 			if async || nomodule || (kind != "" && kind != "text/javascript" && kind != "application/javascript") {
 				return
 			}
-			item := script{name: opts.DocumentURL + "#classic-inline"}
+			item := script{name: opts.DocumentURL + "#classic-inline", node: nodes[n]}
 			if external {
 				ref, e := url.Parse(src)
 				if e != nil || src == "" {
@@ -122,7 +129,7 @@ func installClassicDocumentBootstrap(vm *goja.Runtime, opts ExecOptions) error {
 		}
 		program, runErr := compileClassicScript(item.name, []byte(item.body), opts, deadline)
 		if runErr == nil {
-			_, runErr = vm.RunProgram(program)
+			_, runErr = runObservedClassicScript(vm, program, item.node)
 		}
 		if callable {
 			_ = vm.Set("__import", originalImport)

@@ -122,6 +122,9 @@ func installDocumentDOM(vm *goja.Runtime, opts ExecOptions) error {
 		}
 		return vm.ToValue(string(encoded))
 	})
+	if err := installCurrentScript(vm); err != nil {
+		return err
+	}
 	nodes, err := documentSnapshot(opts.DocumentHTML)
 	if err != nil {
 		if errors.Is(err, ErrDocumentLimit) && opts.OnLimit != nil {

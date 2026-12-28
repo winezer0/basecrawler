@@ -36,7 +36,15 @@ func installModuleDocumentBootstrap(vm *goja.Runtime, opts ExecOptions) error {
 			base = base.ResolveReference(actual)
 		}
 	}
-	var scripts []string
+	nodes, err := observedClassicScriptNodes(vm, doc)
+	if err != nil {
+		return err
+	}
+	type initializationScript struct {
+		body string
+		node goja.Value
+	}
+	var scripts []initializationScript
 	observed := false
 	var visit func(*html.Node)
 	visit = func(n *html.Node) {
@@ -75,7 +83,7 @@ func installModuleDocumentBootstrap(vm *goja.Runtime, opts ExecOptions) error {
 				}
 			}
 			if strings.TrimSpace(body.String()) != "" {
-				scripts = append(scripts, body.String())
+				scripts = append(scripts, initializationScript{body.String(), nodes[n]})
 			}
 			return
 		}
@@ -88,7 +96,11 @@ func installModuleDocumentBootstrap(vm *goja.Runtime, opts ExecOptions) error {
 		return nil
 	}
 	for i, script := range scripts {
-		if _, err := vm.RunScript(fmt.Sprintf("%s#classic-%d", opts.DocumentURL, i+1), script); err != nil {
+		program, err := compileClassicScript(fmt.Sprintf("%s#classic-%d", opts.DocumentURL, i+1), []byte(script.body), opts, opts.executionDeadline)
+		if err == nil {
+			_, err = runObservedClassicScript(vm, program, script.node)
+		}
+		if err != nil {
 			return fmt.Errorf("execute document initialization script: %w", err)
 		}
 	}
