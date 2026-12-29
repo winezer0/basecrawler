@@ -39,7 +39,8 @@ func TestObservedSPAItemRouteExpandsStaticAPIPathTemplate(t *testing.T) {
 	opts.MaxURLs = 30
 	opts.Concurrency = 1
 	opts.PerHostConcurrency = 1
-	opts.RouteExpand = true
+	// Observed entity values must resolve even when placeholder probes are off.
+	opts.RouteExpand = false
 	opts.Timeout = 3 * time.Second
 	c, err := New(opts)
 	if err != nil {

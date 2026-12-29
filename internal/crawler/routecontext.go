@@ -224,7 +224,9 @@ func (c *Crawler) expandKnownRouteRequestTemplates() []base.Request {
 // segment with the same literal anchor. It never invents values: expansion only
 // uses URLs already fetched as HTML or provided as crawl seeds.
 func (c *Crawler) expandDataContext(reqs []base.Request, resource *url.URL, referer string) []base.Request {
-	if !c.opts.RouteExpand || resource == nil {
+	// Binding observed values is evidence analysis, not placeholder probing.
+	// RouteExpand only controls speculative navigation in the scheduler.
+	if resource == nil {
 		return reqs
 	}
 	c.mu.Lock()
