@@ -103,8 +103,13 @@ func completeTargetPart(part string, jsonValue bool) bool {
 		if jsonValue && json.Valid([]byte(part)) {
 			return true
 		}
-		if strings.ContainsAny(part, "{}\x00\r\n") || strings.Contains(part, "EXPR") || strings.Contains(part, "undefined") {
+		if strings.ContainsAny(part, "{}\x00\r\n") {
 			return false
+		}
+		for _, segment := range strings.Split(part, "/") {
+			if segment == "EXPR" || segment == "undefined" {
+				return false
+			}
 		}
 		decoded, err := url.PathUnescape(part)
 		if err != nil || decoded == part {

@@ -109,6 +109,8 @@ func TestCompleteRequestTargetKeepsConcreteQueryValues(t *testing.T) {
 		{"/api/items?filter=%7B%22name%22%3A%22undefined%22%7D", true},
 		{"/api/items?progress=100%25", true},
 		{"/api/items?q=blue", true},
+		{"/api/EXPRESSION?q=not-undefined", true},
+		{"/api/undefined-behavior", true},
 	} {
 		if got := completeRequestTarget(tc.raw); got != tc.want {
 			t.Errorf("%q complete=%t want=%t", tc.raw, got, tc.want)
