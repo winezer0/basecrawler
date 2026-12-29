@@ -12,6 +12,98 @@ import (
 	"github.com/winezer0/basecrawler/base"
 )
 
+func TestConditionalGETProbeFromPageJavaScript(t *testing.T) {
+	for _, enabled := range []bool{false, true} {
+		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
+			var mu sync.Mutex
+			hits := map[string]int{}
+			foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				hits["foreign"]++
+				mu.Unlock()
+				fmt.Fprint(w, `{}`)
+			}))
+			defer foreign.Close()
+			source := fmt.Sprintf(`function View(input){if(input){
+				fetch('/api/catalog');fetch('/api/catalog');fetch('/api/redirect');
+				fetch('/api/over-quota');
+				fetch('/api/unknown-options',unknownOptions);
+				fetch('/api/unknown-method',{method:unknownMethod});
+				fetch('/api/unknown-query?q='+unknownValue);
+				fetch('/api/post',{method:'POST',body:'{}'});
+				fetch('/logout');fetch('/api/delete');fetch(%q);
+			}}`, foreign.URL+"/api/foreign")
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				mu.Lock()
+				hits[r.Method+" "+r.URL.Path]++
+				mu.Unlock()
+				switch r.URL.Path {
+				case "/":
+					w.Header().Set("Content-Type", "text/html")
+					fmt.Fprint(w, `<html><body><script type="module" src="/app.js"></script></body></html>`)
+				case "/app.js":
+					w.Header().Set("Content-Type", "text/javascript")
+					fmt.Fprint(w, source)
+				case "/api/catalog":
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, `{"next":"/api/items/known"}`)
+				case "/api/redirect":
+					http.Redirect(w, r, "/logout", http.StatusFound)
+				default:
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, `{}`)
+				}
+			}))
+			defer server.Close()
+			opts := testNoProbeOptions()
+			opts.Scope, opts.Concurrency, opts.MaxURLs = ScopeSameHost, 1, 30
+			opts.MaxDepth, opts.MaxResourceDepth = 2, 8
+			opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+			opts.JSEngine = JSEngineGoja
+			opts.ProbeConditionalGET, opts.MaxConditionalGETProbes = enabled, 2
+			c, err := New(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			results, err := c.Crawl(context.Background(), server.URL+"/")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := map[string]int{"GET /": 1, "GET /app.js": 1}
+			if enabled {
+				want["GET /api/catalog"], want["GET /api/redirect"], want["GET /api/items/known"] = 1, 1, 1
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(hits) != len(want) {
+				t.Fatalf("unproven request or missing positive control: hits=%v want=%v", hits, want)
+			}
+			for key, count := range want {
+				if hits[key] != count {
+					t.Fatalf("unexpected request count: hits=%v want=%v", hits, want)
+				}
+			}
+			clue, probe := false, false
+			for _, result := range results {
+				if result.URL != server.URL+"/api/catalog" {
+					continue
+				}
+				clue = clue || result.StatusCode == 0 && result.Confidence == "clue" && result.Conditional
+				probe = probe || result.StatusCode == 200 && result.Source == conditionalGETProbeSource &&
+					result.Evidence == conditionalGETProbeSource && result.Conditional
+			}
+			wantQuota := 0
+			if enabled {
+				wantQuota = 2
+			}
+			if !clue || probe != enabled || c.conditionalGETProbes != wantQuota {
+				t.Fatalf("parser-to-probe provenance or quota incorrect: clue=%v probe=%v quota=%d", clue, probe, c.conditionalGETProbes)
+			}
+		})
+	}
+}
+
 func TestConditionalGETProbeChain(t *testing.T) {
 	for _, enabled := range []bool{false, true} {
 		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
