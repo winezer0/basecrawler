@@ -1061,6 +1061,11 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 			// available for a later executed request, without reserving frontier.
 			r.Confidence = "clue"
 		}
+		if r.Evidence == "request-call" && !completeRequestTarget(r.Raw) {
+			// A parser's certain URL string can still contain a literal route
+			// placeholder. Preserve the contract without reserving frontier.
+			r.Confidence = "template"
+		}
 		routeTemplate := isRouteTemplateCandidate(r.Raw, r.Kind, r.Source, r.Evidence)
 		sourceModuleLiteral := c.opts.NoiseFilter && strings.HasPrefix(r.Source, "js-ast:") &&
 			(r.Evidence == "literal" || r.Evidence == "data-literal") && crawlpolicy.SourceModulePath(r.Raw)

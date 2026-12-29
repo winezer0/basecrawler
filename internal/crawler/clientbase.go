@@ -41,7 +41,7 @@ func (c *Crawler) captureAPIContext(reqs []base.Request, res *fetcher.Response, 
 		}
 		pending := Result{URL: u.String(), Method: r.Method, Source: r.Source, Attribute: r.Attribute, Tag: r.Tag,
 			Referer: res.URL.String(), Depth: depth, Params: r.Params, JSONBodyParams: r.JSONBodyParams,
-			ParamValues: r.ParamValues, Confidence: r.Confidence, APIBaseEvidence: generated.String()}
+			ParamValues: r.ParamValues, Confidence: r.Confidence, APIBaseEvidence: generated.String(), Headers: r.Headers, StaticRequestBody: r.StaticRequestBody}
 		c.mu.Lock()
 		c.apiPending = append(c.apiPending, pending)
 		c.mu.Unlock()
@@ -73,7 +73,7 @@ func (c *Crawler) resolvePendingAPIs() {
 			r.Confidence = "interface"
 		}
 		c.emit(r)
-		c.recordDiscovery(base.Request{Raw: r.URL, Method: r.Method, Source: "sourcemap:client-base", Tag: r.Tag, Confidence: r.Confidence, Params: r.Params, JSONBodyParams: r.JSONBodyParams}, nil, r.Depth, r.APIBaseEvidence)
+		c.recordDiscovery(base.Request{Raw: r.URL, Method: r.Method, Source: "sourcemap:client-base", Tag: r.Tag, Confidence: r.Confidence, Params: r.Params, JSONBodyParams: r.JSONBodyParams, Headers: r.Headers, StaticRequestBody: r.StaticRequestBody}, nil, r.Depth, r.APIBaseEvidence)
 	}
 }
 

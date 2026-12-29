@@ -911,6 +911,10 @@ Next 独立矩阵 7/7、上下文矩阵 5/5 通过；835 个 Nuxt 冻结非请�
 
 结果新增可选 request_body 字段，保留实际 fetch/Request/clone 或 XHR.send 产生的文本请求体及显式请求头，最多 64 KiB。空串与未知分别记录；超限有诊断。testfill 对 executed-request-call 的已知请求体按原值发送，不用示例值替换响应 token；静态参数填充和每接口默认最多 3 个不同用例保持。二进制、Blob 和流式请求体未声明支持。
 
+结果和发现事件另有可选 `static_request_body` 字段：普通 fetch 的直接字面 options 中，JSON 文本或内置 `JSON.stringify` 的完整字面 JSON 可保留为静态契约。对象以规范化 JSON 输出，键顺序和转义不保证与运行时序列化逐字节相同；该字段不表示分支已经执行，不会自动授权 POST，也不会作为已观察 body 重放。动态字段、对象别名、自定义 stringify/replacer、getter、spread 和有副作用的 options 不生成该字段，原方法、参数名及 URL 线索仍保留。单体上限 64 KiB，每次 JS 提取累计 256 KiB，深度最多 12、单体最多 1024 个字面值节点；超出时只省略静态 body，不补值。
+
+普通静态请求入队与可选条件探测共用目标完整性检查。路径中的 `{id}` 及编码变体保留为 template 证据，不直接发送；具体 URL 中合法的编码 JSON query 保留。`--probe-conditional-get` 默认仍关闭，响应体默认仍为 2 MiB；没有新增本地文件 CLI。
+
 纯运行时双路径样例中，Basecrawler 两组均从 0/7 提升到 5/7，点击、二级菜单、分页、响应链和延迟调用已通过服务端 token/header/body 校验；两项滚动仍缺失。Browcrawler 与 Katana headless 均为 7/7，Katana hybrid 为 2/7，Katana standard 为 0/7。完全未知的匿名路径已跳过发送；每组错误 POST 为 0，仍有 3 次已知端点的无效查询枚举（400），与 URL 误解析分别记录。未恢复字体、Flex/Grid、ResizeObserver。
 
 证据：artifacts/crawler-comparison/runtime-proof-accepted-20261126/；框架复验 artifacts/crawler-comparison/katana-base-final-20261126/ 仍为 Nuxt 9/9、React 8/8、Next 8/8。覆盖通过不代表完整水合和全部 Katana 能力通过。

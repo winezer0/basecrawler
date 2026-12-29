@@ -55,6 +55,8 @@ type Result struct {
 	Headers     map[string]string `json:"headers,omitempty"`
 	// RequestBody preserves an actual executed text payload; nil means unknown.
 	RequestBody *string `json:"request_body,omitempty"`
+	// StaticRequestBody is a normalized source contract, not an observed payload.
+	StaticRequestBody *string `json:"static_request_body,omitempty"`
 
 	// Confidence is empty for a directly testable URL; template/interface/clue
 	// identify route shapes, non-GET endpoints, and informational hints.
@@ -83,22 +85,23 @@ type Result struct {
 // Discovery describes one source edge before request scheduling and deduplication.
 // It carries the request contract and provenance without HTTP response status.
 type Discovery struct {
-	URL            string            `json:"url"`
-	Method         string            `json:"method,omitempty"`
-	Params         []string          `json:"params,omitempty"`
-	JSONBodyParams []string          `json:"json_body_params,omitempty"`
-	ParamValues    []base.ParamValue `json:"param_values,omitempty"`
-	Headers        map[string]string `json:"headers,omitempty"`
-	RequestBody    *string           `json:"request_body,omitempty"`
-	Source         string            `json:"source,omitempty"`
-	Attribute      string            `json:"attribute,omitempty"`
-	Tag            string            `json:"tag,omitempty"`
-	Depth          int               `json:"depth"`
-	Referer        string            `json:"referer,omitempty"`
-	Confidence     string            `json:"confidence,omitempty"`
-	Kind           string            `json:"kind,omitempty"`
-	Evidence       string            `json:"evidence,omitempty"`
-	Conditional    bool              `json:"conditional,omitempty"`
+	URL               string            `json:"url"`
+	Method            string            `json:"method,omitempty"`
+	Params            []string          `json:"params,omitempty"`
+	JSONBodyParams    []string          `json:"json_body_params,omitempty"`
+	ParamValues       []base.ParamValue `json:"param_values,omitempty"`
+	Headers           map[string]string `json:"headers,omitempty"`
+	RequestBody       *string           `json:"request_body,omitempty"`
+	StaticRequestBody *string           `json:"static_request_body,omitempty"`
+	Source            string            `json:"source,omitempty"`
+	Attribute         string            `json:"attribute,omitempty"`
+	Tag               string            `json:"tag,omitempty"`
+	Depth             int               `json:"depth"`
+	Referer           string            `json:"referer,omitempty"`
+	Confidence        string            `json:"confidence,omitempty"`
+	Kind              string            `json:"kind,omitempty"`
+	Evidence          string            `json:"evidence,omitempty"`
+	Conditional       bool              `json:"conditional,omitempty"`
 }
 
 // Options is the public configuration for one crawler instance.

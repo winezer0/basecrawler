@@ -42,13 +42,13 @@ func TestCandidateConversionPreservesOwnedContract(t *testing.T) {
 	body := `{"query":"blue"}`
 	r := base.Request{Raw: u.String(), Method: "POST", Source: "form", Evidence: "request-call",
 		Conditional: true, Attribute: "action", Tag: "form", Params: []string{"q"}, JSONBodyParams: []string{"query"},
-		Headers: map[string]string{"X-Mode": "preview"}, RequestBody: &body,
+		Headers: map[string]string{"X-Mode": "preview"}, RequestBody: &body, StaticRequestBody: &body,
 		ParamValues: []base.ParamValue{{Name: "q", Values: []string{"blue"}, Kind: "select"}}}
 	result := candidateResult(r, u, 2, "https://example.test/parent", "interface")
 	r.Headers["X-Mode"], r.Params[0], r.JSONBodyParams[0], r.ParamValues[0].Values[0], body = "changed", "changed", "changed", "changed", "changed"
 	if result.Method != "POST" || result.Source != "form" || result.Referer != "https://example.test/parent" || result.StatusCode != 0 ||
 		!result.Conditional || result.Evidence != "request-call" || result.Attribute != "action" || result.Tag != "form" ||
-		result.Headers["X-Mode"] != "preview" || *result.RequestBody != `{"query":"blue"}` ||
+		result.Headers["X-Mode"] != "preview" || *result.RequestBody != `{"query":"blue"}` || *result.StaticRequestBody != `{"query":"blue"}` ||
 		!reflect.DeepEqual(result.Params, []string{"q"}) || !reflect.DeepEqual(result.JSONBodyParams, []string{"query"}) || result.ParamValues[0].Values[0] != "blue" {
 		t.Fatalf("candidate contract lost or aliases input: %+v", result)
 	}

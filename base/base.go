@@ -42,6 +42,9 @@ type Request struct {
 	Headers map[string]string
 	// RequestBody is a bounded text payload observed during actual execution.
 	RequestBody *string
+	// StaticRequestBody is a bounded, normalized JSON contract from literal source.
+	// It is not an observed payload and does not authorize replay.
+	StaticRequestBody *string
 }
 
 // NewRequest 是 Request 的语法糖：多数解析器只填 Raw / Method / Source 三件套。

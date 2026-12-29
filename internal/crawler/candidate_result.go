@@ -28,6 +28,10 @@ func candidateResult(r base.Request, u *url.URL, depth int, parent, confidence s
 		body := *r.RequestBody
 		result.RequestBody = &body
 	}
+	if r.StaticRequestBody != nil {
+		body := *r.StaticRequestBody
+		result.StaticRequestBody = &body
+	}
 	return result
 }
 
@@ -38,12 +42,15 @@ func sourceEdgeIdentity(r Result) [sha256.Size]byte {
 	slices.Sort(params)
 	slices.Sort(body)
 	data, _ := json.Marshal([]any{r.URL, r.Method, r.Source, r.Referer, r.Kind, r.Tag,
-		r.Attribute, r.Evidence, params, body, r.ParamValues, r.Headers, r.RequestBody,
+		r.Attribute, r.Evidence, params, body, r.ParamValues, r.Headers, r.RequestBody, r.StaticRequestBody,
 		r.Confidence, r.Conditional})
 	return sha256.Sum256(data)
 }
 
 func completeCandidateText(raw string) bool {
+	if !completeRequestTarget(raw) {
+		return false
+	}
 	for i := 0; i < 3; i++ {
 		if strings.ContainsAny(raw, "{}*<>\\\x00\r\n") || strings.Contains(raw, "EXPR") ||
 			strings.Contains(raw, "undefined") || raw == "null" {
@@ -57,6 +64,55 @@ func completeCandidateText(raw string) bool {
 			return true
 		}
 		raw = decoded
+	}
+	return false
+}
+
+// completeRequestTarget is shared by ordinary request admission and optional
+// probing. Inspect components separately: an encoded JSON query is a concrete
+// value, whereas a path segment such as {id} is still an unresolved template.
+func completeRequestTarget(raw string) bool {
+	u, err := url.Parse(raw)
+	if err != nil {
+		return false
+	}
+	for _, part := range []string{u.Host, u.EscapedPath(), u.Fragment} {
+		if !completeTargetPart(part, false) {
+			return false
+		}
+	}
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return false
+	}
+	for name, values := range query {
+		if !completeTargetPart(name, false) {
+			return false
+		}
+		for _, value := range values {
+			if !completeTargetPart(value, true) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func completeTargetPart(part string, jsonValue bool) bool {
+	for i := 0; i < 3; i++ {
+		if jsonValue && json.Valid([]byte(part)) {
+			return true
+		}
+		if strings.ContainsAny(part, "{}\x00\r\n") || strings.Contains(part, "EXPR") || strings.Contains(part, "undefined") {
+			return false
+		}
+		decoded, err := url.PathUnescape(part)
+		if err != nil || decoded == part {
+			// A decoded percent sign can be a literal query value, not another
+			// escape. The original URL/query syntax was checked by net/url.
+			return true
+		}
+		part = decoded
 	}
 	return false
 }

@@ -229,6 +229,7 @@ func discoveryFromResult(result Result) Discovery {
 		Conditional:    result.Conditional,
 	}
 	discovery.Headers, discovery.RequestBody, discovery.ParamValues = snapshotRequestPayload(result.Headers, result.RequestBody, result.ParamValues)
+	discovery.StaticRequestBody = snapshotBody(result.StaticRequestBody)
 	return discovery
 }
 
@@ -256,6 +257,7 @@ func resultFromEngine(result engine.Result) Result {
 		OriginalURL:     result.OriginalURL,
 	}
 	out.Headers, out.RequestBody, out.ParamValues = snapshotRequestPayload(result.Headers, result.RequestBody, result.ParamValues)
+	out.StaticRequestBody = snapshotBody(result.StaticRequestBody)
 	return out
 }
 

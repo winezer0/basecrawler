@@ -63,3 +63,17 @@ func TestRequestPayloadSnapshotIsolation(t *testing.T) {
 		t.Fatal("nil contract changed")
 	}
 }
+
+func TestStaticBodySurvivesPublicResultAndDiscovery(t *testing.T) {
+	static := `{"query":"blue"}`
+	out := resultFromEngine(engine.Result{URL: "https://example.test/submit", Method: "POST", StaticRequestBody: &static, Evidence: "request-call"})
+	discovery := discoveryFromResult(out)
+	static = "changed"
+	if out.StaticRequestBody == nil || discovery.StaticRequestBody == nil || *out.StaticRequestBody != `{"query":"blue"}` || *discovery.StaticRequestBody != `{"query":"blue"}` || out.RequestBody != nil || discovery.RequestBody != nil {
+		t.Fatal("static contract dropped, aliased or promoted to observed body")
+	}
+	*out.StaticRequestBody = "result changed"
+	if *discovery.StaticRequestBody != `{"query":"blue"}` {
+		t.Fatal("discovery aliases result")
+	}
+}

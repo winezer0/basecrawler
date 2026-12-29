@@ -65,6 +65,9 @@ func dedupRequests(requests []base.Request) []base.Request {
 }
 
 func requestContractSubset(a, b base.Request) bool {
+	if a.StaticRequestBody != nil && (b.StaticRequestBody == nil || *a.StaticRequestBody != *b.StaticRequestBody) {
+		return false
+	}
 	if !stringSetSubset(a.Params, b.Params) || !stringSetSubset(a.JSONBodyParams, b.JSONBodyParams) || len(a.Headers) > len(b.Headers) {
 		return false
 	}
@@ -162,16 +165,17 @@ func toRequests(reqs []jsext.Request, source string) []base.Request {
 			}
 		}
 		out = append(out, base.Request{
-			Raw:            req.URL,
-			Method:         req.Method,
-			Kind:           req.Kind,
-			Evidence:       req.Evidence,
-			Conditional:    req.Conditional,
-			Source:         source,
-			Confidence:     req.Confidence,
-			Params:         params,
-			JSONBodyParams: append([]string(nil), req.JSONBodyParams...),
-			Headers:        cloneHeaders(req.Headers),
+			Raw:               req.URL,
+			Method:            req.Method,
+			Kind:              req.Kind,
+			Evidence:          req.Evidence,
+			Conditional:       req.Conditional,
+			Source:            source,
+			Confidence:        req.Confidence,
+			Params:            params,
+			JSONBodyParams:    append([]string(nil), req.JSONBodyParams...),
+			StaticRequestBody: cloneString(req.StaticRequestBody),
+			Headers:           cloneHeaders(req.Headers),
 		})
 	}
 	return out
@@ -186,4 +190,12 @@ func cloneHeaders(headers map[string]string) map[string]string {
 		cloned[name] = value
 	}
 	return cloned
+}
+
+func cloneString(value *string) *string {
+	if value == nil {
+		return nil
+	}
+	cloned := *value
+	return &cloned
 }

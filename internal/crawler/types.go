@@ -54,6 +54,8 @@ type Result struct {
 	Referer      string            `json:"referer,omitempty"`
 	Headers      map[string]string `json:"headers,omitempty"`
 	RequestBody  *string           `json:"request_body,omitempty"`
+	// StaticRequestBody is a source contract, not an observed or replayable body.
+	StaticRequestBody *string `json:"static_request_body,omitempty"`
 	// Confidence 为空表示地址可直接访问；"template" 表示含 EXPR 占位符，
 	// "interface" 表示非 GET 的接口形状（表单 action 等），"clue" 表示
 	// 通常只报告不请求的情报线索（CSP 允许域、robots Disallow/Allow 等）。

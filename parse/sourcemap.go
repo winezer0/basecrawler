@@ -258,7 +258,8 @@ func (x *sourceMapExtractor) add(req base.Request) {
 	if req.Method == "" && req.Evidence != "request-call" && req.Evidence != "literal" && req.Confidence != "clue" {
 		req.Method = http.MethodGet
 	}
-	key := req.Method + "\x00" + req.Raw + "\x00" + req.Confidence
+	contract, _ := json.Marshal([]any{req.Method, req.Raw, req.Confidence, req.Headers, req.Params, req.JSONBodyParams, req.RequestBody, req.StaticRequestBody})
+	key := string(contract)
 	if _, duplicate := x.seen[key]; duplicate {
 		return
 	}

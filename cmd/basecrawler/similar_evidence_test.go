@@ -93,6 +93,7 @@ func TestSimilarFilterKeepsResultEvidence(t *testing.T) {
 		"body":           func(r *basecrawler.Result) { r.RequestBody = &bodyB },
 		"empty_body":     func(r *basecrawler.Result) { r.RequestBody = &empty },
 		"missing_body":   func(r *basecrawler.Result) { r.RequestBody = nil },
+		"static_body":    func(r *basecrawler.Result) { r.StaticRequestBody = &bodyB },
 		"headers":        func(r *basecrawler.Result) { r.Headers = map[string]string{"X-Mode": "preview"} },
 		"confidence":     func(r *basecrawler.Result) { r.Confidence = "clue" },
 		"conditional":    func(r *basecrawler.Result) { r.Conditional = true },

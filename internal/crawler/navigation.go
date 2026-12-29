@@ -14,7 +14,7 @@ import (
 func followConditionalNavigation(r base.Request, baseURL *url.URL) bool {
 	if !r.Conditional || r.Confidence != "clue" || r.Evidence != "navigation-call" ||
 		!strings.HasPrefix(r.Source, "js-ast:") || r.Kind != "route" || r.Method != "GET" ||
-		baseURL == nil || len(r.Headers) != 0 || r.RequestBody != nil ||
+		baseURL == nil || len(r.Headers) != 0 || r.RequestBody != nil || r.StaticRequestBody != nil ||
 		len(r.Params) != 0 || len(r.JSONBodyParams) != 0 || len(r.ParamValues) != 0 {
 		return false
 	}

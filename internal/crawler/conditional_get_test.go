@@ -201,6 +201,7 @@ func TestConditionalGETProbeRejectsUnprovenOrRiskyContracts(t *testing.T) {
 		{"credentials", func(r *base.Request) { r.Raw = "https://user:pass@app.test/api/records" }},
 		{"fragment", func(r *base.Request) { r.Raw = "/api/records#unknown" }},
 		{"body", func(r *base.Request) { body := "{}"; r.RequestBody = &body }},
+		{"static body", func(r *base.Request) { body := "{}"; r.StaticRequestBody = &body }},
 		{"body fields", func(r *base.Request) { r.JSONBodyParams = []string{"query"} }},
 		{"unknown header", func(r *base.Request) { r.Headers = map[string]string{"X-Value": "EXPR"} }},
 		{"logout", func(r *base.Request) { r.Raw = "/logout" }},

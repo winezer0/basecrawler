@@ -69,7 +69,7 @@ func (c *Crawler) conditionalProbeURLAllowed(u *url.URL, params []string) bool {
 func (c *Crawler) conditionalGETProbe(r base.Request, baseURL *url.URL, depth int, referer string) (task, bool) {
 	if !c.opts.ProbeConditionalGET || !r.Conditional || r.Method != http.MethodGet ||
 		r.Evidence != "request-call" || r.Confidence != "clue" || r.Kind != "" ||
-		r.RequestBody != nil || len(r.JSONBodyParams) > 0 {
+		r.RequestBody != nil || r.StaticRequestBody != nil || len(r.JSONBodyParams) > 0 {
 		return task{}, false
 	}
 	for name, value := range r.Headers {

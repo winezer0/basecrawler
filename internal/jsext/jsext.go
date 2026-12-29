@@ -32,6 +32,8 @@ type Request struct {
 	BodyParams []string
 	// JSONBodyParams carries explicit JSON encoding evidence independently of generic body keys.
 	JSONBodyParams []string
+	// StaticRequestBody is a JSON contract, never evidence of execution.
+	StaticRequestBody *string
 	// Headers contains only request-scoped headers whose names and values were statically resolved.
 	Headers map[string]string
 	// Confidence 见 Certain / Template。
@@ -202,7 +204,7 @@ func Dedup(in []Request) []Request {
 		}
 		jsonBody := append([]string(nil), r.JSONBodyParams...)
 		sort.Strings(jsonBody)
-		encoded, _ := json.Marshal([]any{r.URL, method, r.Kind, queryKey, body, jsonBody, r.Headers})
+		encoded, _ := json.Marshal([]any{r.URL, method, r.Kind, queryKey, body, jsonBody, r.Headers, r.StaticRequestBody})
 		key := string(encoded)
 		if index, ok := seen[key]; ok {
 			if out[index].Evidence == EvidenceDataLiteral && r.Evidence != EvidenceDataLiteral || out[index].Conditional && !r.Conditional && r.Evidence == EvidenceCall {

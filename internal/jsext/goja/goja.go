@@ -98,6 +98,7 @@ func extractWithImports(src []byte, imports map[string]map[string]string) ([]jse
 			e.out[i].Headers = nil
 			e.out[i].BodyParams = nil
 			e.out[i].JSONBodyParams = nil
+			e.out[i].StaticRequestBody = nil
 		}
 	}
 	if parseErr != nil {
@@ -110,6 +111,8 @@ func extractWithImports(src []byte, imports map[string]map[string]string) ([]jse
 }
 
 type extractor struct {
+	staticBodyBytes   int
+	jsonBuiltinSafe   *bool
 	localRequests     *localRequestIndex
 	program           *ast.Program
 	importValues      map[string]map[string]string
@@ -635,14 +638,15 @@ func (e *extractor) resolvedCallRequest(ce *ast.CallExpression, raw string, cert
 		conf = "clue"
 	}
 	return jsext.Request{
-		URL:            raw,
-		Method:         method,
-		QueryParams:    query,
-		BodyParams:     body,
-		JSONBodyParams: e.jsonParamsOf(obj, name, args),
-		Headers:        e.headersForCall(ce),
-		Confidence:     conf,
-		Evidence:       evidence,
+		URL:               raw,
+		Method:            method,
+		QueryParams:       query,
+		BodyParams:        body,
+		JSONBodyParams:    e.jsonParamsOf(obj, name, args),
+		StaticRequestBody: e.staticJSONBody(ce, method, evidence),
+		Headers:           e.headersForCall(ce),
+		Confidence:        conf,
+		Evidence:          evidence,
 	}
 }
 
