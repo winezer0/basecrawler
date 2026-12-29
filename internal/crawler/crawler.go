@@ -18,6 +18,7 @@ import (
 	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/fetcher"
 	"github.com/winezer0/basecrawler/frontier"
+	"github.com/winezer0/basecrawler/safety"
 )
 
 // Crawler 是采集引擎。零值不可用，请用 New 构造。
@@ -46,6 +47,8 @@ type Crawler struct {
 	emitMu                     sync.Mutex
 	fetched                    int
 	routeExpanded              int
+	conditionalGETProbes       int
+	conditionalGETSafety       *safety.Safety
 	results                    []Result
 	discoveries                map[[32]byte]struct{}
 	reportedCandidates         map[[32]byte]struct{}
@@ -116,19 +119,20 @@ type task struct {
 	documentBase *url.URL
 	// Retained only for an observed HTML bootstrap, not copied into every
 	// descendant task. Its bytes share the bounded module-cache budget.
-	documentHTML   []byte
-	resourceDepth  int
-	method         string
-	kind           string
-	evidence       string
-	confidence     string
-	conditional    bool
-	cookieContext  *routeexec2.DocumentCookieContext
-	cookieRevision uint64
-	params         []string
-	jsonBodyParams []string
-	paramValues    []base.ParamValue
-	headers        map[string]string
+	documentHTML          []byte
+	resourceDepth         int
+	method                string
+	kind                  string
+	evidence              string
+	confidence            string
+	conditional           bool
+	conditionalProbeChain bool
+	cookieContext         *routeexec2.DocumentCookieContext
+	cookieRevision        uint64
+	params                []string
+	jsonBodyParams        []string
+	paramValues           []base.ParamValue
+	headers               map[string]string
 	// responseInput is an executed GET needed by this document's pending VM.
 	// Ordinary navigation keeps its URL-only frontier identity.
 	responseInput bool
@@ -168,17 +172,22 @@ func New(opts *Options) (*Crawler, error) {
 		return nil, fmt.Errorf("unsupported crawl strategy: %s", opts.Strategy)
 	}
 
+	probeSafety, err := newConditionalGETSafety(opts)
+	if err != nil {
+		return nil, err
+	}
 	f, err := fetcher.New(opts.fetcherOptions())
 	if err != nil {
 		return nil, err
 	}
 	return &Crawler{
-		opts:         opts,
-		fetcher:      f,
-		frontier:     frontier.New(opts.frontierOptions()),
-		limits:       &base.LimitReport{},
-		pagesPerHost: make(map[string]int),
-		dispatched:   make(map[string]struct{}, 1024),
+		opts:                 opts,
+		fetcher:              f,
+		frontier:             frontier.New(opts.frontierOptions()),
+		limits:               &base.LimitReport{},
+		pagesPerHost:         make(map[string]int),
+		dispatched:           make(map[string]struct{}, 1024),
+		conditionalGETSafety: probeSafety,
 	}, nil
 }
 
@@ -543,6 +552,11 @@ func isApplicationDataRequest(t task) bool {
 }
 
 func (c *Crawler) processOne(ctx context.Context, t task) []task {
+	if t.conditionalProbeChain && !c.conditionalProbeURLAllowed(t.url, t.params) {
+		c.markPendingReason(t.method, t.url, "conditional_get_probe_policy")
+		c.noteCompletion("conditional_get_probe_policy", 1)
+		return nil
+	}
 	if hasCSSSuffix(t.url.String()) {
 		c.recordDiscovery(base.Request{
 			Raw: t.url.String(), Method: t.method, Source: t.source,
@@ -573,6 +587,16 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	if isSourceMapFetch(t) {
 		request.SkipRedirect = func(target *url.URL) bool {
 			return c.sourceMapNegativeHit(t, target.String())
+		}
+	}
+	if t.conditionalProbeChain {
+		previous := request.SkipRedirect
+		request.SkipRedirect = func(target *url.URL) bool {
+			if !c.conditionalProbeURLAllowed(target, nil) {
+				c.noteCompletion("conditional_get_probe_redirect_blocked", 1)
+				return true
+			}
+			return previous != nil && previous(target)
 		}
 	}
 	res, err := c.fetcher.Send(ctx, request)
@@ -719,6 +743,11 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 				Raw: next[i].url.String(), Method: next[i].method, Kind: next[i].kind,
 				Source: next[i].source, Attribute: next[i].attribute,
 			})
+		}
+	}
+	if t.conditionalProbeChain {
+		for i := range next {
+			next[i].conditionalProbeChain = true
 		}
 	}
 	c.trackPending(next)
@@ -1066,6 +1095,9 @@ func (c *Crawler) toTasks(reqs []base.Request, baseURL *url.URL, depth int, refe
 				}
 			}
 			if !followNavigation {
+				if probe, ok := c.conditionalGETProbe(r, baseURL, depth, referer); ok {
+					next = append(next, probe)
+				}
 				continue
 			}
 		}

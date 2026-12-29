@@ -115,6 +115,10 @@ type Options struct {
 	// 默认关闭：POST action 用 GET 抓通常只得到 404 噪音。授权场景下库调用方
 	// 可打开，用于发现 action 页面背后的链接。CLI: --follow-form-actions。
 	FollowFormActions bool
+	// ProbeConditionalGET admits bounded probes of complete conditional GET calls.
+	// It does not assert that a branch or browser interaction was executed.
+	ProbeConditionalGET     bool
+	MaxConditionalGETProbes int
 	// AllowUnsafeSend 是否允许发送非幂等测试请求（POST/PUT/PATCH/DELETE），
 	// 默认开启；置 false 后 testfill 只发 GET/HEAD/OPTIONS。CLI: --no-unsafe-send。
 	AllowUnsafeSend bool
@@ -246,43 +250,44 @@ type Options struct {
 func DefaultOptions() *Options {
 	media := base.DefaultMediaEnvironment()
 	return &Options{
-		MaxDepth:             3,
-		MaxResourceDepth:     4,
-		Strategy:             "breadth-first",
-		MaxURLs:              2000,
-		Concurrency:          10,
-		PerHostConcurrency:   4,
-		Timeout:              10 * time.Second,
-		MaxBodySize:          2 << 20,
-		Scope:                ScopeSubdomain,
-		FollowRobots:         true,
-		FollowRobotsDisallow: true,
-		FollowFormActions:    false,
-		AllowUnsafeSend:      true,
-		FollowSitemap:        true,
-		FollowLLMS:           true,
-		ExtractJS:            true,
-		JSEngine:             JSEngineAuto,
-		ExtractFromStyle:     true,
-		ExtractJSON:          true,
-		ExtractChunkGraph:    true,
-		RouteExec:            true,
-		RouteExecWindow:      30 * time.Second,
-		MediaEnvironment:     &media,
-		RouteExpand:          true,
-		MaxRouteExpand:       50,
-		MaxSeen:              200000,
-		CSPHints:             true,
-		StableHostQuota:      false,
-		NoiseFilter:          true,
-		ExtractCurlBlocks:    true,
-		Deobfuscate:          true,
-		DeobfForce:           true,
-		DeobfExec:            true,
-		ProbeOpenAPI:         true,
-		FuzzPaths:            true,
-		Retries:              1,
-		MaxRedirects:         5,
+		MaxDepth:                3,
+		MaxResourceDepth:        4,
+		Strategy:                "breadth-first",
+		MaxURLs:                 2000,
+		Concurrency:             10,
+		PerHostConcurrency:      4,
+		Timeout:                 10 * time.Second,
+		MaxBodySize:             2 << 20,
+		Scope:                   ScopeSubdomain,
+		FollowRobots:            true,
+		FollowRobotsDisallow:    true,
+		FollowFormActions:       false,
+		MaxConditionalGETProbes: 10,
+		AllowUnsafeSend:         true,
+		FollowSitemap:           true,
+		FollowLLMS:              true,
+		ExtractJS:               true,
+		JSEngine:                JSEngineAuto,
+		ExtractFromStyle:        true,
+		ExtractJSON:             true,
+		ExtractChunkGraph:       true,
+		RouteExec:               true,
+		RouteExecWindow:         30 * time.Second,
+		MediaEnvironment:        &media,
+		RouteExpand:             true,
+		MaxRouteExpand:          50,
+		MaxSeen:                 200000,
+		CSPHints:                true,
+		StableHostQuota:         false,
+		NoiseFilter:             true,
+		ExtractCurlBlocks:       true,
+		Deobfuscate:             true,
+		DeobfForce:              true,
+		DeobfExec:               true,
+		ProbeOpenAPI:            true,
+		FuzzPaths:               true,
+		Retries:                 1,
+		MaxRedirects:            5,
 	}
 }
 

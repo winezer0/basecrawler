@@ -718,6 +718,17 @@ string-array 沙箱在 `internal/deobfexec`，bundle 执行兜底在
   不生成未知参数值。`--no-testfill`、`--no-fuzz` 不会连带关闭路由探测，
   只比较有公开证据的发现结果时需另加 `--no-route-expand`。生成探测的
   `source=route-expand` 与响应状态应保留，不能把探测 404 算作有效实体。
+- 条件请求默认只保留线索。显式启用 `--probe-conditional-get` 可探测完整、
+  有 request-call 依据的条件 GET；`--conditional-get-max` 限制每次采集
+  准入的独立探测 URL 数（默认 10，必须为正），仍共用全局请求、深度、时间
+  及响应大小预算。该上限不是重定向/重试或后续响应链接的独立 wire 请求上限。
+  未知或缺失参数值、模板、POST/body、越界目标及明显风险路径不准入；沿探测
+  响应继续发现的请求和重定向仍检查范围与风险词表。词表不能证明任意 GET
+  没有副作用，该模式需要使用者明确启用，不受 TestFill 是否开启影响。
+  原条件线索保留；探测响应使用 `source/evidence=conditional-get-probe`，
+  仍带 `conditional=true`，不升级成浏览器调用或原始 body 证据。
+- 完整的 JSON URL 引用在请求深度边界仍可报告为 `status=0`、
+  `confidence=clue`；这表示已发现，既不表示已请求，也不绕过深度限制。
 - webpack 执行产出的数字 chunk ID 只有在同一 body 静态扫到 `u` 函数表时才能
   对齐文件名；否则只保留编号、不入队。
 - `safety` 是关键字词表，不是语义理解：改了名字的删除接口、非幂等 GET、

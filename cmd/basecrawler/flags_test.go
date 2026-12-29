@@ -11,6 +11,22 @@ import (
 	"github.com/winezer0/basecrawler"
 )
 
+func TestConditionalGETProbeFlags(t *testing.T) {
+	defaults, err := parseArgs([]string{"-u", "https://example.test"}, &bytes.Buffer{})
+	if err != nil || defaults.Opts.ProbeConditionalGET || defaults.Opts.MaxConditionalGETProbes != 10 {
+		t.Fatalf("unexpected defaults: cfg=%+v err=%v", defaults, err)
+	}
+	cfg, err := parseArgs([]string{"-u", "https://example.test", "--probe-conditional-get", "--conditional-get-max", "2"}, &bytes.Buffer{})
+	if err != nil || !cfg.Opts.ProbeConditionalGET || cfg.Opts.MaxConditionalGETProbes != 2 {
+		t.Fatalf("unexpected probe options: cfg=%+v err=%v", cfg, err)
+	}
+	for _, budget := range []string{"0", "-1"} {
+		if _, err := parseArgs([]string{"-u", "https://example.test", "--probe-conditional-get", "--conditional-get-max", budget}, &bytes.Buffer{}); err == nil {
+			t.Fatalf("invalid probe budget accepted: %s", budget)
+		}
+	}
+}
+
 func TestMediaEnvironmentCLIOverrides(t *testing.T) {
 	cfg, err := parseArgs([]string{"-u", "https://example.test", "--media-environment", `{"width":390,"height":844,"color_scheme":"dark"}`}, &bytes.Buffer{})
 	if err != nil {

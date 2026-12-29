@@ -117,20 +117,22 @@ type Options struct {
 	StableHostQuota    bool   // Use deterministic per-host task ordering.
 
 	// URL scope and crawl policy.
-	Scope                Scope            // URL scope, such as ScopeSameHost or ScopeSubdomain.
-	ScopeRegex           *regexp.Regexp   // Full-URL scope rule; used when Scope is ScopeRegex.
-	InsidePath           bool             // Restrict crawling to the seed URL path and descendants.
-	IncludeRegex         []*regexp.Regexp // If non-empty, keep only URLs matching one of these.
-	ExcludeRegex         []*regexp.Regexp // Drop URLs matching one of these.
-	FollowRobots         bool             // Fetch and parse robots.txt.
-	FollowRobotsDisallow bool             // Fetch paths listed by robots.txt Disallow rules.
-	FollowSitemap        bool             // Fetch and recursively parse sitemap files.
-	FollowLLMS           bool             // Fetch official llms.txt indexes and collect documentation routes.
-	FollowFormActions    bool             // Fetch non-GET form action URLs using GET semantics.
-	RouteExpand          bool             // Probe concrete paths derived from frontend route templates.
-	MaxRouteExpand       int              // Maximum route templates expanded per crawl.
-	FuzzPaths            bool             // Probe the built-in path dictionary for each origin.
-	FuzzDict             []string         // Custom fuzz paths; replaces the built-in list when non-empty.
+	Scope                   Scope            // URL scope, such as ScopeSameHost or ScopeSubdomain.
+	ScopeRegex              *regexp.Regexp   // Full-URL scope rule; used when Scope is ScopeRegex.
+	InsidePath              bool             // Restrict crawling to the seed URL path and descendants.
+	IncludeRegex            []*regexp.Regexp // If non-empty, keep only URLs matching one of these.
+	ExcludeRegex            []*regexp.Regexp // Drop URLs matching one of these.
+	FollowRobots            bool             // Fetch and parse robots.txt.
+	FollowRobotsDisallow    bool             // Fetch paths listed by robots.txt Disallow rules.
+	FollowSitemap           bool             // Fetch and recursively parse sitemap files.
+	FollowLLMS              bool             // Fetch official llms.txt indexes and collect documentation routes.
+	FollowFormActions       bool             // Fetch non-GET form action URLs using GET semantics.
+	ProbeConditionalGET     bool             // Probe complete conditional request-call GETs; off by default.
+	MaxConditionalGETProbes int              // Maximum unique probe URLs admitted per crawl; must be positive when enabled.
+	RouteExpand             bool             // Probe concrete paths derived from frontend route templates.
+	MaxRouteExpand          int              // Maximum route templates expanded per crawl.
+	FuzzPaths               bool             // Probe the built-in path dictionary for each origin.
+	FuzzDict                []string         // Custom fuzz paths; replaces the built-in list when non-empty.
 
 	// HTTP transport.
 	Timeout      time.Duration // Per-request timeout.

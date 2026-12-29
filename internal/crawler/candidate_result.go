@@ -43,6 +43,24 @@ func sourceEdgeIdentity(r Result) [sha256.Size]byte {
 	return sha256.Sum256(data)
 }
 
+func completeCandidateText(raw string) bool {
+	for i := 0; i < 3; i++ {
+		if strings.ContainsAny(raw, "{}*<>\\\x00\r\n") || strings.Contains(raw, "EXPR") ||
+			strings.Contains(raw, "undefined") || raw == "null" {
+			return false
+		}
+		decoded, err := url.PathUnescape(raw)
+		if err != nil {
+			return false
+		}
+		if decoded == raw {
+			return true
+		}
+		raw = decoded
+	}
+	return false
+}
+
 func (c *Crawler) reportConcreteCandidate(r base.Request, baseURL *url.URL, depth int, parent string) {
 	if r.Confidence == "template" || r.Confidence == "clue" || r.Conditional ||
 		r.Method != "" && r.Method != "GET" || isRouteTemplateCandidate(r.Raw, r.Kind, r.Source, r.Evidence) {
@@ -55,6 +73,10 @@ func (c *Crawler) reportConcreteCandidate(r base.Request, baseURL *url.URL, dept
 	}
 	qualified := (r.Evidence == "request-call" || r.Evidence == "navigation-call") && r.Method == "GET" || r.Kind == "route" || resourceRequest(r)
 	switch r.Source {
+	case "json":
+		u, err := url.Parse(r.Raw)
+		qualified = err == nil && r.Method == "GET" && u.User == nil && u.Opaque == "" &&
+			completeCandidateText(r.Raw) && !crawlpolicy.HasRouteParam(u.Path)
 	case "a", "area", "iframe", "frame", "script", "link", "form", "meta", "redirect", "json-pagination", "sitemap", "llms.txt":
 		qualified = true
 	}

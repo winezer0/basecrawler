@@ -133,6 +133,21 @@ func (s *Safety) SkipForm(action string, fields []string) bool {
 	return false
 }
 
+// SkipAction applies action-word rules regardless of HTTP method. Callers use
+// it for speculative reads where a GET method alone cannot prove a safe action.
+func (s *Safety) SkipAction(rawURL string, fields []string) bool {
+	if !s.Enabled() {
+		return false
+	}
+	blob := rawURL + "\x00" + strings.Join(fields, "\x00")
+	for _, rx := range s.actionSkip {
+		if rx.MatchString(blob) {
+			return true
+		}
+	}
+	return false
+}
+
 // SkipRequest 判定一条测试请求是否应被拦截，返回是否拦截与原因。
 // 顺序：URL 词表 → 表单词表 → 非幂等方法的动作词表。
 func (s *Safety) SkipRequest(method, rawURL string, fields []string) (bool, string) {
@@ -148,12 +163,8 @@ func (s *Safety) SkipRequest(method, rawURL string, fields []string) (bool, stri
 			return true, "表单命中改密/删除类词表"
 		}
 	}
-	if !IsSafeMethod(method) {
-		for _, rx := range s.actionSkip {
-			if rx.MatchString(blob) {
-				return true, "非幂等方法命中动作词表"
-			}
-		}
+	if !IsSafeMethod(method) && s.SkipAction(rawURL, fields) {
+		return true, "非幂等方法命中动作词表"
 	}
 	return false, ""
 }
