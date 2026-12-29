@@ -251,7 +251,7 @@ func DefaultOptions() *Options {
 	media := base.DefaultMediaEnvironment()
 	return &Options{
 		MaxDepth:                3,
-		MaxResourceDepth:        4,
+		MaxResourceDepth:        8,
 		Strategy:                "breadth-first",
 		MaxURLs:                 2000,
 		Concurrency:             10,

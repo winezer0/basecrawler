@@ -159,6 +159,13 @@ globalThis.fetch = function(target, options) {
   } else if(typeof target==="string")record=__captureRequest(options&&options.method,target,options&&options.headers);
   if(record&&signal)__onAbort(signal,()=>{record.Cancelled=true;});
   var body=options&&options.body!==undefined?options.body:target instanceof Request?target.__body:undefined;
+  if(record){
+    var encoded=__encodeSearchParamsBody(body);
+    if(encoded!==null){
+      body=encoded;
+      if(!Object.keys(record.Headers).some(k=>k.toLowerCase()==="content-type"))record.Headers["content-type"]="application/x-www-form-urlencoded;charset=UTF-8";
+    }
+  }
   if(record&&typeof body==="string") {
     if(body.length<=65536)record.RequestBody=body;else __captureRequestLimited=true;
   }

@@ -339,6 +339,9 @@ func FromHTML(doc *html.Node, o Options) []Request {
 					}
 				default:
 					r := Request{Raw: v, Method: http.MethodGet, Source: tag, Attribute: a, Tag: tag}
+					if tag == "base" {
+						r.Confidence, r.Evidence = "clue", "document-base"
+					}
 					if tag == "link" && a == "href" {
 						if rel, ok := base.AttrVal(n, "rel"); ok {
 							for _, word := range strings.Fields(strings.ToLower(rel)) {
@@ -473,7 +476,11 @@ func fromComments(doc *html.Node) []Request {
 			return
 		}
 		seen[raw] = struct{}{}
-		out = append(out, Request{Raw: raw, Method: http.MethodGet, Source: source, Attribute: "comment", Tag: "comment"})
+		r := Request{Raw: raw, Method: http.MethodGet, Source: source, Attribute: "comment", Tag: "comment"}
+		if source == "comment" {
+			r.Confidence, r.Evidence = "clue", "comment-reference"
+		}
+		out = append(out, r)
 	}
 
 	walkAll(doc, func(n *html.Node) {

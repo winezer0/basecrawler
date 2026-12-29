@@ -81,6 +81,7 @@ func generateInterfaceCases(results []basecrawler.Result, cfg Config) []TestRequ
 	// Explicit encoding evidence must not be starved by an earlier generic AST
 	// discovery of the same endpoint. Preserve stable order within each class.
 	for _, group := range groups {
+		group.results = preferObservedBodies(group.results)
 		group.results = preferExecutedQueries(group.results)
 		sort.SliceStable(group.results, func(i, j int) bool {
 			iObserved := group.results[i].Evidence == "executed-request-call" && group.results[i].RequestBody != nil

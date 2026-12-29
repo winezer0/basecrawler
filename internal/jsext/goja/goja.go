@@ -36,6 +36,10 @@ func Extract(src []byte) ([]jsext.Request, error) {
 // ExtractWithConstraints also exposes proven dead source ranges for the
 // companion parser. Unknown conditions never produce a pruning constraint.
 func ExtractWithConstraints(src []byte) ([]jsext.Request, []jsext.ByteRange, error) {
+	return extractWithImports(src, nil)
+}
+
+func extractWithImports(src []byte, imports map[string]map[string]string) ([]jsext.Request, []jsext.ByteRange, error) {
 	original := src
 	f, prepared, lowered, parseErr := parseStaticSource(src)
 	if f == nil {
@@ -43,8 +47,12 @@ func ExtractWithConstraints(src []byte) ([]jsext.Request, []jsext.ByteRange, err
 	}
 	src = prepared
 	e := &extractor{
+		program:     f,
 		prefixVars:  map[string]bool{},
 		httpClients: map[string]bool{}, clientBases: map[string]string{}, unknownBases: map[string]bool{},
+	}
+	if lowered {
+		e.importValues = imports
 	}
 	if len(f.Body) == 0 {
 		e.collectComments(src)
@@ -102,6 +110,9 @@ func ExtractWithConstraints(src []byte) ([]jsext.Request, []jsext.ByteRange, err
 }
 
 type extractor struct {
+	localRequests     *localRequestIndex
+	program           *ast.Program
+	importValues      map[string]map[string]string
 	damaged           map[string]bool
 	modules           map[string]moduleBinding
 	lexicalScopes     []lexicalScope
@@ -486,6 +497,18 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	if len(args) == 0 || name == "" {
 		return jsext.Request{}, false
 	}
+	if name == "fetch" && (obj == "" || obj == "window" || obj == "globalThis" || obj == "self") {
+		if e.urlObjectInput(args[0]) {
+			return e.staticURLInput(ce)
+		}
+	}
+	if name == "fetch" && (obj == "" || obj == "window" || obj == "globalThis" || obj == "self") && len(args) == 1 {
+		if input := e.staticRequestInput(ce); input != nil {
+			copy := *ce
+			copy.ArgumentList = input.ArgumentList
+			return e.fromCall(&copy)
+		}
+	}
 	if name == "import" || name == "__import" {
 		if raw, certain := e.eval(args[0]); urlLike(raw) {
 			conf := jsext.Certain
@@ -592,6 +615,13 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 	if method == "" && evidence == jsext.EvidenceNavigation {
 		method = "GET"
 	}
+	return e.resolvedCallRequest(ce, raw, certain, method, evidence), true
+}
+
+// The caller proves URL provenance; extraction of the request contract is shared.
+func (e *extractor) resolvedCallRequest(ce *ast.CallExpression, raw string, certain bool, method, evidence string) jsext.Request {
+	obj, name := calleeOf(ce.Callee)
+	args := ce.ArgumentList
 	query, body := e.paramsOf(obj, name, args)
 
 	conf := jsext.Certain
@@ -613,7 +643,7 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 		Headers:        e.headersForCall(ce),
 		Confidence:     conf,
 		Evidence:       evidence,
-	}, true
+	}
 }
 
 func (e *extractor) headersForCall(call *ast.CallExpression) map[string]string {
@@ -1185,6 +1215,12 @@ func (e *extractor) paramsOf(obj, name string, args []ast.Expression) (query, bo
 	if lower == "fetch" || lower == "$fetch" || lower == "ofetch" || lower == "usefetch" {
 		if b := e.objField(second, "body"); b != nil {
 			body = e.objKeys(b)
+			if len(body) == 0 {
+				method := e.methodOf(obj, name, args)
+				if method != "" && method != "GET" && method != "HEAD" {
+					body = e.searchParamsBodyKeys(b)
+				}
+			}
 		}
 	}
 	return query, body
@@ -1256,6 +1292,8 @@ func (e *extractor) objectLiteral(x ast.Expression) ast.Expression {
 // eval 做部分求值：字面量与已知常量拼接，未知节点记为 EXPR。
 func (e *extractor) eval(n ast.Expression) (string, bool) {
 	switch v := n.(type) {
+	case *ast.DotExpression:
+		return e.importedConstant(v)
 	case *ast.StringLiteral:
 		return v.Value.String(), true
 	case *ast.Identifier:

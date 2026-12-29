@@ -2,6 +2,10 @@ package routeexec
 
 // Only request construction is emulated. No response or network is fabricated.
 const requestObjectsSrc = `
+// Capture the built-in serializer before target code can replace it.
+var __encodeSearchParamsBody=(function(Constructor,serialize){
+  return function(body){return body instanceof Constructor?serialize.call(body):null;};
+})(URLSearchParams,URLSearchParams.prototype.toString);
 globalThis.Headers = class Headers {
   constructor(init) {
     this.__values=Object.create(null);
@@ -49,6 +53,11 @@ globalThis.Request = class Request {
     if(options.headers!==undefined)this.headers=new Headers(options.headers);
     if(options.signal!==undefined)this.signal=options.signal;
     if(options.body!==undefined)this.__body=options.body;
+    var encoded=__encodeSearchParamsBody(this.__body);
+    if(encoded!==null){
+      this.__body=encoded;
+      if(!this.headers.has("content-type"))this.headers.set("content-type","application/x-www-form-urlencoded;charset=UTF-8");
+    }
     if(this.signal!=null&&!(this.signal instanceof AbortSignal))throw new TypeError("invalid request signal");
   }
   clone() {return new Request(this);}

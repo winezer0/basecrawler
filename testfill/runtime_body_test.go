@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"github.com/winezer0/basecrawler"
+	"github.com/winezer0/basecrawler/base"
 )
 
 func TestObservedRuntimePayloadIsNotReplacedByGeneratedValues(t *testing.T) {
@@ -15,6 +16,14 @@ func TestObservedRuntimePayloadIsNotReplacedByGeneratedValues(t *testing.T) {
 	requests := GenerateRequests(results, Config{CasesPerInterface: 3})
 	if len(requests) != 1 || requests[0].Body != body || requests[0].Headers["X-Proof"] != "actual-response-token" {
 		t.Fatalf("requests=%+v", requests)
+	}
+}
+
+func TestUnresolvedQueryDoesNotGenerateParameterValues(t *testing.T) {
+	rows := []basecrawler.Result{{URL: "https://example.test/detail?itemId=EXPR", Method: "GET", Kind: base.KindUnresolvedQuery, Confidence: "template", Evidence: "request-call", Params: []string{"itemId"}}}
+	requests := GenerateRequests(rows, Config{CasesPerInterface: 3})
+	if len(requests) != 1 || requests[0].UnresolvedReason == "" || requests[0].SentURL() != rows[0].URL || len(requests[0].Query) != 0 || requests[0].Body != "" {
+		t.Fatalf("unresolved discovery was filled: %+v", requests)
 	}
 }
 

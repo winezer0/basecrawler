@@ -78,6 +78,7 @@ func TestParseArgsDefaults(t *testing.T) {
 		want any
 	}{
 		{"MaxDepth", o.MaxDepth, 3},
+		{"MaxResourceDepth", o.MaxResourceDepth, 8},
 		{"Concurrency", o.Concurrency, 10},
 		{"PerHostConcurrency", o.PerHostConcurrency, 4},
 		{"RateLimit", o.RateLimit, 0},

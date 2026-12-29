@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/winezer0/basecrawler"
+	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/parse"
 )
 
@@ -275,6 +276,10 @@ func fromPlain(r basecrawler.Result, cfg Config, src ValueSource) TestRequest {
 	}
 	for k, v := range r.Headers {
 		tr.Headers[k] = v
+	}
+	if r.Kind == base.KindUnresolvedQuery {
+		tr.UnresolvedReason = "unresolved query values: discovery only, no generated substitution"
+		return tr
 	}
 	if r.Confidence == "template" {
 		if parsed, err := url.Parse(r.URL); err == nil && strings.Contains(parsed.Path, "EXPR") &&

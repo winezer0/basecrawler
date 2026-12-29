@@ -89,7 +89,7 @@ const (
 
 func (x *sourceMapExtractor) parse(body []byte, opts Options, depth int) {
 	var doc sourceMapDoc
-	if err := json.Unmarshal(body, &doc); err != nil {
+	if err := json.Unmarshal(body, &doc); err != nil || doc.Version != 3 {
 		return
 	}
 	if len(doc.Sections) > 0 {

@@ -44,6 +44,7 @@ type Crawler struct {
 	dispatched map[string]struct{}
 
 	mu                         sync.Mutex
+	esmConstants               *esmConstantState
 	emitMu                     sync.Mutex
 	fetched                    int
 	routeExpanded              int
@@ -658,6 +659,14 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	reqs = c.captureSvelteContext(reqs, res, t.url)
 	reqs = c.captureFlightContext(reqs, res, t)
 	reqs = c.captureAPIContext(reqs, res, nextDepth)
+	requestBase := t.documentBase
+	if requestBase == nil {
+		requestBase = t.documentURL
+	}
+	if doc != nil && t.resourceDepth == 0 {
+		requestBase = baseURL
+	}
+	reqs = resolveDocumentRequestURLs(reqs, requestBase)
 	c.rememberRouteRequestTemplates(reqs, res.URL, t.referer)
 	reqs = append(reqs, c.rememberObservedRouteRequest(t, res)...)
 	if doc != nil && t.resourceDepth == 0 && t.source != "route-expand" {
@@ -708,7 +717,10 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	// CSP 线索只报告不入队：它是「目标信任哪些域名」的清单，
 	// 抓取价值低（多为域名根，实测 5 个样本只 1 个 200）而信息价值高。
 	if navigationAllowed && c.opts.CSPHints {
-		c.emitCSPHints(res.Header, baseURL, t.depth, res.URL.String())
+		c.emitCSPHints(res.Header, res.URL, t.depth, res.URL.String())
+		if doc != nil {
+			c.emitPolicyHints(cspHints(metaPolicyHeaders(doc), res.URL), t.depth, res.URL.String(), "csp-meta:")
+		}
 	}
 	// curl 代码块只报告不入队：文档里的 endpoint 常在外域
 	// （api.openai.com 之于文档站），且抓了等于真发请求。
@@ -745,6 +757,12 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 			})
 		}
 	}
+	contextDocument, contextBase := t.documentURL, t.documentBase
+	if doc != nil && t.resourceDepth == 0 {
+		contextDocument, contextBase = res.URL, baseURL
+	}
+	next = append(next, c.esmPageRequestTasks(reqs, baseURL, contextDocument, contextBase, t.depth)...)
+	next = append(next, c.esmConstantTasks(parseResponse, t, reqs)...)
 	if t.conditionalProbeChain {
 		for i := range next {
 			next[i].conditionalProbeChain = true

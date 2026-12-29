@@ -98,7 +98,7 @@ type cliSpec struct {
 	Headers multiFlag `kong:"name=H,short=H,help='extra header, e.g. -H Cookie: a=b (repeatable)'"`
 
 	Depth         int    `kong:"name=d,short=d,default=3,help=max crawl depth (0 = unlimited)"`
-	ResourceDepth int    `kong:"name=resource-depth,default=4,help=consecutive resource dependency depth (0 = legacy navigation-depth counting)"`
+	ResourceDepth int    `kong:"name=resource-depth,default=8,help=consecutive resource dependency depth (0 = legacy navigation-depth counting)"`
 	Concurrency   int    `kong:"name=c,short=c,default=10,help=global concurrency"`
 	PerHost       int    `kong:"name=phc,default=4,help=per-host concurrency"`
 	RateLimit     int    `kong:"name=rl,default=0,help=global requests per second (0 = unlimited)"`

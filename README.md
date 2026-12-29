@@ -2,6 +2,14 @@
 
 零浏览器依赖的 Go API 目标发现引擎。
 
+资源依赖深度 `--resource-depth` 默认 **8**，独立于页面导航深度；
+请求量、扫描时间和响应大小仍受各自预算约束，默认单响应上限为 2 MiB。
+需要减少深层资源抓取时可显式设置较小值，例如 `--resource-depth 4`。
+
+静态 URL 对象的查询值尚未确定时，发现结果可使用已有 `kind` 字段标记为
+`unresolved-query`，保留参数名和模板线索；TestFill 会记录未解决原因并跳过发送，
+不会为这类线索生成查询值。已证明的 URL 和查询值仍按正常请求处理。
+
 使用 `--report` 时，请求执行记录可包含 `response_assessment`：当前仅当显式
 `Accept: application/json` 的完整 200 HTML 响应与同源入口响应逐字节一致时，
 标记 `suspected_spa_fallback`，附参照 URL 和依据。该标记表示疑似回退，

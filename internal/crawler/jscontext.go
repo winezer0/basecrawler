@@ -11,6 +11,36 @@ import (
 	"golang.org/x/net/html"
 )
 
+// Path-relative client calls use the observed document, not the script/map
+// directory. Root-relative values may come from URL constructors with an unknown
+// origin; do not change their existing origin policy here. Module/map references
+// and explicitly resolved absolute URLs retain their own bases.
+func resolveDocumentRequestURLs(requests []base.Request, documentBase *url.URL) []base.Request {
+	if documentBase == nil {
+		return requests
+	}
+	var resolved []base.Request
+	for i, request := range requests {
+		if request.Raw == "" || strings.HasPrefix(request.Raw, "/") ||
+			request.Evidence != "request-call" || request.Confidence == "template" ||
+			!strings.HasPrefix(request.Source, "js-ast:") && request.Source != "sourcemap:content" {
+			continue
+		}
+		reference, err := url.Parse(request.Raw)
+		if err != nil || reference.IsAbs() {
+			continue
+		}
+		if resolved == nil {
+			resolved = append([]base.Request(nil), requests...)
+		}
+		resolved[i].Raw = documentBase.ResolveReference(reference).String()
+	}
+	if resolved != nil {
+		return resolved
+	}
+	return requests
+}
+
 func (c *Crawler) contextRequests(res *fetcher.Response, t task, doc *html.Node, resolutionBase *url.URL) []base.Request {
 	if !c.opts.ExtractJS {
 		return nil

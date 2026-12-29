@@ -46,14 +46,15 @@ func cspHints(h http.Header, base *url.URL) []cspHint {
 		if inboundDirectives[it.Directive] {
 			continue
 		}
-		// 同 host 的来源不带来新信息：`connect-src 'self' https://stripe.com`
-		// 里的 stripe.com 就是当前页面本身，收进来只会制造
-		// `https://stripe.com` 与 `https://stripe.com/` 并存的重复。
-		if base != nil && it.Host != "" && strings.EqualFold(it.Host, base.Hostname()) {
-			continue
-		}
 		u := cspItemURL(it, base)
 		if u == nil {
+			continue
+		}
+		// Only the exact document origin without a path adds no information.
+		// Other ports, explicit path prefixes and report endpoints are distinct.
+		if it.Kind != csp.KindReport && base != nil &&
+			strings.EqualFold(u.Scheme, base.Scheme) && strings.EqualFold(u.Hostname(), base.Hostname()) &&
+			cspPort(u) == cspPort(base) && (u.Path == "" || u.Path == "/") && u.RawQuery == "" {
 			continue
 		}
 		key := u.String()
@@ -64,6 +65,19 @@ func cspHints(h http.Header, base *url.URL) []cspHint {
 		out = append(out, cspHint{URL: u, Source: "csp:" + it.Directive, Kind: cspKind(it)})
 	}
 	return out
+}
+
+func cspPort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	if strings.EqualFold(u.Scheme, "http") {
+		return "80"
+	}
+	return ""
 }
 
 // inboundDirectives 的语义是「谁可以对我做什么」，列出的是外部页面，
@@ -138,17 +152,17 @@ func splitPathQuery(p string) (string, string) {
 
 // emitCSPHints 输出 CSP 线索。
 //
-// 去重走 frontier.MarkSeen 而不是 Push：这些地址不参与抓取，
-// 不该受 scope 约束——`connect-src https://api.other.com` 的重点恰恰是
-// 它不在本站范围内。MarkSeen 只登记不判定，正好。
+// Hint deduplication uses the ordinary result ledger. It must not reserve a
+// navigation frontier entry: the same URL may also be an actual script link.
 func (c *Crawler) emitCSPHints(h http.Header, base *url.URL, depth int, referer string) {
-	for _, hint := range cspHints(h, base) {
-		if !c.frontier.MarkSeen(hint.URL) {
-			continue
-		}
+	c.emitPolicyHints(cspHints(h, base), depth, referer, "csp:")
+}
+
+func (c *Crawler) emitPolicyHints(hints []cspHint, depth int, referer, prefix string) {
+	for _, hint := range hints {
 		c.emit(Result{
 			URL:        hint.URL.String(),
-			Source:     hint.Source,
+			Source:     prefix + strings.TrimPrefix(hint.Source, "csp:"),
 			Depth:      depth,
 			Referer:    referer,
 			Kind:       hint.Kind,
