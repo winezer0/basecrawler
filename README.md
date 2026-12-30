@@ -915,6 +915,8 @@ Next 独立矩阵 7/7、上下文矩阵 5/5 通过；835 个 Nuxt 冻结非请�
 
 普通静态请求入队与可选条件探测共用目标完整性检查。路径中的 `{id}` 及编码变体保留为 template 证据，不直接发送；具体 URL 中合法的编码 JSON query 保留。`--probe-conditional-get` 默认仍关闭，响应体默认仍为 2 MiB；没有新增本地文件 CLI。
 
+URL 构造器的 fetch 内联形式与局部变量形式共用解析规则，支持明确的 `location.origin`、`window/globalThis/self/document.location.origin`。变量沿用单块、单次使用及有界 searchParams.set/append 检查；对象逃逸、别名或不支持的修改不使用旧地址。页面中的同源目标按实际页面 origin 绑定，独立于 CDN 脚本地址与 HTML base；单独以 HTTP 脚本为入口时以该入口作为逻辑来源，不声称观测到浏览器页面。未知基址只保留 clue，标记 `kind: unresolved-origin`，不进入条件探测或主动填充。相对地址缺少基址、无效基址及不支持的 WHATWG 归一化不会被补成可请求地址。
+
 纯运行时双路径样例中，Basecrawler 两组均从 0/7 提升到 5/7，点击、二级菜单、分页、响应链和延迟调用已通过服务端 token/header/body 校验；两项滚动仍缺失。Browcrawler 与 Katana headless 均为 7/7，Katana hybrid 为 2/7，Katana standard 为 0/7。完全未知的匿名路径已跳过发送；每组错误 POST 为 0，仍有 3 次已知端点的无效查询枚举（400），与 URL 误解析分别记录。未恢复字体、Flex/Grid、ResizeObserver。
 
 证据：artifacts/crawler-comparison/runtime-proof-accepted-20261126/；框架复验 artifacts/crawler-comparison/katana-base-final-20261126/ 仍为 Nuxt 9/9、React 8/8、Next 8/8。覆盖通过不代表完整水合和全部 Katana 能力通过。

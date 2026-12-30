@@ -22,6 +22,10 @@ func (e *extractor) urlObjectInput(value ast.Expression) bool {
 	if member, ok := value.(*ast.DotExpression); ok && member.Identifier.Name.String() == "href" {
 		value = member.Left
 	}
+	if constructor, ok := value.(*ast.NewExpression); ok {
+		obj, name := calleeOf(constructor.Callee)
+		return jsext.IsURLConstructor(obj, name)
+	}
 	if _, ok := value.(*ast.Identifier); !ok {
 		return false
 	}
@@ -40,8 +44,8 @@ func (e *extractor) urlObjectInput(value ast.Expression) bool {
 		if !ok {
 			return false
 		}
-		id, ok := constructor.Callee.(*ast.Identifier)
-		return ok && id.Name.String() == "URL"
+		obj, name := calleeOf(constructor.Callee)
+		return jsext.IsURLConstructor(obj, name)
 	}
 	return false
 }
@@ -91,84 +95,53 @@ func (e *extractor) staticURLInput(call *ast.CallExpression) (jsext.Request, boo
 		}
 		value = member.Left
 	}
-	id, ok := value.(*ast.Identifier)
-	if !ok {
-		return none, false
-	}
-	b := e.lexicalBindingAt(id.Name.String(), int(id.Idx0()))
-	if b == nil || e.damaged[id.Name.String()] || b.index >= int(id.Idx0()) {
-		return none, false
-	}
-	constructor, ok := b.init.(*ast.NewExpression)
-	if !ok || len(constructor.ArgumentList) < 1 || len(constructor.ArgumentList) > 2 {
-		return none, false
-	}
-	ctor, ok := constructor.Callee.(*ast.Identifier)
-	if !ok || ctor.Name.String() != "URL" || e.damaged["URL"] || e.lexicalBindingAt("URL", int(ctor.Idx0())) != nil {
-		return none, false
-	}
-	p := e.indexLocalRequests()
-	if p.modified["URL"] || p.modified["URLSearchParams"] {
-		return none, false
-	}
-	input, certain := e.eval(constructor.ArgumentList[0])
-	if !certain || strings.Contains(input, "\\") {
-		return none, false
-	}
-	base, baseCertain := "", false
-	if len(constructor.ArgumentList) == 2 {
-		base, baseCertain = e.eval(constructor.ArgumentList[1])
-		if !baseCertain || strings.Contains(base, "\\") {
+	var id *ast.Identifier
+	constructor, inline := value.(*ast.NewExpression)
+	if !inline {
+		var ok bool
+		id, ok = value.(*ast.Identifier)
+		if !ok {
 			return none, false
 		}
-		parsedBase, err := url.Parse(base)
-		if err != nil || parsedBase.Host == "" || parsedBase.User != nil || (parsedBase.Scheme != "http" && parsedBase.Scheme != "https") {
+		b := e.lexicalBindingAt(id.Name.String(), int(id.Idx0()))
+		if b == nil || e.damaged[id.Name.String()] || b.index >= int(id.Idx0()) {
+			return none, false
+		}
+		constructor, ok = b.init.(*ast.NewExpression)
+		if !ok || e.indexLocalRequests().modified["URLSearchParams"] {
 			return none, false
 		}
 	}
-	raw, known := jsext.ResolveURLConstructor(input, true, base, baseCertain)
-	u, err := url.Parse(raw)
-	if !known || err != nil || u.Host == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") {
+	target, ok := e.requestURLConstructor(constructor)
+	if !ok || id != nil && !target.certain {
 		return none, false
 	}
-	// Keep unsupported WHATWG normalization outside the proven input subset.
-	if u.Host != strings.ToLower(u.Host) || (u.Scheme == "http" && u.Port() == "80") || (u.Scheme == "https" && u.Port() == "443") {
-		return none, false
-	}
-	for _, r := range u.Host {
-		if r > 127 {
+	u := target.url
+	raw := u.String()
+	var steps []*ast.CallExpression
+	if id != nil {
+		steps, ok = e.localBuilderCalls(id, constructor, func(step *ast.CallExpression) *ast.Identifier {
+			member, ok := step.Callee.(*ast.DotExpression)
+			if !ok || (member.Identifier.Name.String() != "set" && member.Identifier.Name.String() != "append") {
+				return nil
+			}
+			params, ok := member.Left.(*ast.DotExpression)
+			if !ok || params.Identifier.Name.String() != "searchParams" {
+				return nil
+			}
+			ref, _ := params.Left.(*ast.Identifier)
+			return ref
+		})
+		if !ok {
 			return none, false
 		}
-	}
-	for _, segment := range strings.Split(u.Path, "/") {
-		if segment == "." || segment == ".." {
-			return none, false
-		}
-	}
-	if u.Path == "" {
-		u.Path = "/"
-	}
-	steps, ok := e.localBuilderCalls(id, constructor, func(step *ast.CallExpression) *ast.Identifier {
-		member, ok := step.Callee.(*ast.DotExpression)
-		if !ok || (member.Identifier.Name.String() != "set" && member.Identifier.Name.String() != "append") {
-			return nil
-		}
-		params, ok := member.Left.(*ast.DotExpression)
-		if !ok || params.Identifier.Name.String() != "searchParams" {
-			return nil
-		}
-		ref, _ := params.Left.(*ast.Identifier)
-		return ref
-	})
-	if !ok {
-		return none, false
 	}
 	if len(steps) == 0 {
-		if strings.ContainsAny(u.RawQuery, " '\"<>`\t\n\r") {
-			return none, false
-		}
-		raw = u.String()
-		return e.urlFetchRequest(call, raw, true, jsext.URLQueryParams(raw))
+		request, ok := e.urlFetchRequest(call, raw, target.certain, jsext.URLQueryParams(raw))
+		if !target.certain {
+			request.Kind = ""
+		} // Path uncertainty is not a query-builder failure.
+		return constructorRequestKind(request, target.kind), ok
 	}
 	var pairs []staticQueryPair
 	for _, part := range strings.Split(u.RawQuery, "&") {
@@ -237,7 +210,8 @@ func (e *extractor) staticURLInput(call *ast.CallExpression) (jsext.Request, boo
 	if len(raw) > 8192 {
 		return none, false
 	}
-	return e.urlFetchRequest(call, raw, allKnown, names)
+	request, ok := e.urlFetchRequest(call, raw, allKnown, names)
+	return constructorRequestKind(request, target.kind), ok
 }
 
 func (e *extractor) urlFetchRequest(call *ast.CallExpression, raw string, allKnown bool, names []string) (jsext.Request, bool) {
@@ -258,4 +232,13 @@ func (e *extractor) urlFetchRequest(call *ast.CallExpression, raw string, allKno
 		request.Kind = base.KindUnresolvedQuery
 	}
 	return request, true
+}
+
+func constructorRequestKind(request jsext.Request, kind string) jsext.Request {
+	if kind == base.KindUnresolvedOrigin {
+		request.Kind, request.Confidence = kind, "clue"
+	} else if request.Kind == "" {
+		request.Kind = kind
+	}
+	return request
 }

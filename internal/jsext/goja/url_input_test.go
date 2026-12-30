@@ -11,6 +11,7 @@ func TestStaticURLInputs(t *testing.T) {
 		name, src, want string
 		template        bool
 	}{
+		{"same origin", `const target=new URL('/api/detail',location.origin);target.searchParams.set('itemId','x');fetch(target);`, "/api/detail?itemId=x", false},
 		{"set", `const target=new URL('https://example.test/api/detail');target.searchParams.set('itemId','item-01');fetch(target);`, "https://example.test/api/detail?itemId=item-01", false},
 		{"root slash", `const target=new URL('https://example.test');target.searchParams.set('itemId','item-01');fetch(target);`, "https://example.test/?itemId=item-01", false},
 		{"relative known base", `const target=new URL('/api/detail','https://example.test/ui/');target.searchParams.set('itemId','item-01');fetch(target);`, "https://example.test/api/detail?itemId=item-01", false},
@@ -52,7 +53,6 @@ func TestUnprovenURLInputsDoNotUseStaleConstructorURL(t *testing.T) {
 		`let target=new URL('https://example.test/api/detail');target=unknown;target.searchParams.set('itemId','x');fetch(target);`,
 		`function send(URL){const target=new URL('https://example.test/api/detail');target.searchParams.set('itemId','x');fetch(target);}`,
 		`function send(fetch){const target=new URL('https://example.test/api/detail');target.searchParams.set('itemId','x');fetch(target);}`,
-		`const target=new URL('/api/detail',location.origin);target.searchParams.set('itemId','x');fetch(target);`,
 		`const target=new URL('https://example.test/api/detail','invalid');target.searchParams.set('itemId','x');fetch(target);`,
 		`const target=new URL('https://example.test/api/detail');target.searchParams.delete('itemId');fetch(target);`,
 		`URL.prototype.searchParams=custom;const target=new URL('https://example.test/api/detail');target.searchParams.set('itemId','x');fetch(target);`,

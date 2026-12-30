@@ -10,6 +10,12 @@ import "net/http"
 // KindUnresolvedQuery preserves query-field evidence without guessing values.
 const KindUnresolvedQuery = "unresolved-query"
 
+// KindDocumentOrigin binds a root-relative constructor target to its page origin.
+const KindDocumentOrigin = "document-origin-request"
+
+// KindUnresolvedOrigin retains a constructor target whose base is unproven.
+const KindUnresolvedOrigin = "unresolved-origin"
+
 // Request 是一个提取到的 URL 候选。Raw 可能是相对路径，需调用方结合上下文解析。
 type Request struct {
 	Raw       string

@@ -1,6 +1,9 @@
 package goja
 
-import "github.com/dop251/goja/ast"
+import (
+	"github.com/dop251/goja/ast"
+	"strings"
+)
 
 // One transient syntax index serves URL, Request and URLSearchParams proofs.
 type localRequestIndex struct {
@@ -29,7 +32,7 @@ func (e *extractor) indexLocalRequests() *localRequestIndex {
 	p.lists[0] = e.program.Body
 	constructors := map[int]bool{}
 	modifyAll := func() {
-		for _, name := range []string{"URL", "Request", "URLSearchParams"} {
+		for _, name := range []string{"URL", "Request", "URLSearchParams", "location"} {
 			p.modified[name] = true
 		}
 	}
@@ -70,29 +73,62 @@ func (e *extractor) indexLocalRequests() *localRequestIndex {
 		case *ast.AssignExpression:
 			if id := rootIdentifier(v.Left); id != nil {
 				if globalObject(id.Name.String()) {
-					modifyAll()
-				} else if localConstructor(id.Name.String()) {
+					if property, known := globalWriteProperty(v.Left); !known {
+						modifyAll()
+					} else if localConstructor(property) || property == "location" {
+						p.modified[property] = true
+					}
+				} else if localConstructor(id.Name.String()) || id.Name.String() == "location" {
 					p.modified[id.Name.String()] = true
+				} else if id.Name.String() == "document" && strings.HasPrefix(expressionPath(v.Left), "document.location") {
+					p.modified["location"] = true
 				}
 			}
-			if m, ok := v.Left.(*ast.DotExpression); ok && localConstructor(m.Identifier.Name.String()) {
+			// A receiver can be an escaped alias of a global object.
+			if m, ok := v.Left.(*ast.DotExpression); ok && (localConstructor(m.Identifier.Name.String()) || m.Identifier.Name.String() == "location") {
 				p.modified[m.Identifier.Name.String()] = true
 			}
 			if m, ok := v.Left.(*ast.BracketExpression); ok {
-				if key, ok := m.Member.(*ast.StringLiteral); ok && localConstructor(key.Value.String()) {
+				if key, ok := m.Member.(*ast.StringLiteral); ok && (localConstructor(key.Value.String()) || key.Value.String() == "location") {
 					p.modified[key.Value.String()] = true
 				}
 			}
 		case *ast.CallExpression:
 			obj, name := calleeOf(v.Callee)
 			if obj == "Object" && (name == "assign" || name == "defineProperty" || name == "defineProperties" || name == "setPrototypeOf") && len(v.ArgumentList) > 0 {
-				if id := rootIdentifier(v.ArgumentList[0]); id != nil && globalObject(id.Name.String()) {
+				if id := rootIdentifier(v.ArgumentList[0]); id != nil && (globalObject(id.Name.String()) || id.Name.String() == "location" || id.Name.String() == "document") {
 					modifyAll()
 				}
 			}
 		}
 	})
 	return p
+}
+
+// Identify the first property below a known global. Unrelated application
+// globals do not replace URL/Request; dynamic global writes remain unproven.
+func globalWriteProperty(value ast.Expression) (string, bool) {
+	for depth := 0; depth < 32; depth++ {
+		switch v := value.(type) {
+		case *ast.DotExpression:
+			if id, ok := v.Left.(*ast.Identifier); ok && globalObject(id.Name.String()) {
+				return v.Identifier.Name.String(), true
+			}
+			value = v.Left
+		case *ast.BracketExpression:
+			if id, ok := v.Left.(*ast.Identifier); ok && globalObject(id.Name.String()) {
+				key, literal := v.Member.(*ast.StringLiteral)
+				if literal {
+					return key.Value.String(), true
+				}
+				return "", false
+			}
+			value = v.Left
+		default:
+			return "", false
+		}
+	}
+	return "", false
 }
 
 // Prove a single straight-line local builder ending at one request argument.

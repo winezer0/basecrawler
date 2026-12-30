@@ -12,6 +12,7 @@ import (
 	"github.com/dop251/goja/ast"
 	"github.com/dop251/goja/token"
 
+	"github.com/winezer0/basecrawler/base"
 	"github.com/winezer0/basecrawler/internal/jsext"
 )
 
@@ -1341,16 +1342,11 @@ func (e *extractor) eval(n ast.Expression) (string, bool) {
 	case *ast.CallExpression:
 		return e.constantCall(v)
 	case *ast.NewExpression:
-		obj, name := calleeOf(v.Callee)
-		if !jsext.IsURLConstructor(obj, name) || len(v.ArgumentList) == 0 {
-			break
+		target, known := e.requestURLConstructor(v)
+		if known && target.kind != base.KindUnresolvedOrigin {
+			return target.url.String(), target.certain
 		}
-		input, inputCertain := e.eval(v.ArgumentList[0])
-		base, baseCertain := "", false
-		if len(v.ArgumentList) > 1 {
-			base, baseCertain = e.eval(v.ArgumentList[1])
-		}
-		return jsext.ResolveURLConstructor(input, inputCertain, base, baseCertain)
+
 	}
 	return "EXPR", false
 }

@@ -666,7 +666,11 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	if doc != nil && t.resourceDepth == 0 {
 		requestBase = baseURL
 	}
-	reqs = resolveDocumentRequestURLs(reqs, requestBase)
+	requestDocument := t.documentURL
+	if requestDocument == nil || doc != nil && t.resourceDepth == 0 {
+		requestDocument = res.URL
+	}
+	reqs = resolveDocumentRequestURLs(reqs, requestBase, requestDocument)
 	c.rememberRouteRequestTemplates(reqs, res.URL, t.referer)
 	reqs = append(reqs, c.rememberObservedRouteRequest(t, res)...)
 	if doc != nil && t.resourceDepth == 0 && t.source != "route-expand" {

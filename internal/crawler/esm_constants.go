@@ -219,7 +219,7 @@ func (c *Crawler) resolveESMContextTasks(state *esmConstantState) []task {
 			if requestBase == nil {
 				requestBase = original.documentURL
 			}
-			certain := resolveDocumentRequestURLs(mod.rows, requestBase)
+			certain := resolveDocumentRequestURLs(mod.rows, requestBase, original.documentURL)
 			depth := original.depth + 1
 			if c.opts.MaxDepth > 0 && depth > c.opts.MaxDepth {
 				continue

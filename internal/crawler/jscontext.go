@@ -12,15 +12,34 @@ import (
 )
 
 // Path-relative client calls use the observed document, not the script/map
-// directory. Root-relative values may come from URL constructors with an unknown
-// origin; do not change their existing origin policy here. Module/map references
-// and explicitly resolved absolute URLs retain their own bases.
-func resolveDocumentRequestURLs(requests []base.Request, documentBase *url.URL) []base.Request {
-	if documentBase == nil {
+// directory. Explicit location.origin constructors bind to the actual document
+// origin, independently of HTML base elements and script/CDN origins. Unknown
+// constructor bases remain clues; module/map resources retain their own bases.
+func resolveDocumentRequestURLs(requests []base.Request, documentBase *url.URL, documents ...*url.URL) []base.Request {
+	document := documentBase
+	if len(documents) > 0 && documents[0] != nil {
+		document = documents[0]
+	}
+	if documentBase == nil && document == nil {
 		return requests
 	}
 	var resolved []base.Request
 	for i, request := range requests {
+		if request.Kind == base.KindDocumentOrigin && document != nil && document.Host != "" && (document.Scheme == "http" || document.Scheme == "https") {
+			reference, err := url.Parse(request.Raw)
+			if err == nil && !reference.IsAbs() && reference.Host == "" {
+				if resolved == nil {
+					resolved = append([]base.Request(nil), requests...)
+				}
+				origin := &url.URL{Scheme: document.Scheme, Host: document.Host}
+				resolved[i].Raw = origin.ResolveReference(reference).String()
+				resolved[i].Kind = ""
+			}
+			continue
+		}
+		if documentBase == nil {
+			continue
+		}
 		if request.Raw == "" || strings.HasPrefix(request.Raw, "/") ||
 			request.Evidence != "request-call" || request.Confidence == "template" ||
 			!strings.HasPrefix(request.Source, "js-ast:") && request.Source != "sourcemap:content" {
