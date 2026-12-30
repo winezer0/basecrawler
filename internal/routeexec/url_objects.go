@@ -8,24 +8,34 @@ import (
 )
 
 func installURLParser(vm *goja.Runtime) {
-	_ = vm.Set("__parseHTTPURL", func(call goja.FunctionCall) goja.Value {
+	_ = vm.Set("__parseRuntimeURL", func(call goja.FunctionCall) goja.Value {
 		raw := call.Argument(0).String()
 		if len(raw) > 8192 {
 			panic(vm.NewTypeError("URL exceeds execution limit"))
 		}
 		u, err := url.Parse(raw)
+		authority := err == nil && strings.HasPrefix(strings.ToLower(raw), strings.ToLower(u.Scheme)+"://")
 		if err == nil && !goja.IsUndefined(call.Argument(1)) {
+			relative := u.Scheme == ""
 			parent, e := url.Parse(call.Argument(1).String())
 			if e != nil {
 				err = e
 			} else {
 				u = parent.ResolveReference(u)
+				if relative {
+					authority = strings.HasPrefix(strings.ToLower(call.Argument(1).String()), strings.ToLower(parent.Scheme)+"://")
+				}
 			}
 		}
-		if err != nil || u == nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
-			panic(vm.NewTypeError("unsupported HTTP URL"))
+		if err != nil || u == nil || u.Scheme == "" || u.User != nil {
+			panic(vm.NewTypeError("unsupported URL"))
 		}
-		if u.Path == "" {
+		u.Scheme = strings.ToLower(u.Scheme)
+		http := u.Scheme == "http" || u.Scheme == "https"
+		if http && u.Host == "" || !http && (!authority || u.Opaque != "" || u.Scheme == "file" || u.Scheme == "ftp" || u.Scheme == "ws" || u.Scheme == "wss") {
+			panic(vm.NewTypeError("unsupported URL"))
+		}
+		if http && u.Path == "" {
 			u.Path = "/"
 		}
 		search, hash := "", ""
@@ -35,7 +45,12 @@ func installURLParser(vm *goja.Runtime) {
 		if u.Fragment != "" {
 			hash = "#" + u.EscapedFragment()
 		}
-		return vm.ToValue(map[string]string{"href": u.String(), "origin": u.Scheme + "://" + u.Host, "protocol": u.Scheme + ":", "host": u.Host, "hostname": u.Hostname(), "port": u.Port(), "pathname": u.EscapedPath(), "search": search, "hash": hash})
+		href, origin := u.String(), u.Scheme+"://"+u.Host
+		if !http {
+			// Non-special hierarchical schemes have opaque origins, even with a host.
+			href, origin = u.Scheme+"://"+u.Host+u.EscapedPath()+search+hash, "null"
+		}
+		return vm.ToValue(map[string]string{"href": href, "origin": origin, "protocol": u.Scheme + ":", "host": u.Host, "hostname": u.Hostname(), "port": u.Port(), "pathname": u.EscapedPath(), "search": search, "hash": hash})
 	})
 	_ = vm.Set("__queryEncode", func(s string) string {
 		return strings.ReplaceAll(strings.ReplaceAll(url.QueryEscape(s), "~", "%7E"), "%2A", "*")
@@ -49,8 +64,8 @@ func installURLParser(vm *goja.Runtime) {
 	})
 }
 
-// A bounded HTTP URL subset for reached application request construction.
-// Unsupported schemes/credentials fail explicitly rather than fabricate a URL.
+// A bounded URL subset for application initialization and request construction.
+// Network admission remains HTTP-only; unsupported URL forms fail explicitly.
 const urlObjectsSrc = `
 globalThis.URLSearchParams = class URLSearchParams {
   constructor(input) {
@@ -82,7 +97,7 @@ globalThis.URL = class URL {
   constructor(input,base) {
     var baseURL=base===undefined?undefined:
       (base!==null&&(typeof base==="object"||typeof base==="function")&&"href" in base?String(base.href):String(base));
-    this.__state=__parseHTTPURL(String(input),baseURL);
+    this.__state=__parseRuntimeURL(String(input),baseURL);
     this.__params=new URLSearchParams(this.__state.search);
     this.__params.__change=text=>this.__set("search",text?"?"+text:"");
   }
@@ -95,7 +110,7 @@ globalThis.URL = class URL {
       if(key==="pathname")n.pathname=value[0]==="/"?value:"/"+value;
       raw=n.protocol+"//"+n.host+n.pathname+n.search+n.hash;
     }
-    this.__state=__parseHTTPURL(raw);this.__params.__read(this.__state.search);
+    this.__state=__parseRuntimeURL(raw);this.__params.__read(this.__state.search);
   }
   get searchParams() {return this.__params;}
   toString() {return this.__state.href;}
