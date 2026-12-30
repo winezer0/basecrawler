@@ -231,6 +231,7 @@ func (c *Crawler) expandDataContext(reqs []base.Request, resource *url.URL, refe
 	}
 	c.mu.Lock()
 	contexts := append([]*url.URL(nil), c.routeContexts...)
+	document := c.moduleTasks[resource.String()].documentURL
 	c.mu.Unlock()
 	if u, err := url.Parse(referer); err == nil && u.Host == resource.Host {
 		contexts = append(contexts, u)
@@ -266,7 +267,10 @@ func (c *Crawler) expandDataContext(reqs []base.Request, resource *url.URL, refe
 			values := map[string]struct{}{}
 			if (r.Method == "" || r.Method == "GET") && slot >= 2 && parts[slot-1] != "" && parts[slot-1] != "EXPR" {
 				for _, page := range contexts {
-					if !strings.EqualFold(page.Host, resource.Host) {
+					// CDN imports keep their resource origin, while document-owned
+					// request targets may use that document's observed route values.
+					ownedRequest := requestPath && sameOrigin(u, document) && sameOrigin(page, document)
+					if !strings.EqualFold(page.Host, resource.Host) && !ownedRequest {
 						continue
 					}
 					p := strings.Split(page.Path, "/")

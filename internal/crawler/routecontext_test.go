@@ -1,8 +1,13 @@
 package crawler
 
 import (
+	"context"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"regexp"
+	"sync"
 	"testing"
 
 	"github.com/winezer0/basecrawler/base"
@@ -262,5 +267,110 @@ func TestObservedSiblingRequestBindingRejectsAmbiguousValues(t *testing.T) {
 	got := c.expandDataContext(append([]base.Request{template}, peers...), resource, "")
 	if len(got) != 3 {
 		t.Fatalf("ambiguous sibling values were expanded: %+v", got)
+	}
+}
+
+func TestCDNRequestTemplateRequiresOwnedDocumentOrigin(t *testing.T) {
+	for _, tc := range []struct {
+		name, owner, target, method, evidence string
+		pages                                 []string
+		want                                  string
+	}{
+		{"owned document", "https://shop.test/view/", "https://shop.test/api/items/EXPR", "GET", "request-call", []string{"https://shop.test/view/items/public-31"}, "https://shop.test/api/items/public-31"},
+		{"no document", "", "https://shop.test/api/items/EXPR", "GET", "request-call", []string{"https://shop.test/view/items/public-31"}, ""},
+		{"other document", "https://other.test/view/", "https://shop.test/api/items/EXPR", "GET", "request-call", []string{"https://shop.test/view/items/public-31"}, ""},
+		{"other API origin", "https://shop.test/view/", "https://api.test/api/items/EXPR", "GET", "request-call", []string{"https://shop.test/view/items/public-31"}, ""},
+		{"foreign page", "https://shop.test/view/", "https://shop.test/api/items/EXPR", "GET", "request-call", []string{"https://other.test/view/items/public-31"}, ""},
+		{"scheme mismatch", "https://shop.test/view/", "http://shop.test/api/items/EXPR", "GET", "request-call", []string{"https://shop.test/view/items/public-31"}, ""},
+		{"port mismatch", "https://shop.test/view/", "https://shop.test:8443/api/items/EXPR", "GET", "request-call", []string{"https://shop.test/view/items/public-31"}, ""},
+		{"ambiguous values", "https://shop.test/view/", "https://shop.test/api/items/EXPR", "GET", "request-call", []string{"https://shop.test/view/items/public-31", "https://shop.test/view/items/public-32"}, ""},
+		{"anchor mismatch", "https://shop.test/view/", "https://shop.test/api/items/EXPR", "GET", "request-call", []string{"https://shop.test/view/users/public-31"}, ""},
+		{"literal only", "https://shop.test/view/", "https://shop.test/api/items/EXPR", "GET", "literal", []string{"https://shop.test/view/items/public-31"}, ""},
+		{"write method", "https://shop.test/view/", "https://shop.test/api/items/EXPR", "POST", "request-call", []string{"https://shop.test/view/items/public-31"}, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			c, err := New(DefaultOptions())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer c.Close()
+			resource, _ := url.Parse("https://static.test/assets/detail.js")
+			if tc.owner != "" {
+				document, _ := url.Parse(tc.owner)
+				c.moduleTasks = map[string]task{resource.String(): {url: resource, documentURL: document}}
+			}
+			for _, raw := range tc.pages {
+				page, _ := url.Parse(raw)
+				c.rememberRouteContext(page)
+			}
+			request := base.Request{Raw: tc.target, Method: tc.method, Evidence: tc.evidence, Confidence: "template"}
+			got := c.expandDataContext([]base.Request{request}, resource, "")
+			if tc.want == "" {
+				if len(got) != 1 {
+					t.Fatalf("unproven binding: %+v", got)
+				}
+			} else if len(got) != 2 || got[1].Raw != tc.want || got[1].Source != "js:route-context" {
+				t.Fatalf("document-owned route not bound: got=%+v want=%s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestCDNModuleRequestBindsFetchedPageValueEndToEnd(t *testing.T) {
+	var mu sync.Mutex
+	hits := map[string]int{}
+	count := func(key string) {
+		mu.Lock()
+		hits[key]++
+		mu.Unlock()
+	}
+	cdn := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count("cdn " + r.Method + " " + r.URL.Path)
+		if r.URL.Path != "/assets/detail.js" {
+			t.Errorf("request escaped the owning document: %s", r.URL)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/javascript")
+		fmt.Fprint(w, `const component={setup(){const id=window.location.pathname.split('/').at(-1);onMounted(()=>fetch(new URL('/api/items/'+id,window.location.origin)))}};export default component;`)
+	}))
+	defer cdn.Close()
+	page := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		count("page " + r.Method + " " + r.URL.Path)
+		switch r.URL.Path {
+		case "/", "/view/items/visible-17":
+			w.Header().Set("Content-Type", "text/html")
+			fmt.Fprintf(w, `<html><a href="/view/items/visible-17">Item</a><script type="module" src="%s/assets/detail.js"></script></html>`, cdn.URL)
+		case "/api/items/visible-17":
+			w.Header().Set("Content-Type", "application/json")
+			fmt.Fprint(w, `{"id":"visible-17"}`)
+		default:
+			t.Errorf("unproven page or API request: %s", r.URL)
+			http.NotFound(w, r)
+		}
+	}))
+	defer page.Close()
+	opts := testNoProbeOptions()
+	opts.Scope, opts.ScopeRegex = ScopeRegex, regexp.MustCompile("^("+regexp.QuoteMeta(page.URL)+"|"+regexp.QuoteMeta(cdn.URL)+")/")
+	opts.Concurrency, opts.MaxDepth, opts.MaxURLs = 1, 3, 20
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.JSEngine = JSEngineGoja
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	results, err := c.Crawl(context.Background(), page.URL+"/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, result := range results {
+		found = found || result.URL == page.URL+"/api/items/visible-17" && result.Method == "GET" && result.StatusCode == 200
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if !found || hits["page GET /api/items/visible-17"] == 0 || len(hits) != 4 {
+		t.Fatalf("missing actual document-bound API or unexpected request: found=%v hits=%v", found, hits)
 	}
 }
