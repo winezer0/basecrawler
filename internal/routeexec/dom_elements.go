@@ -78,18 +78,18 @@ class DOMDocument extends DOMNode {
   get head(){var root=this.documentElement;return root?root.children.find(n=>n.localName==="head")||null:null;}
   get body(){var root=this.documentElement;return root?root.children.find(n=>n.localName==="body")||null:null;}
   get doctype(){return this.childNodes.find(n=>n.nodeType===10)||null;}
-  get defaultView(){return window;}
-  get location(){return location;}
+  get defaultView(){return this.__isTemplateOwnerDocument?null:window;}
+  get location(){return this.__isTemplateOwnerDocument?null:location;}
   get activeElement(){return this.body;}
   get title(){var node=this.querySelector("title");return node?node.textContent:"";}
   get scripts(){return this.getElementsByTagName("script");}
   get links(){return this.querySelectorAll("a[href],area[href]");}
-  get currentScript(){return __classicScriptContext.CurrentScript();}
+  get currentScript(){return this.__isTemplateOwnerDocument?null:__classicScriptContext.CurrentScript();}
   createElement(name){name=String(name);if(!/^[A-Za-z][\w.-]*$/.test(name))throw new Error("InvalidCharacterError");return this.createElementNS("http://www.w3.org/1999/xhtml",name.toLowerCase());}
   createElementNS(namespace,name){return __createNamespacedElement(this,namespace,name);}
   createTextNode(data){return new DOMText(String(data),this);}
   createComment(data){return new DOMCharacterData(8,String(data),this);}
-  createDocumentFragment(){return new DOMNode(11,"#document-fragment",this);}
+  createDocumentFragment(){return new DOMDocumentFragment(this);}
   getElementById(id){id=String(id);var stack=this.childNodes.slice();while(stack.length){var n=stack.shift();if(n.nodeType===1&&n.id===id)return n;stack.unshift.apply(stack,n.childNodes);}return null;}
   getElementsByName(name){name=String(name);var out=[],stack=this.childNodes.slice();while(stack.length){var n=stack.shift();if(n.nodeType===1&&n.getAttribute("name")===name)out.push(n);stack.unshift.apply(stack,n.childNodes);}return __domList(out);}
   querySelector(selector){return __domQuery(this,selector,true);}
@@ -104,7 +104,7 @@ function __domSerialize(node){
   if(node.nodeType===8)return "<!--"+node.data+"-->";if(node.nodeType===10)return "<!DOCTYPE "+node.nodeName+">";
   if(node.nodeType!==1)return node.childNodes.map(__domSerialize).join("");
   var qualified=(node.prefix?node.prefix+":":"")+node.localName,out="<"+qualified;for(const name of node.getAttributeNames())out+=" "+name+'="'+escape(node.getAttribute(name),true)+'"';out+=">";
-  if(!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/.test(node.localName))out+=node.childNodes.map(__domSerialize).join("")+"</"+qualified+">";return out;
+  if(!/^(area|base|br|col|embed|hr|img|input|link|meta|param|source|track|wbr)$/.test(node.localName))out+=(node instanceof DOMTemplateElement?node.content:node).childNodes.map(__domSerialize).join("")+"</"+qualified+">";return out;
 }
 `
 
@@ -112,13 +112,15 @@ const domSnapshotSrc = `
 function __domMaterialize(records,document,root){
   var nodes=[];
   for(const record of records){
-    var node;
+    var node,parent=record.parent>=0?nodes[record.parent]:null;
+    if(parent instanceof DOMTemplateElement)parent=parent.content;
+    var owner=parent?(parent.nodeType===9?parent:parent.ownerDocument):document;
     if(record.type===9)node=root;
-    else if(record.type===1){var ns=record.namespace==="svg"?"http://www.w3.org/2000/svg":record.namespace==="math"?"http://www.w3.org/1998/Math/MathML":"http://www.w3.org/1999/xhtml";node=document.createElementNS(ns,record.name);for(const key of Object.keys(record.attrs||{}))node.__attrs[key]=record.attrs[key];}
-    else if(record.type===3)node=document.createTextNode(record.data||"");
-    else if(record.type===8)node=document.createComment(record.data||"");
-    else node=new DOMNode(record.type,record.name,document);
-    nodes.push(node);if(record.parent>=0){node.parentNode=nodes[record.parent];node.parentNode.childNodes.push(node);}
+    else if(record.type===1){var ns=record.namespace==="svg"?"http://www.w3.org/2000/svg":record.namespace==="math"?"http://www.w3.org/1998/Math/MathML":"http://www.w3.org/1999/xhtml";node=owner.createElementNS(ns,record.name);for(const key of Object.keys(record.attrs||{}))node.__attrs[key]=record.attrs[key];}
+    else if(record.type===3)node=owner.createTextNode(record.data||"");
+    else if(record.type===8)node=owner.createComment(record.data||"");
+    else node=new DOMNode(record.type,record.name,owner);
+    nodes.push(node);if(parent){node.parentNode=parent;parent.childNodes.push(node);}
   }return root;
 }
 var __snapshotRecords=JSON.parse(__documentSnapshotJSON);
@@ -130,8 +132,11 @@ if(!__observedDocumentBase){var __baseElement=__observedDOMDocument.querySelecto
 globalThis.document=window.document=self.document=__observedDOMDocument;
 globalThis.Node=window.Node=DOMNode;globalThis.Element=window.Element=DOMElement;globalThis.HTMLElement=window.HTMLElement=DOMHTMLElement;
 globalThis.SVGElement=window.SVGElement=DOMSVGElement;globalThis.SVGGraphicsElement=window.SVGGraphicsElement=DOMSVGGraphicsElement;globalThis.SVGSVGElement=window.SVGSVGElement=DOMSVGSVGElement;globalThis.SVGAnimatedString=window.SVGAnimatedString=DOMSVGAnimatedString;
+globalThis.SVGAElement=window.SVGAElement=DOMSVGAElement;
 globalThis.Document=window.Document=DOMDocument;globalThis.Text=window.Text=DOMText;
 globalThis.HTMLIFrameElement=window.HTMLIFrameElement=DOMIFrameElement;
+globalThis.HTMLTemplateElement=window.HTMLTemplateElement=DOMTemplateElement;
+globalThis.DocumentFragment=window.DocumentFragment=DOMDocumentFragment;
 globalThis.ShadowRoot=window.ShadowRoot=DOMShadowRoot;
 Object.assign(DOMNode,{ELEMENT_NODE:1,TEXT_NODE:3,COMMENT_NODE:8,DOCUMENT_NODE:9,DOCUMENT_TYPE_NODE:10,DOCUMENT_FRAGMENT_NODE:11});
 __snapshotRecords=null;__documentSnapshotJSON=null;

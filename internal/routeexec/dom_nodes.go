@@ -35,24 +35,20 @@ class DOMNode extends EventTarget {
   appendChild(node){return this.insertBefore(node,null);}
   insertBefore(node,reference){
     __domMutation();if(!(node instanceof DOMNode)||node.nodeType===9||node.contains(this))throw new Error("HierarchyRequestError");
-    if(node instanceof DOMShadowRoot)throw new Error("HierarchyRequestError");for(var ancestor=this;ancestor;ancestor=ancestor.parentNode||ancestor.host)if(ancestor===node)throw new Error("HierarchyRequestError");
+    if(node instanceof DOMShadowRoot)throw new Error("HierarchyRequestError");for(var ancestor=this;ancestor;ancestor=ancestor.parentNode||ancestor.host||ancestor.__templateHost)if(ancestor===node)throw new Error("HierarchyRequestError");
     if(reference!==null&&reference.parentNode!==this)throw new Error("NotFoundError");if(node===reference)return node;
     if(node.nodeType===11){for(const child of node.childNodes.slice())this.insertBefore(child,reference);return node;}
     if(node.parentNode)node.parentNode.removeChild(node);
     var owner=this.nodeType===9?this:this.ownerDocument;
-    function adopt(n){n.ownerDocument=owner;for(const child of n.childNodes)adopt(child);}adopt(node);
+    __domAdopt(node,owner);
     node.parentNode=this;this.childNodes.splice(reference===null?this.childNodes.length:this.childNodes.indexOf(reference),0,node);if(typeof __queueMutation==="function")__queueMutation({type:"childList",target:this,addedNodes:__domList([node]),removedNodes:__domList([]),previousSibling:node.previousSibling,nextSibling:node.nextSibling,attributeName:null,attributeNamespace:null,oldValue:null});return node;
   }
   removeChild(node){__domMutation();var i=this.childNodes.indexOf(node);if(i<0)throw new Error("NotFoundError");var previous=node.previousSibling,next=node.nextSibling;this.childNodes.splice(i,1);node.parentNode=null;if(typeof __queueMutation==="function")__queueMutation({type:"childList",target:this,addedNodes:__domList([]),removedNodes:__domList([node]),previousSibling:previous,nextSibling:next,attributeName:null,attributeNamespace:null,oldValue:null});return node;}
   replaceChild(node,old){if(node===old)return old;this.insertBefore(node,old);return this.removeChild(old);}
   remove(){if(this.parentNode)this.parentNode.removeChild(this);}
   append(){for(const value of arguments)this.appendChild(value instanceof DOMNode?value:this.ownerDocument.createTextNode(String(value)));}
-  cloneNode(deep){
-    var copy=this.nodeType===1?this.ownerDocument.createElementNS(this.namespaceURI,(this.prefix?this.prefix+":":"")+this.localName):this.nodeType===3?this.ownerDocument.createTextNode(this.data):this.nodeType===8?this.ownerDocument.createComment(this.data):this.nodeType===11?this.ownerDocument.createDocumentFragment():null;
-    if(!copy)return __domUnsupported("cloneNode:"+this.nodeType);
-    if(this.nodeType===1)for(const key of Object.keys(this.__attrs))copy.setAttribute(key,this.__attrs[key]);
-    if(deep)for(const child of this.childNodes)copy.appendChild(child.cloneNode(true));return copy;
-  }
+  cloneNode(deep){return __domClone(this,!!deep,this.ownerDocument);}
+
 }
 class DOMCharacterData extends DOMNode {
   constructor(type,data,owner){super(type,type===3?"#text":"#comment",owner);this.__data=String(data);}

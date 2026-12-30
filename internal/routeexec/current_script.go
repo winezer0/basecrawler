@@ -42,6 +42,9 @@ func observedClassicScriptNodes(vm *goja.Runtime, doc *html.Node) (map[*html.Nod
 	index := 0
 	var visit func(*html.Node) error
 	visit = func(node *html.Node) error {
+		if node.Type == html.ElementNode && node.Data == "template" && node.Namespace == "" {
+			return nil
+		}
 		if node.Type == html.ElementNode && node.Data == "script" {
 			value := list.Get(strconv.Itoa(index))
 			index++
