@@ -12,13 +12,33 @@ import (
 )
 
 func TestConditionalGETProbeFlags(t *testing.T) {
-	defaults, err := parseArgs([]string{"-u", "https://example.test"}, &bytes.Buffer{})
-	if err != nil || defaults.Opts.ProbeConditionalGET || defaults.Opts.MaxConditionalGETProbes != 10 {
-		t.Fatalf("unexpected defaults: cfg=%+v err=%v", defaults, err)
+	library := basecrawler.DefaultOptions()
+	if !library.ProbeConditionalGET || library.MaxConditionalGETProbes != 2 {
+		t.Fatalf("unexpected library defaults: %+v", library)
 	}
-	cfg, err := parseArgs([]string{"-u", "https://example.test", "--probe-conditional-get", "--conditional-get-max", "2"}, &bytes.Buffer{})
-	if err != nil || !cfg.Opts.ProbeConditionalGET || cfg.Opts.MaxConditionalGETProbes != 2 {
-		t.Fatalf("unexpected probe options: cfg=%+v err=%v", cfg, err)
+	for _, tc := range []struct {
+		name    string
+		args    []string
+		enabled bool
+		budget  int
+	}{
+		{"default", nil, true, 2},
+		{"explicit enable", []string{"--probe-conditional-get"}, true, 2},
+		{"explicit disable", []string{"--no-probe-conditional-get"}, false, 2},
+		{"false value", []string{"--probe-conditional-get=false"}, false, 2},
+		{"custom budget", []string{"--conditional-get-max", "7"}, true, 7},
+		{"disabled custom budget", []string{"--no-probe-conditional-get", "--conditional-get-max", "7"}, false, 7},
+		{"independent of testfill", []string{"--no-testfill"}, true, 2},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := parseArgs(append([]string{"-u", "https://example.test"}, tc.args...), &bytes.Buffer{})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Opts.ProbeConditionalGET != tc.enabled || cfg.Opts.MaxConditionalGETProbes != tc.budget {
+				t.Fatalf("unexpected probe options: enabled=%v budget=%d", cfg.Opts.ProbeConditionalGET, cfg.Opts.MaxConditionalGETProbes)
+			}
+		})
 	}
 	for _, budget := range []string{"0", "-1"} {
 		if _, err := parseArgs([]string{"-u", "https://example.test", "--probe-conditional-get", "--conditional-get-max", budget}, &bytes.Buffer{}); err == nil {
@@ -88,6 +108,8 @@ func TestParseArgsDefaults(t *testing.T) {
 		{"Scope", o.Scope, basecrawler.ScopeSubdomain},
 		{"FollowRobots", o.FollowRobots, true},
 		{"FollowRobotsDisallow", o.FollowRobotsDisallow, true},
+		{"ProbeConditionalGET", o.ProbeConditionalGET, true},
+		{"MaxConditionalGETProbes", o.MaxConditionalGETProbes, 2},
 		{"FollowSitemap", o.FollowSitemap, true},
 		{"FollowLLMS", o.FollowLLMS, true},
 		{"ExtractJS", o.ExtractJS, true},

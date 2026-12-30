@@ -130,8 +130,8 @@ type Options struct {
 	FollowSitemap           bool             // Fetch and recursively parse sitemap files.
 	FollowLLMS              bool             // Fetch official llms.txt indexes and collect documentation routes.
 	FollowFormActions       bool             // Fetch non-GET form action URLs using GET semantics.
-	ProbeConditionalGET     bool             // Probe complete conditional request-call GETs; off by default.
-	MaxConditionalGETProbes int              // Maximum unique probe URLs admitted per crawl; must be positive when enabled.
+	ProbeConditionalGET     bool             // Probe complete conditional request-call GETs; enabled by DefaultOptions.
+	MaxConditionalGETProbes int              // Maximum unique probe URLs admitted per crawl; default 2, positive when enabled.
 	RouteExpand             bool             // Probe concrete paths derived from frontend route templates.
 	MaxRouteExpand          int              // Maximum route templates expanded per crawl.
 	FuzzPaths               bool             // Probe the built-in path dictionary for each origin.

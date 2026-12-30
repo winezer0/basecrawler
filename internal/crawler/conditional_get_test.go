@@ -13,8 +13,16 @@ import (
 )
 
 func TestConditionalGETProbeFromPageJavaScript(t *testing.T) {
-	for _, enabled := range []bool{false, true} {
-		t.Run(fmt.Sprint(enabled), func(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		override bool
+		enabled  bool
+	}{
+		{"default", false, true},
+		{"disabled", true, false},
+		{"enabled", true, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
 			var mu sync.Mutex
 			hits := map[string]int{}
 			foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -55,12 +63,17 @@ func TestConditionalGETProbeFromPageJavaScript(t *testing.T) {
 				}
 			}))
 			defer server.Close()
-			opts := testNoProbeOptions()
+			// Exercise production conditional defaults, disabling unrelated probes.
+			opts := DefaultOptions()
+			opts.FuzzPaths, opts.ProbeOpenAPI, opts.RouteExpand = false, false, false
+			opts.FollowRobotsDisallow = false
 			opts.Scope, opts.Concurrency, opts.MaxURLs = ScopeSameHost, 1, 30
 			opts.MaxDepth, opts.MaxResourceDepth = 2, 8
 			opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
 			opts.JSEngine = JSEngineGoja
-			opts.ProbeConditionalGET, opts.MaxConditionalGETProbes = enabled, 2
+			if tc.override {
+				opts.ProbeConditionalGET = tc.enabled
+			}
 			c, err := New(opts)
 			if err != nil {
 				t.Fatal(err)
@@ -71,7 +84,7 @@ func TestConditionalGETProbeFromPageJavaScript(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := map[string]int{"GET /": 1, "GET /app.js": 1}
-			if enabled {
+			if tc.enabled {
 				want["GET /api/catalog"], want["GET /api/redirect"], want["GET /api/items/known"] = 1, 1, 1
 			}
 			mu.Lock()
@@ -94,10 +107,10 @@ func TestConditionalGETProbeFromPageJavaScript(t *testing.T) {
 					result.Evidence == conditionalGETProbeSource && result.Conditional
 			}
 			wantQuota := 0
-			if enabled {
+			if tc.enabled {
 				wantQuota = 2
 			}
-			if !clue || probe != enabled || c.conditionalGETProbes != wantQuota {
+			if !clue || probe != tc.enabled || c.conditionalGETProbes != wantQuota {
 				t.Fatalf("parser-to-probe provenance or quota incorrect: clue=%v probe=%v quota=%d", clue, probe, c.conditionalGETProbes)
 			}
 		})
@@ -146,7 +159,7 @@ func TestConditionalGETProbeChain(t *testing.T) {
 			}
 			if !enabled {
 				if len(counts) != 0 || len(results) == 0 {
-					t.Fatalf("default must retain clue without requests: hits=%v results=%+v", counts, results)
+					t.Fatalf("disabled probes must retain clue without requests: hits=%v results=%+v", counts, results)
 				}
 				return
 			}

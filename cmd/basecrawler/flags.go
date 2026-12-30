@@ -130,8 +130,8 @@ type cliSpec struct {
 	NoRobots            bool          `kong:"name=no-robots,group='Active actions',help=do not read robots.txt"`
 	NoRobotsDisallow    bool          `kong:"name=no-robots-disallow,group='Active actions',help='do not enqueue robots.txt Disallow paths (enabled by default)'"`
 	FollowFormActions   bool          `kong:"name=follow-form-actions,group='Active actions',help='enqueue non-GET form actions for an extra GET fetch (off by default)'"`
-	ProbeConditionalGET bool          `kong:"name=probe-conditional-get,group='Active actions',help='probe complete conditional GET call targets (off by default; not observed browser calls)'"`
-	ConditionalGETMax   int           `kong:"name=conditional-get-max,group='Active actions',default=10,help='maximum unique conditional GET probe URLs admitted per crawl (positive)'"`
+	ProbeConditionalGET bool          `kong:"name=probe-conditional-get,group='Active actions',default=true,negatable,help='probe complete conditional GET call targets (enabled by default; not observed browser calls)'"`
+	ConditionalGETMax   int           `kong:"name=conditional-get-max,group='Active actions',default=2,help='maximum unique conditional GET probe URLs admitted per crawl (positive)'"`
 	NoSitemap           bool          `kong:"name=no-sitemap,group='Active actions',help=do not read sitemap.xml"`
 	NoLLMS              bool          `kong:"name=no-llms,group='Active actions',help=do not read llms.txt documentation indexes"`
 	NoJS                bool          `kong:"name=no-js,help=disable JS/CSS endpoint extraction"`

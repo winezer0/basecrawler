@@ -743,13 +743,16 @@ string-array 沙箱在 `internal/deobfexec`，bundle 执行兜底在
   不生成未知参数值。`--no-testfill`、`--no-fuzz` 不会连带关闭路由探测，
   只比较有公开证据的发现结果时需另加 `--no-route-expand`。生成探测的
   `source=route-expand` 与响应状态应保留，不能把探测 404 算作有效实体。
-- 条件请求默认只保留线索。显式启用 `--probe-conditional-get` 可探测完整、
-  有 request-call 依据的条件 GET；`--conditional-get-max` 限制每次采集
-  准入的独立探测 URL 数（默认 10，必须为正），仍共用全局请求、深度、时间
+- 条件 GET 探测默认开启，仅探测完整、有 request-call 依据的条件 GET；
+  `--no-probe-conditional-get` 可关闭并仅保留线索，`--probe-conditional-get`
+  仍可显式开启。CLI 与 Go 库 `DefaultOptions()` 使用相同默认策略；
+  库调用方可将 `ProbeConditionalGET` 设为 `false` 关闭。
+  `--conditional-get-max` 限制每次采集准入的独立探测 URL 数（默认 2，必须为正），
+  仍共用全局请求、深度、时间
   及响应大小预算。该上限不是重定向/重试或后续响应链接的独立 wire 请求上限。
   未知或缺失参数值、模板、POST/body、越界目标及明显风险路径不准入；沿探测
   响应继续发现的请求和重定向仍检查范围与风险词表。词表不能证明任意 GET
-  没有副作用，该模式需要使用者明确启用，不受 TestFill 是否开启影响。
+  没有副作用；需要避免条件探测时应显式关闭，不受 TestFill 是否开启影响。
   原条件线索保留；探测响应使用 `source/evidence=conditional-get-probe`，
   仍带 `conditional=true`，不升级成浏览器调用或原始 body 证据。
 - 完整的 JSON URL 引用在请求深度边界仍可报告为 `status=0`、
@@ -931,7 +934,7 @@ Next 独立矩阵 7/7、上下文矩阵 5/5 通过；835 个 Nuxt 冻结非请�
 
 结果和发现事件另有可选 `static_request_body` 字段：普通 fetch 的直接字面 options 中，JSON 文本或内置 `JSON.stringify` 的完整字面 JSON 可保留为静态契约。对象以规范化 JSON 输出，键顺序和转义不保证与运行时序列化逐字节相同；该字段不表示分支已经执行，不会自动授权 POST，也不会作为已观察 body 重放。动态字段、对象别名、自定义 stringify/replacer、getter、spread 和有副作用的 options 不生成该字段，原方法、参数名及 URL 线索仍保留。单体上限 64 KiB，每次 JS 提取累计 256 KiB，深度最多 12、单体最多 1024 个字面值节点；超出时只省略静态 body，不补值。
 
-普通静态请求入队与可选条件探测共用目标完整性检查。路径中的 `{id}` 及编码变体保留为 template 证据，不直接发送；具体 URL 中合法的编码 JSON query 保留。`--probe-conditional-get` 默认仍关闭，响应体默认仍为 2 MiB；没有新增本地文件 CLI。
+普通静态请求入队与条件 GET 探测共用目标完整性检查。路径中的 `{id}` 及编码变体保留为 template 证据，不直接发送；具体 URL 中合法的编码 JSON query 保留。条件 GET 探测默认开启、每次采集最多准入 2 个独立探测 URL，可用 `--no-probe-conditional-get` 关闭；响应体默认仍为 2 MiB，没有新增本地文件 CLI。
 
 URL 构造器的 fetch 内联形式与局部变量形式共用解析规则，支持明确的 `location.origin`、`window/globalThis/self/document.location.origin`。变量沿用单块、单次使用及有界 searchParams.set/append 检查；对象逃逸、别名或不支持的修改不使用旧地址。页面中的同源目标按实际页面 origin 绑定，独立于 CDN 脚本地址与 HTML base；单独以 HTTP 脚本为入口时以该入口作为逻辑来源，不声称观测到浏览器页面。未知基址只保留 clue，标记 `kind: unresolved-origin`，不进入条件探测或主动填充。相对地址缺少基址、无效基址及不支持的 WHATWG 归一化不会被补成可请求地址。
 

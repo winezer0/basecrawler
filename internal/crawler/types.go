@@ -118,6 +118,7 @@ type Options struct {
 	// 可打开，用于发现 action 页面背后的链接。CLI: --follow-form-actions。
 	FollowFormActions bool
 	// ProbeConditionalGET admits bounded probes of complete conditional GET calls.
+	// DefaultOptions enables it with at most two unique probe targets per crawl.
 	// It does not assert that a branch or browser interaction was executed.
 	ProbeConditionalGET     bool
 	MaxConditionalGETProbes int
@@ -264,7 +265,8 @@ func DefaultOptions() *Options {
 		FollowRobots:            true,
 		FollowRobotsDisallow:    true,
 		FollowFormActions:       false,
-		MaxConditionalGETProbes: 10,
+		ProbeConditionalGET:     true,
+		MaxConditionalGETProbes: 2,
 		AllowUnsafeSend:         true,
 		FollowSitemap:           true,
 		FollowLLMS:              true,
