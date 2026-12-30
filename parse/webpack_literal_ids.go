@@ -276,6 +276,39 @@ func (tl *tokenList) webpackLiteralChunks(templates []webpackLiteralTemplate) []
 	if !valid {
 		return nil
 	}
+	bindings, valid := tl.webpackBindings(nodes, templates)
+	if !valid {
+		return nil
+	}
+	proofs := webpackLoaders(nodes)
+	var out []Chunk
+	for b := range bindings {
+		proof := proofs[b]
+		if !webpackUsableRuntime(b, proof) {
+			continue
+		}
+		expr := b.templates[0]
+		expr.keys = b.ids
+		for _, chunk := range expr.render(b.paths[0]) {
+			if strings.HasSuffix(chunk.Path, ".js") || strings.HasSuffix(chunk.Path, ".mjs") {
+				chunk.Source = "webpack.literal-id"
+				out = append(out, chunk)
+			}
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
+	if len(out) > 256 {
+		tl.truncated = true
+		out = out[:256]
+	}
+	return out
+}
+
+func webpackUsableRuntime(b *webpackBinding, proof *webpackLoaderProof) bool {
+	return !b.invalid && b.declarations == 1 && b.loaders == 1 && len(b.paths) == 1 && len(b.templates) == 1 && proof != nil && !proof.invalid && (proof.direct || b.handlerTables == 1 && proof.delegates && proof.indirect)
+}
+
+func (tl *tokenList) webpackBindings(nodes []webpackScopedNode, templates []webpackLiteralTemplate) (map[*webpackBinding]bool, bool) {
 	byStart := map[int]chunkExpr{}
 	for _, t := range templates {
 		byStart[t.start] = t.expression
@@ -286,7 +319,7 @@ func (tl *tokenList) webpackLiteralChunks(templates []webpackLiteralTemplate) []
 		switch n := item.node.(type) {
 		case *ast.AssignExpression:
 			if _, pattern := n.Left.(ast.Pattern); pattern {
-				return nil
+				return nil, false
 			}
 			if bracket, ok := n.Left.(*ast.BracketExpression); ok {
 				if owner, key := webpackMember(bracket.Left); owner != nil && key == "f" {
@@ -364,7 +397,20 @@ func (tl *tokenList) webpackLiteralChunks(templates []webpackLiteralTemplate) []
 			case *ast.ArrayPattern, *ast.ObjectPattern:
 				if n.Initializer != nil {
 					if _, simple := n.Initializer.(*ast.Identifier); !simple {
-						return nil
+						// Webpack's deferred queue destructures queue[index]. Any
+						// owner of such an access becomes ineligible as a runtime;
+						// unrelated queue locals need not invalidate the script.
+						access, indexed := n.Initializer.(*ast.BracketExpression)
+						if !indexed {
+							return nil, false
+						}
+						owner, named := access.Left.(*ast.Identifier)
+						if !named {
+							return nil, false
+						}
+						if b := s.resolve(owner); b != nil {
+							b.invalid = true
+						}
 					}
 				}
 			}
@@ -394,7 +440,7 @@ func (tl *tokenList) webpackLiteralChunks(templates []webpackLiteralTemplate) []
 			}
 		case *ast.CallExpression:
 			if id, ok := n.Callee.(*ast.Identifier); ok && id.Name.String() == "eval" {
-				return nil
+				return nil, false
 			}
 			id, member := webpackMember(n.Callee)
 			if id != nil {
@@ -422,26 +468,5 @@ func (tl *tokenList) webpackLiteralChunks(templates []webpackLiteralTemplate) []
 			}
 		}
 	}
-	proofs := webpackLoaders(nodes)
-	var out []Chunk
-	for b := range bindings {
-		proof := proofs[b]
-		if b.invalid || b.declarations != 1 || b.loaders != 1 || len(b.paths) != 1 || len(b.templates) != 1 || proof == nil || proof.invalid || !(proof.direct || b.handlerTables == 1 && proof.delegates && proof.indirect) {
-			continue
-		}
-		expr := b.templates[0]
-		expr.keys = b.ids
-		for _, chunk := range expr.render(b.paths[0]) {
-			if strings.HasSuffix(chunk.Path, ".js") || strings.HasSuffix(chunk.Path, ".mjs") {
-				chunk.Source = "webpack.literal-id"
-				out = append(out, chunk)
-			}
-		}
-	}
-	sort.Slice(out, func(i, j int) bool { return out[i].Path < out[j].Path })
-	if len(out) > 256 {
-		tl.truncated = true
-		out = out[:256]
-	}
-	return out
+	return bindings, true
 }

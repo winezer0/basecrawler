@@ -172,6 +172,14 @@ CSS URL（包括带查询参数的 `.css` 路径）会进入 discovery 记录，
   `bundle_scan_limit` 报告不完整。经过预处理/eval 解包而改变的源码不使用此关联，
   以免解包丢失绑定边界；原 hash 表恢复保持原行为。分离 runtime 的 Next.js 等场景
   仍需独立的运行时关联证据，本能力不解决异步顺序或截断。
+  对同页仅含外部经典 `defer` 脚本的页面，可进一步关联分离 runtime：要求唯一且
+  匹配的注册全局、模块表安装与调用关系，以及注册工厂参数中明确的加载 ID。
+  不按变量名或文件名配对；未分析脚本、注册冲突、跨页缓存、async、inline、eval、
+  截断或缺失响应不参与关联。复用已下载模块缓存，每页只分析一次；AST 不常驻。
+  单源 2 MiB/100000 节点，每页最多 32 个脚本、合计 8 MiB，每源最多 32 个 runtime、
+  32 个注册关系及 256 个资源；触限报告 `webpack_deferred_limit`。新来源为
+  `chunk:webpack.deferred-id`，沿用现有范围、后缀、深度和请求预算，结果字段不变。
+  默认响应上限仍是 2 MiB；Next.js async/eval 运行时仍不属于此能力的验收范围。
 - **前端路由表**：括号栈先收集对象帧与 `children` 父子关系，扫完后递归算路径，
   不依赖 AST，对压缩与 ESM 产物一致有效。兄弟键覆盖 vue-router
   （component/children/redirect/alias/meta/name）、react-router（element/loader）、
@@ -746,8 +754,9 @@ string-array 沙箱在 `internal/deobfexec`，bundle 执行兜底在
   仍带 `conditional=true`，不升级成浏览器调用或原始 body 证据。
 - 完整的 JSON URL 引用在请求深度边界仍可报告为 `status=0`、
   `confidence=clue`；这表示已发现，既不表示已请求，也不绕过深度限制。
-- webpack 执行产出的数字 chunk ID 只有在同一 body 静态扫到 `u` 函数表时才能
-  对齐文件名；否则只保留编号、不入队。
+- webpack 执行产出的数字 chunk ID 仍需静态文件名证据才能入队；同一完整脚本的
+  明确 ID 或符合上述严格关联条件的同页 defer 脚本可补齐 mapless 文件名。
+  无法证明归属的跨脚本编号继续保留边界。
 - `safety` 是关键字词表，不是语义理解：改了名字的删除接口、非幂等 GET、
   crawler 的正常 GET 导航（如 `/logout` 链接）都不在拦截范围内。它只作用于
   testfill 发送，不阻止爬取导航。hidden 值默认占位符化，每接口默认最多 3 条不同用例，全局发送预算默认不限。

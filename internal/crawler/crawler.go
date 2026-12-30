@@ -67,6 +67,8 @@ type Crawler struct {
 	modulePageEntries          map[string]bool
 	moduleDocumentEntries      map[string]string
 	moduleDocumentScripts      map[string]map[string]bool
+	moduleDeferredScripts      map[string][]string
+	moduleDeferredDone         map[string]bool
 	moduleBytes                int
 	moduleRevision             uint64
 	moduleInputRevision        map[string]uint64
@@ -1012,6 +1014,9 @@ func (c *Crawler) extractRouteGraph(body []byte, source string) []base.Request {
 		}
 	}
 
+	if pageEntry {
+		res.Chunks = append(res.Chunks, c.deferredWebpackChunks(source)...)
+	}
 	out := append([]base.Request(nil), res.Requests...)
 	for _, ch := range res.Chunks {
 		if ch.Path == "" {

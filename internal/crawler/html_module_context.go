@@ -99,4 +99,12 @@ func (c *Crawler) rememberHTMLModuleEntry(doc *html.Node, res *fetcher.Response,
 	c.modulePageEntries[key] = true
 	c.moduleDocumentEntries[res.URL.String()] = key
 	c.moduleDocumentScripts[res.URL.String()] = seen
+	if classicEntry {
+		if ordered := c.observedDeferredScripts(doc, baseURL); len(ordered) > 1 {
+			if c.moduleDeferredScripts == nil {
+				c.moduleDeferredScripts = map[string][]string{}
+			}
+			c.moduleDeferredScripts[key] = ordered
+		}
+	}
 }
