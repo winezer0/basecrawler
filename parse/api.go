@@ -94,5 +94,6 @@ func ParseBundle(src []byte, opts Options) BundleResult {
 	if !opts.ChunkRecover {
 		return BundleResult{}
 	}
-	return parseBundle([]byte(prepareJS(string(src), opts)))
+	prepared := prepareJS(string(src), opts)
+	return parseBundleWithLiteralIDs([]byte(prepared), prepared == string(src))
 }

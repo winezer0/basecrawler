@@ -11,7 +11,7 @@ type BundleResult struct {
 	Routes []Route
 	// Requests are captured network/navigation calls from bounded execution.
 	Requests []base.Request
-	// Truncated 表示源码超过词法上限，后半部分没有参与扫描，
+	// Truncated 表示词法扫描或有界 chunk 恢复触及上限，
 	// 因此 Chunks/Routes 可能不完整。调用方应当据此提示用户，
 	// 而不是把「没找到」当成「不存在」。
 	Truncated bool
@@ -27,10 +27,15 @@ func (r BundleResult) Empty() bool {
 // 纯静态：不执行任何代码，对 ESM / Vite 产物同样有效。
 // 输入应当是 JS 文件内容（内联脚本也可以）。
 func parseBundle(src []byte) BundleResult {
+	return parseBundleWithLiteralIDs(src, true)
+}
+
+func parseBundleWithLiteralIDs(src []byte, literalIDs bool) BundleResult {
 	if len(src) == 0 {
 		return BundleResult{}
 	}
 	tl := lexAll(src)
+	tl.literalIDsDisabled = !literalIDs
 
 	var res BundleResult
 	publicPath := tl.webpackPublicPath()

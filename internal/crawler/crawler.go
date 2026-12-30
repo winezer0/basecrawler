@@ -908,7 +908,7 @@ func mergeExecResult(dst *routeexec2.Result, src routeexec2.Result) {
 }
 
 // errBundleTruncated 表示打包产物超出词法扫描上限，结果可能不完整。
-var errBundleTruncated = errors.New("打包产物超过词法扫描上限，chunk/route 结果可能不完整")
+var errBundleTruncated = errors.New("打包产物超过静态恢复预算，chunk/route 结果可能不完整")
 
 // extractRouteGraph 从打包产物里恢复「静态链接看不见」的两类目标：
 // 懒加载 chunk 文件与前端路由表。

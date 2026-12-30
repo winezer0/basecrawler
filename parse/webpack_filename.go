@@ -40,6 +40,11 @@ type filenameParser struct {
 // parseWebpackFilename recognizes pure filename expressions, never executes JS
 // and never substitutes an unknown identifier with a chunk ID.
 func (tl *tokenList) parseWebpackFilename(start, end int) (chunkExpr, bool) {
+	expr, ok := tl.parseWebpackFilenameExpr(start, end)
+	return expr, ok && len(expr.keys) > 0
+}
+
+func (tl *tokenList) parseWebpackFilenameExpr(start, end int) (chunkExpr, bool) {
 	param := ""
 	if tl.identIs(start, "function") {
 		start++
@@ -73,7 +78,7 @@ func (tl *tokenList) parseWebpackFilename(start, end int) (chunkExpr, bool) {
 	}
 	p := filenameParser{tl: tl, pos: start, end: end, param: param, keys: map[string]bool{}}
 	parts, ok := p.expression()
-	if !ok || p.pos != end+1 || len(p.keys) == 0 {
+	if !ok || p.pos != end+1 {
 		return chunkExpr{}, false
 	}
 	stringValue := false

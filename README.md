@@ -163,6 +163,15 @@ CSS URL（包括带查询参数的 `.css` 路径）会进入 discovery 记录，
   `o.u = e => "chunk-" + e + "." + {101:"a1b2c3"}[e] + ".js"` 这类写法里，
   文件名里的 `e` 与查表下标的 `e` 是同一个变量，必须按**同一个 key** 对齐，
   否则会拼出 `chunk-101.d4e5f6.js` 这种不存在的组合。
+  没有查找表的 `r.u=id=>"chunks/"+id+".js"`，可用同一完整脚本、同一词法绑定下
+  `r.e("catalog")` / `r.e(7)` 的明确 ID 补齐；要求唯一的字面 publicPath、纯文件名函数，
+  以及加载器中 publicPath 与文件名函数的明确关系。支持压缩产物和 webpack 的 e→f
+  委托加载，不执行代码、不枚举未知 ID，不跨脚本拼接运行时。未知值、遮蔽、别名、
+  改写及无法确认的加载契约跳过。新恢复来源为 `chunk:webpack.literal-id`，结果字段不变。
+  此路径限 2 MiB 源码、100000 个 AST 节点、每源 256 个资源；触限沿用
+  `bundle_scan_limit` 报告不完整。经过预处理/eval 解包而改变的源码不使用此关联，
+  以免解包丢失绑定边界；原 hash 表恢复保持原行为。分离 runtime 的 Next.js 等场景
+  仍需独立的运行时关联证据，本能力不解决异步顺序或截断。
 - **前端路由表**：括号栈先收集对象帧与 `children` 父子关系，扫完后递归算路径，
   不依赖 AST，对压缩与 ESM 产物一致有效。兄弟键覆盖 vue-router
   （component/children/redirect/alias/meta/name）、react-router（element/loader）、

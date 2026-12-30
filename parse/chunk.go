@@ -23,6 +23,9 @@ type tokenList struct {
 	// truncated 表示 token 数量触到了上限，后面的源码没有被扫描。
 	// 必须往上报：否则调用方只会看到「没找到清单」，而不知道是被截断了。
 	truncated bool
+	// Decoding eval carriers can erase lexical binding boundaries. Mapless
+	// runtime association is restricted to an unchanged complete source.
+	literalIDsDisabled bool
 }
 
 func lexAll(src []byte) *tokenList {
@@ -178,6 +181,7 @@ func (tl *tokenList) webpackPublicPath() string {
 // 拆开单独替换会产出 `chunk-101.d4e5f6.js` 这种非法组合。
 func (tl *tokenList) webpackChunks(publicPath string) []Chunk {
 	var out []Chunk
+	var literalTemplates []webpackLiteralTemplate
 	for i := 0; i+2 < len(tl.toks); i++ {
 		// 形如 . u = function / . u = ( / . u = e =>
 		if !tl.identIs(i, "u") {
@@ -192,12 +196,20 @@ func (tl *tokenList) webpackChunks(publicPath string) []Chunk {
 		}
 		expr, ok := tl.parseChunkExpr(rhsStart, rhsEnd)
 		if !ok {
+			if i >= 2 && tl.kind(i-2) == TokIdent {
+				if raw, valid := tl.parseWebpackFilenameExpr(rhsStart, rhsEnd); valid && len(raw.keys) == 0 {
+					literalTemplates = append(literalTemplates, webpackLiteralTemplate{start: int(tl.toks[i-2].Start), expression: raw})
+				}
+			}
 			continue
 		}
 		for _, c := range expr.render(publicPath) {
 			c.Source = "webpack.u"
 			out = append(out, c)
 		}
+	}
+	if len(literalTemplates) != 0 && !tl.literalIDsDisabled {
+		out = append(out, tl.webpackLiteralChunks(literalTemplates)...)
 	}
 	return out
 }
