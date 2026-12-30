@@ -65,6 +65,8 @@ func TestWebpackLiteralChunkRejectsUnprovenContracts(t *testing.T) {
 		`var r={};r.p="/a/";r.u=x=>x+".js";r.f={};r.f.j=x=>r.p+r.u(x);r.f.other=x=>{};r.e=x=>r.f.other(x);r.e("wrong");`,
 		`var r={};r.p="/a/";r.u=x=>x+".js";r.f={};r.f.j=x=>r.p+r.u(x);r.e=x=>r.f.j(x);r.f={};r.e("wrong");`,
 		`var r={};r.p="/a/";r.u=x=>x+".js";r.f={};r.f.j=x=>r.p+r.u(x);r.e=x=>r.f.j(x);var f=r.f;f.j=other;r.e("wrong");`,
+		`function r(){r.p="/changed/"}r.p="/a/";r.u=x=>x+".js";r.e=x=>r.p+r.u(x);r();r.e("wrong");`,
+		`var r=function self(){self.p="/changed/"};r.p="/a/";r.u=x=>x+".js";r.e=x=>r.p+r.u(x);r();r.e("wrong");`,
 	} {
 		if got := literalChunkPaths(source); len(got) != 0 {
 			t.Errorf("unproven source emitted %v: %s", got, source)

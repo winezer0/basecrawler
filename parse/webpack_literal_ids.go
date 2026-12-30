@@ -97,6 +97,7 @@ func webpackNodes(program *ast.Program) ([]webpackScopedNode, bool, bool) {
 	root := &webpackScope{function: true, names: map[string]*webpackBinding{}}
 	var nodes []webpackScopedNode
 	seen := map[ast.Node]bool{}
+	declarations := map[*ast.FunctionLiteral]bool{}
 	valid := true
 	limited := false
 	var walk func(reflect.Value, *webpackScope)
@@ -129,6 +130,7 @@ func webpackNodes(program *ast.Program) ([]webpackScopedNode, bool, bool) {
 					valid = false
 					return
 				case *ast.FunctionDeclaration:
+					declarations[n.Function] = true
 					if n.Function.Name != nil {
 						valid = scope.declare(n.Function.Name)
 					}
@@ -137,7 +139,7 @@ func webpackNodes(program *ast.Program) ([]webpackScopedNode, bool, bool) {
 					var params *ast.ParameterList
 					if fn, ok := n.(*ast.FunctionLiteral); ok {
 						params = fn.ParameterList
-						if fn.Name != nil {
+						if fn.Name != nil && !declarations[fn] {
 							valid = scope.declare(fn.Name)
 						}
 					} else {
@@ -344,6 +346,15 @@ func (tl *tokenList) webpackLiteralChunks(templates []webpackLiteralTemplate) []
 				}
 			}
 		case *ast.Binding:
+			// A named function expression has a second binding for the same
+			// function object. Do not merge it with an outer variable's runtime.
+			if fn, ok := n.Initializer.(*ast.FunctionLiteral); ok && fn.Name != nil {
+				if id, ok := n.Target.(*ast.Identifier); ok {
+					if b := s.resolve(id); b != nil {
+						b.invalid = true
+					}
+				}
+			}
 			if id, key := webpackMember(n.Initializer); id != nil && key == "f" {
 				if b := s.resolve(id); b != nil {
 					b.invalid = true
