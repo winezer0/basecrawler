@@ -80,10 +80,10 @@ customElements.define('later-widget',Later);if(detached.shadowRoot)throw Error('
 	}
 }
 
-func TestCustomElementShadowStylesStayExplicit(t *testing.T) {
+func TestCustomElementShadowStylesHideControls(t *testing.T) {
 	src := []byte(`export const routes=[];customElements.define('styled-widget',class extends HTMLElement{constructor(){super();const root=this.attachShadow({mode:'open'});root.innerHTML='<style>button{display:none}</style><button>Run</button>';root.querySelector('button').addEventListener('click',()=>fetch('/must-not-send'));}});`)
 	got, err := ExtractByExec(src, ExecOptions{DocumentURL: "https://example.test/", DocumentHTML: []byte(`<body><styled-widget></styled-widget></body>`), ExploreInteractions: true})
-	if err == nil || len(got.Requests) != 0 {
+	if err != nil || len(got.Requests) != 0 {
 		t.Fatalf("result=%+v err=%v", got, err)
 	}
 }

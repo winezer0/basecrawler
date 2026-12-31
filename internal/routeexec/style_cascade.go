@@ -2,23 +2,40 @@ package routeexec
 
 const computedStyleSrc = `
 var __styleSignature=null,__styleRules=[],__styleReads=0,__styleRuleIndex=new Map(),__stylePreparedVersion=-1,__styleResolved=new WeakMap();
+var __styleScopes=new WeakMap(),__styleNextScope=1;
+function __styleScopeID(root){if(root===document)return 0;if(!__styleScopes.has(root))__styleScopes.set(root,__styleNextScope++);return __styleScopes.get(root);}
 var __styleInitial={"font-family":"serif","font-size":"16px","font-weight":"normal","font-style":"normal","line-height":"normal","white-space":"normal","font-kerning":"auto","font-variant-ligatures":"normal","letter-spacing":"normal","word-spacing":"normal","text-transform":"none","animation-name":"none","animation-duration":"0s","animation-delay":"0s","animation-fill-mode":"none","animation-direction":"normal","animation-play-state":"running","animation-timing-function":"ease","animation-iteration-count":"1",visibility:"visible","pointer-events":"auto",direction:"ltr",position:"static",opacity:"1","z-index":"auto",overflow:"visible","overflow-x":"visible","overflow-y":"visible",transform:"none","scrollbar-gutter":"auto","scroll-behavior":"auto"};
 function __styleName(name){return name.startsWith("--")?name:name.replace(/[A-Z]/g,c=>"-"+c.toLowerCase());}
 function __stylePrepare(){
  if(__stylePreparedVersion===__domMutations)return;
- var sheets=[],signature=[];
- for(const node of document.querySelectorAll("style,link")){
+ var sheets=[],signature=[],roots=[],stack=[document];
+ while(stack.length){var current=stack.pop();if(current.nodeType===9||current instanceof DOMShadowRoot)roots.push(current);if(current.__shadowRoot)stack.push(current.__shadowRoot);for(const child of current.childNodes)stack.push(child);}
+ for(const root of roots)for(const node of root.querySelectorAll("style,link")){
   if(node.localName==="link"&&(!node.rel.toLowerCase().split(/\s+/).includes("stylesheet")||node.hasAttribute("disabled")))continue;
   var media=node.getAttribute("media")||"";if(media&&!matchMedia(media).matches)continue;
   var source=node.localName==="link"?node.href:"",body=node.localName==="style"?node.textContent:"";
-  signature.push(source,body);sheets.push([body,source]);
+  signature.push(__styleScopeID(root),source,body);sheets.push([body,source,root]);
  }
  signature=JSON.stringify(signature);if(signature===__styleSignature){__stylePreparedVersion=__domMutations;return;}
  __resetObservedStyles();var rules=[];
- for(const sheet of sheets)for(const rule of JSON.parse(__parseObservedStyle(sheet[0],sheet[1]))||[]){rules.push(rule);}
+ for(const sheet of sheets)for(const rule of JSON.parse(__parseObservedStyle(sheet[0],sheet[1],__styleScopeID(sheet[2])))||[]){rule.scope=sheet[2];rules.push(rule);}
  for(var index=0;index<rules.length;index++){rules[index].compiled=null;rules[index].index=index;rules[index].matches=new WeakMap();}
  __styleRuleIndex=new Map();for(const rule of rules)for(const name of new Set(rule.declarations.map(d=>d.name))){if(!__styleRuleIndex.has(name))__styleRuleIndex.set(name,[]);__styleRuleIndex.get(name).push(rule);}
  __styleRules=rules;__styleSignature=signature;__stylePreparedVersion=__domMutations;
+}
+function __styleScopeGuard(node){
+ for(var ancestor=node;ancestor;ancestor=__flatParent(ancestor)){
+  var root=ancestor.getRootNode();
+  if(root.adoptedStyleSheets&&root.adoptedStyleSheets.length||ancestor.__shadowRoot&&ancestor.__shadowRoot.adoptedStyleSheets&&ancestor.__shadowRoot.adoptedStyleSheets.length)__cssFail('adopted shadow stylesheets');
+ }
+}
+function __styleRuleApplies(rule,node){
+ if(rule.scope===node.getRootNode())return true;
+ if(rule.scope instanceof DOMShadowRoot){
+  if(rule.scope.host===node&&/:host(?:\b|\()/i.test(rule.selector))__cssFail('shadow host selector');
+  var slot=__slotFor(node);if(slot&&slot.getRootNode()===rule.scope&&/::slotted\(/i.test(rule.selector))__cssFail('shadow slotted selector');
+ }
+ return false;
 }
 function __styleLayerCompare(a,b){a=a||[];b=b||[];for(var i=0;i<Math.max(a.length,b.length);i++){var left=i<a.length?a[i]:100000,right=i<b.length?b[i]:100000;if(left!==right)return left-right;}return 0;}
 function __styleWins(a,b){
@@ -34,7 +51,8 @@ function __styleResolve(node,name,trail,specified){
  var cache=__styleResolved.get(node);if(!cache||cache.version!==__domMutations){cache={version:__domMutations,values:new Map()};__styleResolved.set(node,cache);}var key=(specified?"specified:":"computed:")+name;if(cache.values.has(key))return cache.values.get(key);var value=__styleResolveUncached(node,name,trail,specified);cache.values.set(key,value);return value;
 }
 function __styleResolveUncached(node,name,trail,specified){
- if(name.startsWith("--")&&__registeredStyleProperty(name))__cssFail("registered custom property "+name);
+ __styleScopeGuard(node);
+ if(name.startsWith("--")&&__registeredStyleProperty(name,__styleScopeID(node.getRootNode())))__cssFail("registered custom property "+name);
  if(++__styleReads>100000)__cssFail("read limit");if(trail.length>64)__cssFail("variable/inheritance recursion limit");
  var key=node.__styleId||(node.__styleId=++__styleNodeId),token=key+":"+name;if(trail.includes(token))return null;trail=trail.concat(token);
  var winner=null,order=0;
@@ -45,6 +63,7 @@ function __styleResolveUncached(node,name,trail,specified){
  }
  var selected=new Set();for(const property of __styleShorthands(name))for(const rule of __styleRuleIndex.get(property)||[])selected.add(rule);
  for(const rule of Array.from(selected).sort((a,b)=>a.index-b.index)){
+  if(!__styleRuleApplies(rule,node))continue;
   if(!rule.declarations.some(d=>__styleRelevant(d,name)))continue;
   var conditions=(rule.media||[]).map(query=>__styleMediaCondition(query));if(conditions.some(condition=>condition.known&&!condition.matches))continue;
   if(!rule.compiled)rule.compiled=__cssSelector(rule.selector);
@@ -137,10 +156,7 @@ function __styleAnimation(value,name){
 }
 globalThis.getComputedStyle=window.getComputedStyle=function(node,pseudo){
  if(!(node instanceof DOMElement))throw new TypeError("getComputedStyle requires an Element");
- for(var ancestor=node;ancestor;ancestor=__flatParent(ancestor))if(ancestor.getRootNode() instanceof DOMShadowRoot){
-  var root=ancestor.getRootNode();
-  if(root.querySelector('style,link[rel=stylesheet]')||root.adoptedStyleSheets&&root.adoptedStyleSheets.length||document.querySelector('style,link[rel=stylesheet]')||document.adoptedStyleSheets&&document.adoptedStyleSheets.length)__cssFail("shadow style scope");
- }
+ __styleScopeGuard(node);
  if(pseudo)__cssFail("pseudo-element computed style "+pseudo);
  function read(name){__stylePrepare();return __styleResolve(node,__styleName(String(name)),[])||"";}
  return new Proxy({getPropertyValue:read,getPropertyPriority:()=>"",item:()=>"",cssText:""},{get:function(target,key){if(key in target)return target[key];if(typeof key!=="string")return undefined;if(key==="then")return undefined;return read(key);},set:function(){throw new TypeError("computed style is read-only");}});

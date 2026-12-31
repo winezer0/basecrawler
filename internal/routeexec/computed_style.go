@@ -23,8 +23,8 @@ func installComputedStyle(vm *goja.Runtime, opts ExecOptions) error {
 	})
 	// Parsing stays inside the VM deadline and is bounded separately by bytes,
 	// nodes, rules and CSS recursion. No generic object supplies missing values.
-	parser := &styleParser{layers: map[string]int{}}
-	bytes := 0
+	parsers := map[int64]*styleParser{}
+	bytes, steps, rules := 0, 0, 0
 	missingDependency := false
 	excludedDependency, deferredInteraction := false, false
 	excludedSource := ""
@@ -39,10 +39,25 @@ func installComputedStyle(vm *goja.Runtime, opts ExecOptions) error {
 		excludedDependency, deferredInteraction = false, true
 		return true
 	})
-	_ = vm.Set("__registeredStyleProperty", func(name string) bool { return parser.registered[name] })
-	_ = vm.Set("__resetObservedStyles", func() { parser = &styleParser{layers: map[string]int{}}; bytes = 0 })
+	_ = vm.Set("__registeredStyleProperty", func(name string, scope int64) bool {
+		parser := parsers[scope]
+		return parser != nil && parser.registered[name]
+	})
+	_ = vm.Set("__resetObservedStyles", func() {
+		parsers = map[int64]*styleParser{}
+		bytes, steps, rules = 0, 0, 0
+	})
 	_ = vm.Set("__parseObservedStyle", func(call goja.FunctionCall) goja.Value {
 		body, source := call.Argument(0).String(), call.Argument(1).String()
+		scope := call.Argument(2).ToInteger()
+		parser := parsers[scope]
+		if parser == nil {
+			if len(parsers) >= 20000 {
+				panic(vm.NewTypeError("CSS scope limit"))
+			}
+			parser = &styleParser{layers: map[string]int{}}
+			parsers[scope] = parser
+		}
 		if source != "" {
 			content, ok := opts.Stylesheets[source]
 			if !ok {
@@ -76,8 +91,14 @@ func installComputedStyle(vm *goja.Runtime, opts ExecOptions) error {
 			panic(vm.NewTypeError(err.Error()))
 		}
 		before := len(parser.rules)
+		beforeSteps := parser.steps
 		if err := parser.parse(body, "", nil, nil, nil, "", 0); err != nil {
 			panic(vm.NewTypeError(err.Error()))
+		}
+		steps += parser.steps - beforeSteps
+		rules += len(parser.rules) - before
+		if steps > 40000 || rules > 20000 {
+			panic(vm.NewTypeError("CSS rule limit"))
 		}
 		encoded, err := json.Marshal(parser.rules[before:])
 		if err != nil {
