@@ -63,6 +63,8 @@ func TestJQueryWrapperRejectsUnprovenFlow(t *testing.T) {
 		`function load(value){value&&$.get('/service/list',{page:value});}load(false);`,
 		`function load(value){return;$.get('/service/list',{page:value});}load(4);`,
 		`function load(value){eval('value=9');$.get('/service/list',{page:value});}load(4);`,
+		`let cursor=4;function load(value){$.get('/service/list',{page:value});}window.addEventListener('scroll',()=>{if(document.documentElement.scrollHeight-innerHeight<=scrollY){cursor++;load(cursor);}});`,
+		`let cursor=4;function load(value){$.get('/service/list',{page:value});}$.getJSON('/state').done(data=>{if(data.has_next){cursor++;load(cursor);}});`,
 	} {
 		rows, err := Extract([]byte(src))
 		if err != nil {
