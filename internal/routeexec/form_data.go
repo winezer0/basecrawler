@@ -3,18 +3,43 @@ package routeexec
 // Read observed successful text controls only. Unsupported control semantics
 // fail explicitly rather than fabricate a body. Construction never submits.
 const formDataSrc = `
+function __formOwner(node){
+ const id=node.getAttribute("form");
+ if(id===null)return node.closest("form");
+ const owner=id?node.ownerDocument.getElementById(id):null;
+ return owner&&owner.localName==="form"?owner:null;
+}
+function __formControlDisabled(node){
+ if(node.disabled)return true;
+ for(let ancestor=node.parentElement;ancestor;ancestor=ancestor.parentElement){
+  if(ancestor.localName!=="fieldset"||!ancestor.hasAttribute("disabled"))continue;
+  const legend=ancestor.children.find(child=>child.localName==="legend");
+  if(!legend||!legend.contains(node))return true;
+ }
+ return false;
+}
+function __isFormSubmitter(node){
+ if(!node||typeof node.getAttribute!=="function")return false;
+ const type=String(node.getAttribute("type")||"").toLowerCase();
+ return node.localName==="button"?type!=="button"&&type!=="reset":node.localName==="input"&&(type==="submit"||type==="image");
+}
 globalThis.FormData=class FormData {
- constructor(form){
+ constructor(form,submitter){
   this.__pairs=[];this.__bytes=0;
   if(form===undefined)return;
   if(!form||form.localName!=="form")throw new TypeError("FormData requires a form");
+  if(submitter!=null){
+   if(!__isFormSubmitter(submitter))throw new TypeError("FormData requires a submit button");
+   if(__formOwner(submitter)!==form){const error=new Error("FormData submitter belongs to another form");error.name="NotFoundError";throw error;}
+   if(submitter.localName==="input"&&String(submitter.type).toLowerCase()==="image")throw new TypeError("FormData image coordinates unsupported");
+  }
   for(const node of form.ownerDocument.querySelectorAll("input,textarea,select,button")){
-   const owner=node.getAttribute("form");
-   if(owner!==null ? (!form.id||owner!==form.id) : node.closest("form")!==form)continue;
-   if(node.disabled||!node.name)continue;
-   if(node.closest("fieldset[disabled]"))throw new TypeError("disabled fieldset FormData semantics unsupported");
+   if(__formOwner(node)!==form||__formControlDisabled(node)||!node.name)continue;
    const type=(node.type||"text").toLowerCase();
-   if(node.localName==="button"||["submit","button","reset","image"].includes(type))continue;
+   if(node.localName==="button"||["submit","button","reset","image"].includes(type)){
+    if(node===submitter)this.append(node.name,node.value);
+    continue;
+   }
    if(["checkbox","radio"].includes(type)&&!node.checked)continue;
    if(type==="file"||node.localName==="select"||node.hasAttribute("dirname"))throw new TypeError("FormData control semantics unsupported");
    let value=node.value;

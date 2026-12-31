@@ -12,16 +12,14 @@ function __captureNativeForm(form,submitter){
  if(method==="POST"&&encoding&&String(encoding).toLowerCase()!=="application/x-www-form-urlencoded"){unsupported("unsupported encoding");return;}
  if(submitter.localName==="input"&&String(submitter.getAttribute("type")).toLowerCase()==="image"){unsupported("image coordinates unavailable");return;}
  for(var node of form.ownerDocument.querySelectorAll("input,textarea,select")){
-  var owner=node.getAttribute("form");if(owner!==null?(!form.id||owner!==form.id):node.closest("form")!==form)continue;
-  if(node.disabled)continue;
+  if(__formOwner(node)!==form||__formControlDisabled(node))continue;
   if(node.hasAttribute("required")||node.hasAttribute("pattern")||node.hasAttribute("minlength")||node.hasAttribute("maxlength")||
      node.localName==="input"&&!["text","hidden","password","search","tel","checkbox","radio","button","submit","reset"].includes(String(node.type||"text").toLowerCase())){
    unsupported("unverified constraint or control semantics");return;
   }
  }
  var pairs;
- try{pairs=Array.from(new FormData(form).entries());}catch(error){unsupported(String(error));return;}
- if(submitter.getAttribute("name"))pairs.push([submitter.getAttribute("name"),submitter.getAttribute("value")||""]);
+ try{pairs=Array.from(new FormData(form,submitter).entries());}catch(error){unsupported(String(error));return;}
  var normalize=value=>String(value).replace(/\r\n|\r|\n/g,"\r\n");
  var body=new URLSearchParams(pairs.map(pair=>[normalize(pair[0]),normalize(pair[1])])).toString();
  if(body.length>65536){unsupported("form body limit");return;}

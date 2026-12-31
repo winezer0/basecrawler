@@ -51,3 +51,18 @@ func TestFormDataSuccessfulControls(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+func TestFormDataSubmitterAndOwnerValidation(t *testing.T) {
+	source := []byte(`export const routes=[];
+const form=document.getElementById("first"),send=document.getElementById("send");
+const wanted=[["send","yes"],["q","blue"]];
+if(JSON.stringify([...new FormData(form,send)])!==JSON.stringify(wanted))throw Error("submitter order");
+for(const [id,name] of [["other","NotFoundError"],["empty","NotFoundError"],["text","TypeError"]]){
+ let failed=false;try{new FormData(form,document.getElementById(id));}catch(error){failed=error.name===name;}
+ if(!failed)throw Error("invalid submitter "+id);
+}`)
+	_, err := ExtractByExec(source, ExecOptions{DocumentURL: "https://example.test/", DocumentHTML: []byte(`<form id="first"><button id="send" name="send" value="yes">Go</button><input id="text" name="q" value="blue"><button id="empty" form="">None</button></form><form id="second"><button id="other">Other</button></form>`)})
+	if err != nil {
+		t.Fatal(err)
+	}
+}

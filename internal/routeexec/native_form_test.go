@@ -1,9 +1,68 @@
 package routeexec
 
 import (
+	"encoding/json"
+	"net/url"
+	"os"
+	"reflect"
 	"strings"
 	"testing"
 )
+
+func TestNativeFormBrowserBoundaries(t *testing.T) {
+	type request struct {
+		Target string `json:"target"`
+		Method string `json:"method"`
+		Body   string `json:"body"`
+	}
+	var cases []struct {
+		Name, HTML, Script string
+		Want               []request
+	}
+	data, err := os.ReadFile("testdata/native_form_boundaries.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(data, &cases); err != nil {
+		t.Fatal(err)
+	}
+	var records []map[string]any
+	for _, tc := range cases {
+		t.Run(tc.Name, func(t *testing.T) {
+			got, err := ExtractByExec([]byte("export const routes=[];"+tc.Script), ExecOptions{
+				DocumentURL: "https://example.test/page?old=1", DocumentHTML: []byte(tc.HTML), ExploreInteractions: true,
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			actual := []request{}
+			for _, r := range got.Requests {
+				u, err := url.Parse(r.Raw)
+				if err != nil {
+					t.Fatal(err)
+				}
+				body := ""
+				if r.RequestBody != nil {
+					body = *r.RequestBody
+				}
+				actual = append(actual, request{u.RequestURI(), r.Method, body})
+			}
+			records = append(records, map[string]any{"name": tc.Name, "requests": actual, "passed": reflect.DeepEqual(actual, tc.Want)})
+			if !reflect.DeepEqual(actual, tc.Want) {
+				t.Fatalf("requests=%+v; want=%+v", actual, tc.Want)
+			}
+		})
+	}
+	if output := os.Getenv("NATIVE_FORM_RESULTS"); output != "" {
+		encoded, err := json.MarshalIndent(records, "", "  ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(output, encoded, 0600); err != nil {
+			t.Fatal(err)
+		}
+	}
+}
 
 func TestNativeFormSuccessfulControlsAndSubmitter(t *testing.T) {
 	for _, tc := range []struct{ name, html, method, target, body string }{

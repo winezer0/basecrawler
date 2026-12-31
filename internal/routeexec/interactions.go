@@ -33,12 +33,9 @@ function __interactionRecordNavigation(target){
 function __interactionEligible(node){
  if(!node.isConnected || node.hasAttribute("disabled") || node.getAttribute("aria-disabled")==="true")return false;
  var control=/^(button|input|select|textarea)$/.test(node.localName);
+ if(control&&__formControlDisabled(node))return false;
  for(var ancestor=node;ancestor;ancestor=ancestor.parentElement){
   if(ancestor.hasAttribute("inert"))return false;
-  if(control && ancestor.localName==="fieldset" && ancestor.hasAttribute("disabled")){
-   var legend=ancestor.children.find(child=>child.localName==="legend");
-   if(!legend || !legend.contains(node))return false;
-  }
   if(getComputedStyle(ancestor).display==="none")return false;
  }
  var style=getComputedStyle(node);
@@ -84,12 +81,8 @@ globalThis.__interactionAdvance=function(requireHandler){
    event.button=0;event.buttons=0;event.detail=1;event.view=window;
    node.dispatchEvent(event);
    if(!event.defaultPrevented){
-    var type=String(node.getAttribute("type")||"").toLowerCase();
-    var submitter=node.localName==="button"&&(type===""||type==="submit")||node.localName==="input"&&(type==="submit"||type==="image");
-    if(submitter){
-     var form=null,formId=node.getAttribute("form");
-     if(formId){for(var candidate of document.querySelectorAll("form")){if(candidate.getAttribute("id")===formId){form=candidate;break;}}}
-     else for(var parent=node.parentElement;parent;parent=parent.parentElement){if(parent.localName==="form"){form=parent;break;}}
+    if(__isFormSubmitter(node)){
+     var form=__formOwner(node);
      if(form){var submitEvent=new Event("submit",{bubbles:true,cancelable:true});submitEvent.submitter=node;form.dispatchEvent(submitEvent);if(!submitEvent.defaultPrevented)__captureNativeForm(form,node);}
     }
    }
