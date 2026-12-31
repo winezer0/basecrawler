@@ -176,7 +176,7 @@ func TestAjaxWithoutMethodDefaultsToGET(t *testing.T) {
 				t.Fatal(err)
 			}
 			for _, request := range requests {
-				if request.URL == "/api/list?page=1" && request.Evidence == jsext.EvidenceCall {
+				if request.URL == "/api/list?page=1&filter=new" && request.Evidence == jsext.EvidenceCall {
 					if request.Method != "GET" {
 						t.Fatalf("ajax default method = %q, want GET", request.Method)
 					}

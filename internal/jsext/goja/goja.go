@@ -83,6 +83,7 @@ func extractWithImports(src []byte, imports map[string]map[string]string) ([]jse
 	e.collectPrefixVars(f)
 	e.xhrHeaders = e.collectXHRHeaders(f)
 	e.collectCalls(f)
+	e.collectJQueryContexts(f)
 	e.collectDatasetRequests(f, src)
 	e.collectBinaries(f)
 	e.collectLiterals(f)
@@ -114,6 +115,8 @@ func extractWithImports(src []byte, imports map[string]map[string]string) ([]jse
 type extractor struct {
 	staticBodyBytes   int
 	jsonBuiltinSafe   *bool
+	jquerySafe        *bool
+	jqueryInputs      map[int]bool
 	localRequests     *localRequestIndex
 	program           *ast.Program
 	importValues      map[string]map[string]string
@@ -545,10 +548,13 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 			raw = jsext.TrimCallURL(raw)
 			if urlLike(raw) {
 				method := ""
-				for _, f := range []string{"type", "method"} {
+				for _, f := range []string{"method", "type"} {
 					if v := e.objField(args[0], f); v != nil {
 						if sv, ok := v.(*ast.StringLiteral); ok {
 							method = strings.ToUpper(sv.Value.String())
+							if method == "" {
+								continue
+							}
 							break
 						}
 					}
@@ -567,13 +573,13 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 				if !certain {
 					conf = jsext.Template
 				}
-				return jsext.Request{
+				return e.jqueryRequest(jsext.Request{
 					URL: raw, Method: method,
 					QueryParams: queryParams, BodyParams: bodyParams,
 					Headers:    e.headersForCall(ce),
 					Confidence: conf,
 					Evidence:   evidence,
-				}, true
+				}, ce, nil), true
 			}
 		}
 	}
@@ -638,7 +644,7 @@ func (e *extractor) resolvedCallRequest(ce *ast.CallExpression, raw string, cert
 	if evidence == jsext.EvidenceCallCandidate {
 		conf = "clue"
 	}
-	return jsext.Request{
+	return e.jqueryRequest(jsext.Request{
 		URL:               raw,
 		Method:            method,
 		QueryParams:       query,
@@ -648,7 +654,7 @@ func (e *extractor) resolvedCallRequest(ce *ast.CallExpression, raw string, cert
 		Headers:           e.headersForCall(ce),
 		Confidence:        conf,
 		Evidence:          evidence,
-	}
+	}, ce, nil)
 }
 
 func (e *extractor) headersForCall(call *ast.CallExpression) map[string]string {
@@ -988,6 +994,9 @@ func (e *extractor) collectLiterals(root ast.Node) {
 		if x == nil {
 			return
 		}
+		if e.jqueryInputs[int(x.Idx0())] {
+			return
+		}
 		v, certain := e.eval(x)
 		if !certain || !standaloneURL(v) {
 			return
@@ -1124,6 +1133,9 @@ func (e *extractor) methodOf(obj, name string, args []ast.Expression) string {
 
 	// 已知 HTTP 客户端对象上的动词方法：axios.post、$.get、http.delete ...
 	if e.isHTTPClient(obj) {
+		if lower == "getjson" && (obj == "$" || obj == "jQuery") {
+			return "GET"
+		}
 		if m, ok := httpVerbs[lower]; ok {
 			return m
 		}
@@ -1203,7 +1215,7 @@ func (e *extractor) paramsOf(obj, name string, args []ast.Expression) (query, bo
 
 	if e.isHTTPClient(obj) {
 		switch lower {
-		case "get", "delete", "head", "options":
+		case "get", "getjson", "delete", "head", "options":
 			// axios.get(url, {params:{a,b}}) / $.get(url, {a,b})
 			if p := e.objField(second, "params"); p != nil {
 				query = e.objKeys(p)
