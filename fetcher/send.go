@@ -171,6 +171,18 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 	var lastStatus int
 	var lastHeader http.Header
 	body := req.Body
+	// Merge once: a later hop must not restore credentials removed by an earlier
+	// origin change. Normalize names without mutating either caller-owned map.
+	headers := make(http.Header, len(f.opts.Headers)+len(req.Headers))
+	for name, values := range f.opts.Headers {
+		headers.Del(name)
+		for _, value := range values {
+			headers.Add(name, value)
+		}
+	}
+	for name, value := range req.Headers {
+		headers.Set(name, value)
+	}
 
 	for hop := 0; hop <= f.opts.MaxRedirects; hop++ {
 		// typed-nil 陷阱：*bytes.Reader(nil) 传给 io.Reader 后接口非空，
@@ -193,15 +205,11 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 				httpReq.Header.Set("Sec-Fetch-Site", site)
 			}
 		}
-		for k, vs := range f.opts.Headers {
+		for k, vs := range headers {
 			httpReq.Header.Del(k)
 			for _, v := range vs {
 				httpReq.Header.Add(k, v)
 			}
-		}
-		// 调用方头优先于默认头（Content-Type 等必须由调用方说话）
-		for k, v := range req.Headers {
-			httpReq.Header.Set(k, v)
 		}
 
 		f.wireRequests.Add(1)
@@ -224,6 +232,9 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 					if f.opts.NoRedirects {
 						break
 					}
+					if f.opts.RedirectAllowed != nil && !f.opts.RedirectAllowed(cur, next) {
+						break
+					}
 					if req.SkipRedirect != nil && req.SkipRedirect(next) {
 						break
 					}
@@ -231,6 +242,11 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 					method = nextMethod
 					if !keepBody {
 						body = ""
+					}
+					if !sameHTTPOrigin(cur, next) {
+						for _, name := range []string{"Authorization", "Cookie", "Cookie2", "Proxy-Authorization"} {
+							headers.Del(name)
+						}
 					}
 					cur = next
 					continue
@@ -268,6 +284,21 @@ func (f *Fetcher) doWithRedirects(ctx context.Context, method string, req Reques
 	}, nil
 }
 
+func sameHTTPOrigin(a, b *url.URL) bool {
+	return a != nil && b != nil && strings.EqualFold(a.Scheme, b.Scheme) &&
+		strings.EqualFold(a.Hostname(), b.Hostname()) && effectiveHTTPPort(a) == effectiveHTTPPort(b)
+}
+
+func effectiveHTTPPort(u *url.URL) string {
+	if port := u.Port(); port != "" {
+		return port
+	}
+	if strings.EqualFold(u.Scheme, "https") {
+		return "443"
+	}
+	return "80"
+}
+
 // fetchSite derives the relationship for every redirect hop from the observed
 // referring URL. It does not invent browser state or label cross-origin as same-origin.
 func fetchSite(referer string, target *url.URL) string {
@@ -275,16 +306,7 @@ func fetchSite(referer string, target *url.URL) string {
 	if err != nil || ref.Host == "" || target == nil || (ref.Scheme != "http" && ref.Scheme != "https") {
 		return ""
 	}
-	port := func(u *url.URL) string {
-		if p := u.Port(); p != "" {
-			return p
-		}
-		if u.Scheme == "https" {
-			return "443"
-		}
-		return "80"
-	}
-	if strings.EqualFold(ref.Scheme, target.Scheme) && strings.EqualFold(ref.Hostname(), target.Hostname()) && port(ref) == port(target) {
+	if sameHTTPOrigin(ref, target) {
 		return "same-origin"
 	}
 	if strings.EqualFold(ref.Scheme, target.Scheme) {

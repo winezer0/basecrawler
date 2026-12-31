@@ -46,12 +46,15 @@ type Options struct {
 	// NoRedirects 为 true 时不跟随重定向：首个 3xx 响应直接返回，
 	// Location 仍记录进 Redirects（重定向目标本身是资产）。
 	// 零值 = 跟随，不翻转默认行为。
-	NoRedirects        bool
-	Retries            int
-	Insecure           bool
-	Proxy              string
-	UserAgent          string
-	Headers            http.Header
+	NoRedirects bool
+	Retries     int
+	Insecure    bool
+	Proxy       string
+	UserAgent   string
+	Headers     http.Header
+	// RedirectAllowed optionally applies the caller's scope to every hop.
+	// Nil keeps standalone fetching unrestricted; denied Location evidence remains.
+	RedirectAllowed    func(from, target *url.URL) bool
 	PerHostConcurrency int
 	// QPS 全局每秒请求上限，0 表示不限速。
 	QPS int

@@ -179,19 +179,28 @@ func New(opts *Options) (*Crawler, error) {
 	if err != nil {
 		return nil, err
 	}
-	f, err := fetcher.New(opts.fetcherOptions())
-	if err != nil {
-		return nil, err
-	}
-	return &Crawler{
+	c := &Crawler{
 		opts:                 opts,
-		fetcher:              f,
 		frontier:             frontier.New(opts.frontierOptions()),
 		limits:               &base.LimitReport{},
 		pagesPerHost:         make(map[string]int),
 		dispatched:           make(map[string]struct{}, 1024),
 		conditionalGETSafety: probeSafety,
-	}, nil
+	}
+	fetchOptions := opts.fetcherOptions()
+	fetchOptions.RedirectAllowed = func(from, target *url.URL) bool {
+		_, allowed := c.frontier.Resolve(target.String(), from)
+		if !allowed {
+			c.noteCompletion("redirect_scope_excluded", 1)
+		}
+		return allowed
+	}
+	f, err := fetcher.New(fetchOptions)
+	if err != nil {
+		return nil, err
+	}
+	c.fetcher = f
+	return c, nil
 }
 
 // InScope 判定 URL 是否在当前作用域内，与导航入队同一口径。
