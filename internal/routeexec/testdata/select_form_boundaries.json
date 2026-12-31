@@ -238,5 +238,149 @@
         "body": "color=green&q=ok"
       }
     ]
+  },
+  {
+    "name": "value-dirties-deselected",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById(\"s\");s.value=\"green\";s.options[0].defaultSelected=true;",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=blue"
+      }
+    ]
+  },
+  {
+    "name": "index-dirties-deselected",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById(\"s\");s.selectedIndex=1;s.options[0].defaultSelected=true;",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=blue"
+      }
+    ]
+  },
+  {
+    "name": "add-selected-option",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById('s');var o=document.createElement('option');o.value='red';o.selected=true;s.add(o);",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=red"
+      }
+    ]
+  },
+  {
+    "name": "add-before-index",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById('s');var o=document.createElement('option');o.value='red';s.add(o,0);s.selectedIndex=0;",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=red"
+      }
+    ]
+  },
+  {
+    "name": "options-remove",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById('s');s.options.remove(0);",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=green"
+      }
+    ]
+  },
+  {
+    "name": "options-add",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById('s');var o=document.createElement('option');o.value='red';s.options.add(o);s.value='red';",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=red"
+      }
+    ]
+  },
+  {
+    "name": "add-before-element",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById('s');var o=document.createElement('option');o.value='red';s.add(o,s.options[0]);s.selectedIndex=0;",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=red"
+      }
+    ]
+  },
+  {
+    "name": "add-outside-reference",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById('s');var o=document.createElement('option');var foreign=document.createElement('option');try{s.add(o,foreign);throw Error('missing error')}catch(e){if(e.name!=='NotFoundError')throw e}",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=blue"
+      }
+    ]
+  },
+  {
+    "name": "add-invalid-option",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById('s');try{s.add(document.createElement('div'));throw Error('missing error')}catch(e){if(e.name!=='TypeError')throw e}",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=blue"
+      }
+    ]
+  },
+  {
+    "name": "add-out-of-range",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById('s');var o=document.createElement('option');o.value='red';s.add(o,99);s.selectedIndex=2;",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=red"
+      }
+    ]
+  },
+  {
+    "name": "add-optgroup",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById('s');var g=document.createElement('optgroup'),o=document.createElement('option');o.value='red';g.appendChild(o);s.add(g);s.value='red';",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=red"
+      }
+    ]
+  },
+  {
+    "name": "move-between-selects",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color'><option value='blue'>Blue</option><option value='green'>Green</option></select><button>Go</button></form>",
+    "script": "var s=document.getElementById('s');var other=document.createElement('select');document.body.appendChild(other);other.add(s.options[0]);",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=green"
+      }
+    ]
   }
 ]

@@ -36,6 +36,8 @@ function __optionCollection(select,selectedOnly){
  var current=()=>select.__options().filter(option=>!selectedOnly||option.selected);
  return new Proxy({}, {get:function(_,key){
   if(key==="length")return current().length;
+  if(!selectedOnly&&key==="add")return (option,before)=>select.add(option,before);
+  if(!selectedOnly&&key==="remove")return index=>select.remove(index===undefined?0:index);
   if(key===Symbol.iterator)return function*(){for(var option of current())yield option;};
   if(key==="item")return index=>current()[Number(index)]||null;
   if(key==="namedItem")return name=>current().find(option=>option.id===String(name)||option.name===String(name))||null;
@@ -90,6 +92,15 @@ class DOMSelectElement extends DOMHTMLElement {
  set selectedIndex(value){
   __domMutation();value=Number(value);value=Number.isFinite(value)?Math.trunc(value):-1;
   this.__options().forEach((option,index)=>{option.__selected=index===value;if(option.__selected)option.__selectedDirty=true;});
+ }
+ add(option,before){
+  if(!(option instanceof DOMOptionElement)&&!(option instanceof DOMHTMLElement&&option.localName==="optgroup"))throw new TypeError("select.add requires option or optgroup");
+  var reference=null;
+  if(before instanceof DOMElement){
+   if(!this.contains(before)){var error=new Error("NotFoundError");error.name="NotFoundError";throw error;}
+   reference=before;
+  }else if(before!=null){var index=Number(before);if(Number.isFinite(index))reference=this.__options()[Math.trunc(index)]||null;}
+  (reference?reference.parentNode:this).insertBefore(option,reference);
  }
  remove(index){if(!arguments.length)return super.remove();var option=this.__options()[Number(index)];if(option)option.remove();}
 }
