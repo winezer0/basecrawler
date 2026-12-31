@@ -3,6 +3,7 @@ package fetcher
 import (
 	"context"
 	"fmt"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -130,5 +131,63 @@ func TestRedirectAllowedPreservesDeniedResponse(t *testing.T) {
 				t.Fatalf("guard=%d hits=%d response=%+v", called, destinationHits, res)
 			}
 		})
+	}
+}
+
+func TestRedirectSchemeChangeCredentialsAndMethod(t *testing.T) {
+	for _, upgrade := range []bool{false, true} {
+		for _, code := range []int{301, 303, 307, 308} {
+			t.Run(fmt.Sprintf("upgrade=%t/code=%d", upgrade, code), func(t *testing.T) {
+				type observed struct {
+					method, body string
+					headers      http.Header
+				}
+				seen := make(chan observed, 1)
+				handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					body, err := io.ReadAll(r.Body)
+					if err != nil {
+						t.Error(err)
+					}
+					seen <- observed{r.Method, string(body), r.Header.Clone()}
+					fmt.Fprint(w, "ok")
+				})
+				destination := httptest.NewServer(handler)
+				if upgrade {
+					destination.Close()
+					destination = httptest.NewTLSServer(handler)
+				}
+				defer destination.Close()
+				redirect := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					http.Redirect(w, r, destination.URL+"/final", code)
+				})
+				source := httptest.NewServer(redirect)
+				if !upgrade {
+					source.Close()
+					source = httptest.NewTLSServer(redirect)
+				}
+				defer source.Close()
+				f, err := New(Options{Insecure: true, Headers: http.Header{
+					"Authorization": {"Bearer local"}, "Cookie": {"session=local"}, "X-Trace": {"keep"},
+				}})
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer f.Close()
+				u, _ := url.Parse(source.URL + "/start")
+				res, err := f.Send(context.Background(), Request{URL: u, Method: "POST", Body: "local-test-body"})
+				if err != nil || res == nil || res.StatusCode != 200 {
+					t.Fatalf("response=%+v err=%v", res, err)
+				}
+				got := <-seen
+				method, body := "GET", ""
+				if code == 307 || code == 308 {
+					method, body = "POST", "local-test-body"
+				}
+				if got.method != method || got.body != body || got.headers.Get("Authorization") != "" ||
+					got.headers.Get("Cookie") != "" || got.headers.Get("X-Trace") != "keep" {
+					t.Fatalf("unexpected redirected request: %+v", got)
+				}
+			})
+		}
 	}
 }
