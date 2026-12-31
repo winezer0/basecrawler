@@ -24,6 +24,11 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 	}
 	makeImport, _ := goja.AssertFunction(makeImportValue)
 	cache := map[string]*goja.Object{}
+	// The entry is already being evaluated outside resolve. A dependency which
+	// imports it must see that same partial exports object, not a second entry.
+	if entry, ok := vm.Get("__module").(*goja.Object); ok {
+		cache[root.String()] = entry
+	}
 	count, size := 0, 0
 	limitReported := false
 	missingReported := false
@@ -49,6 +54,9 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 			_ = vm.Set("__excludedStylesheetModule", u.String())
 			panic(vm.NewGoError(ErrStylesheetExcluded))
 		}
+		if mod := cache[u.String()]; mod != nil {
+			return mod.Get("exports")
+		}
 		body, ok := opts.Modules[u.String()]
 		if !ok || u.Scheme != root.Scheme || u.Host != root.Host {
 			if !missingReported && opts.OnRuntimeDiagnostic != nil {
@@ -64,9 +72,6 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 			// Interrupts cannot be caught by target JS and used as fabricated fallback values.
 			vm.Interrupt(ErrDependencyPending)
 			return goja.Undefined()
-		}
-		if mod := cache[u.String()]; mod != nil {
-			return mod.Get("exports")
 		}
 		count++
 		size += len(body)
