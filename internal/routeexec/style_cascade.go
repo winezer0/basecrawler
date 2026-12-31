@@ -59,7 +59,7 @@ function __styleResolveUncached(node,name,trail,specified){
  if(value!==null&&!name.startsWith("--")&&/^(initial|inherit|unset|revert|revert-layer)$/i.test(value))value=value.toLowerCase();
  var inherited=name.startsWith("--")||name==="visibility"||name==="pointer-events"||name==="direction"||/^(font-|line-height$|white-space$|letter-spacing$|word-spacing$|text-transform$)/.test(name);
  if(value===null||value==="unset"||value==="inherit"){
-  var parent=node.parentElement||(node.parentNode instanceof DOMShadowRoot?node.parentNode.host:null);
+  var parent=__flatParent(node);if(parent&&parent.nodeType!==1)parent=null;
   if((inherited||value==="inherit")&&parent)return __styleResolve(parent,name,trail,specified);
   value=null;
  }
@@ -137,9 +137,9 @@ function __styleAnimation(value,name){
 }
 globalThis.getComputedStyle=window.getComputedStyle=function(node,pseudo){
  if(!(node instanceof DOMElement))throw new TypeError("getComputedStyle requires an Element");
- if(node.getRootNode() instanceof DOMShadowRoot){
-  for(var root=node.getRootNode();root instanceof DOMShadowRoot;root=root.host.getRootNode())if(root.querySelector('style,link[rel=stylesheet],slot')||root.adoptedStyleSheets&&root.adoptedStyleSheets.length)__cssFail("shadow style scope");
-  if(document.querySelector('style,link[rel=stylesheet]')||document.adoptedStyleSheets&&document.adoptedStyleSheets.length)__cssFail("shadow style scope");
+ for(var ancestor=node;ancestor;ancestor=__flatParent(ancestor))if(ancestor.getRootNode() instanceof DOMShadowRoot){
+  var root=ancestor.getRootNode();
+  if(root.querySelector('style,link[rel=stylesheet]')||root.adoptedStyleSheets&&root.adoptedStyleSheets.length||document.querySelector('style,link[rel=stylesheet]')||document.adoptedStyleSheets&&document.adoptedStyleSheets.length)__cssFail("shadow style scope");
  }
  if(pseudo)__cssFail("pseudo-element computed style "+pseudo);
  function read(name){__stylePrepare();return __styleResolve(node,__styleName(String(name)),[])||"";}

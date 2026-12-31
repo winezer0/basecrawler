@@ -107,8 +107,10 @@ globalThis.EventTarget = class EventTarget {
     if(!event||typeof event.type!=="string")throw new TypeError("invalid event");
     if(event.__dispatching)throw new TypeError("event is already dispatching");
     event.__dispatching=true;event.target=this;event.__stopped=false;event.__immediate=false;
-    var original=this,path=[this],parent=this.parentNode||(event.composed&&this.host);
-    while(parent&&path.indexOf(parent)===-1){path.push(parent);parent=parent.parentNode||(event.composed&&parent.host);}
+    var original=this,originalRoot=typeof this.getRootNode==='function'?this.getRootNode():null;
+    function eventParent(node){var slot=typeof __slotFor==='function'?__slotFor(node):null;if(slot)return slot;if(node.parentNode)return node.parentNode;return node.host&&(event.composed||node!==originalRoot)?node.host:null;}
+    var path=[this],parent=eventParent(this);
+    while(parent&&path.indexOf(parent)===-1){path.push(parent);parent=eventParent(parent);}
     if(path[path.length-1]&&path[path.length-1].nodeType===9&&path.indexOf(window)===-1)path.push(window);
     event.__path=path;
     function within(root,node){for(var current=node;current;current=current.parentNode||current.host)if(current===root)return true;return false;}

@@ -10,10 +10,11 @@ function __interactionNavigationKey(target){
  try{var url=new URL(target,document.baseURI||location.href);if(url.protocol!=="http:"&&url.protocol!=="https:")return null;return url.href;}catch(_){return null;}
 }
 var __initialInteractionNavigation=__interactionNavigationKey(location.href);
+function __interactionParent(node){return __slotFor(node)||node.parentNode||node.host||null;}
 function __interactionNavigationAction(node,target){
  var attributes=Array.from(node.attributes).map(a=>[a.name,a.value]).sort((a,b)=>a[0].localeCompare(b[0]));
  var handlers=[];
- for(var ancestor=node;ancestor;ancestor=ancestor.parentNode){
+ for(var ancestor=node;ancestor;ancestor=__interactionParent(ancestor)){
   var listeners=[ancestor.onclick].concat(ancestor.__listeners&&ancestor.__listeners.click||[]);
   for(var listener of listeners){
    var fn=typeof listener==="function"?listener:listener&&listener.callback;
@@ -31,10 +32,10 @@ function __interactionRecordNavigation(target){
  if(action)__interactionNavigationActions.add(action);
 }
 function __interactionEligible(node){
- if(!node.isConnected || node.hasAttribute("disabled") || node.getAttribute("aria-disabled")==="true")return false;
+ if(!node.isConnected || !__flatIncluded(node) || node.hasAttribute("disabled") || node.getAttribute("aria-disabled")==="true")return false;
  var control=/^(button|input|select|textarea)$/.test(node.localName);
  if(control&&__formControlDisabled(node))return false;
- for(var ancestor=node;ancestor;ancestor=ancestor.parentElement||(ancestor.parentNode instanceof DOMShadowRoot?ancestor.parentNode.host:null)){
+ for(var ancestor=node;ancestor&&ancestor.nodeType===1;ancestor=__flatParent(ancestor)){
   if(ancestor.hasAttribute("inert"))return false;
   if(getComputedStyle(ancestor).display==="none")return false;
  }
@@ -72,7 +73,7 @@ globalThis.__interactionAdvance=function(requireHandler){
    }
    if(requireHandler){
     var handler=false;
-    for(var ancestor=node;ancestor;ancestor=ancestor.parentNode){
+    for(var ancestor=node;ancestor;ancestor=__interactionParent(ancestor)){
      if(typeof ancestor.onclick==="function" || ancestor.__listeners&&ancestor.__listeners.click&&ancestor.__listeners.click.length){handler=true;break;}
     }
     if(!handler)continue;

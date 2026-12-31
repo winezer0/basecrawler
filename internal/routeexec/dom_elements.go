@@ -13,7 +13,7 @@ class DOMElement extends DOMNode {
   __attributeName(name){name=String(name);return this.namespaceURI==="http://www.w3.org/1999/xhtml"?name.toLowerCase():name;}
   get style(){return this.__style;}set style(value){this.__style.cssText=value;}
   get shadowRoot(){return this.__shadowRoot&&this.__shadowRoot.mode==="open"?this.__shadowRoot:null;}
-  attachShadow(options){if(!options||!['open','closed'].includes(options.mode))throw new TypeError("invalid shadow mode");if(this.__shadowRoot)throw new Error("NotSupportedError");if(this.namespaceURI!=="http://www.w3.org/1999/xhtml"||!this.localName.includes("-")&&!/^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/.test(this.localName))throw new Error("NotSupportedError");__domMutation();this.__shadowRoot=new DOMShadowRoot(this,options.mode);return this.__shadowRoot;}
+  attachShadow(options){if(options&&options.slotAssignment&&options.slotAssignment!=="named")return __domUnsupported("manual slot assignment");if(!options||!['open','closed'].includes(options.mode))throw new TypeError("invalid shadow mode");if(this.__shadowRoot)throw new Error("NotSupportedError");if(this.namespaceURI!=="http://www.w3.org/1999/xhtml"||!this.localName.includes("-")&&!/^(article|aside|blockquote|body|div|footer|h[1-6]|header|main|nav|p|section|span)$/.test(this.localName))throw new Error("NotSupportedError");__domMutation();this.__shadowRoot=new DOMShadowRoot(this,options.mode);return this.__shadowRoot;}
   getAttribute(name){name=this.__attributeName(name);return Object.prototype.hasOwnProperty.call(this.__attrs,name)?this.__attrs[name]:null;}
   hasAttribute(name){return this.getAttribute(name)!==null;}
   toggleAttribute(name,force){name=this.__attributeName(name);if(!/^[A-Za-z_:][\w.:-]*$/.test(name))throw new Error("InvalidCharacterError");var present=this.hasAttribute(name),desired=arguments.length<2?!present:!!force;if(desired&&!present)this.setAttribute(name,"");if(!desired&&present)this.removeAttribute(name);return desired;}
@@ -72,6 +72,7 @@ class DOMShadowRoot extends DOMNode {
  get innerHTML(){return this.childNodes.map(__domSerialize).join("");}
  set innerHTML(value){var records=JSON.parse(__parseDocumentFragment(value===null?"":String(value),this.host.localName,this.host.namespaceURI)),fragment=this.ownerDocument.createDocumentFragment();__domMaterialize(records,this.ownerDocument,fragment);this.textContent="";this.appendChild(fragment);}
 }
+` + domSlotsSrc + `
 class DOMDocument extends DOMNode {
   constructor(){super(9,"#document",null);this.__baseURI="";this.URL="";this.documentURI="";this.readyState="complete";this.contentType="text/html";this.compatMode="CSS1Compat";this.characterSet="UTF-8";}
   get documentElement(){return this.children.find(n=>n.localName==="html")||null;}
@@ -86,7 +87,7 @@ class DOMDocument extends DOMNode {
   get links(){return this.querySelectorAll("a[href],area[href]");}
   get currentScript(){return this.__isTemplateOwnerDocument?null:__classicScriptContext.CurrentScript();}
   createElement(name){name=String(name);if(!/^[A-Za-z][\w.-]*$/.test(name))throw new Error("InvalidCharacterError");return this.createElementNS("http://www.w3.org/1999/xhtml",name.toLowerCase());}
-  createElementNS(namespace,name){return __createNamespacedElement(this,namespace,name);}
+  createElementNS(namespace,name){return namespace==="http://www.w3.org/1999/xhtml"&&name==="slot"?new DOMSlotElement(this):__createNamespacedElement(this,namespace,name);}
   createTextNode(data){return new DOMText(String(data),this);}
   createComment(data){return new DOMCharacterData(8,String(data),this);}
   createDocumentFragment(){return new DOMDocumentFragment(this);}
