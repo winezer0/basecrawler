@@ -2,7 +2,7 @@ package routeexec
 
 // Only observed DOM nodes are replayed, once per VM. Every callback runs inside
 // the existing interrupt/deadline and task pump. No network occurs in the VM.
-const interactionSrc = `
+const interactionSrc = nativeFormSubmitSrc + `
 var __interactionSeen=new WeakSet(),__interactionQueue=[],__interactionIndex=0,__interactionRevision=-1;
 var __interactionNavigations=new Set();
 var __interactionNavigationIntents=new Map(),__interactionNavigationActions=new Set();
@@ -90,7 +90,7 @@ globalThis.__interactionAdvance=function(requireHandler){
      var form=null,formId=node.getAttribute("form");
      if(formId){for(var candidate of document.querySelectorAll("form")){if(candidate.getAttribute("id")===formId){form=candidate;break;}}}
      else for(var parent=node.parentElement;parent;parent=parent.parentElement){if(parent.localName==="form"){form=parent;break;}}
-     if(form){var submitEvent=new Event("submit",{bubbles:true,cancelable:true});submitEvent.submitter=node;form.dispatchEvent(submitEvent);}
+     if(form){var submitEvent=new Event("submit",{bubbles:true,cancelable:true});submitEvent.submitter=node;form.dispatchEvent(submitEvent);if(!submitEvent.defaultPrevented)__captureNativeForm(form,node);}
     }
    }
    return true;
