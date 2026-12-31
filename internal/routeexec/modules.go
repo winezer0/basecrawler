@@ -58,7 +58,9 @@ func installModuleResolver(vm *goja.Runtime, opts ExecOptions) error {
 			return mod.Get("exports")
 		}
 		body, ok := opts.Modules[u.String()]
-		if !ok || u.Scheme != root.Scheme || u.Host != root.Host {
+		// Cached modules were admitted by the caller's download scope and budget.
+		// ESM dependencies may use a different HTTP origin from the document.
+		if !ok || (u.Scheme != "http" && u.Scheme != "https") {
 			if !missingReported && opts.OnRuntimeDiagnostic != nil {
 				missingReported = true
 				opts.OnRuntimeDiagnostic("module_fallback_missing", fmt.Sprintf("parent=%s module=%s cached=%t", parent, u.String(), ok))
