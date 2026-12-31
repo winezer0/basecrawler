@@ -159,7 +159,7 @@ function __webpackChunkQueue(name) {
   __webpackChunkQueues[name]=queue;
   return queue;
 }
-var __self = new Proxy({
+var __self = (function(__windowReflect){return new Proxy(Object.assign(typeof __observedWindowGlobalObject!=="undefined"&&__observedWindowGlobalObject?globalThis:{}, {
   location: { href: "http://localhost/", pathname: "/", search: "", hash: "" },
   navigator: { userAgent: "", language: "en-US", languages: ["en-US"], platform: "" },
   addEventListener: function () {},
@@ -168,10 +168,10 @@ var __self = new Proxy({
   clearTimeout: function () {},
   localStorage: __stub,
   sessionStorage: __stub
-}, {
+}), {
   get: function(target,key,receiver){
     if(typeof key==="string"&&key.slice(0,12)==="webpackChunk")return __webpackChunkQueue(key);
-    return Reflect.get(target,key,receiver);
+    return __windowReflect.get(target,key,receiver);
   },
   set: function(target,key,value,receiver){
     if(typeof key==="string"&&key.slice(0,12)==="webpackChunk"){
@@ -182,9 +182,9 @@ var __self = new Proxy({
       }
       return true;
     }
-    return Reflect.set(target,key,value,receiver);
+    return __windowReflect.set(target,key,value,receiver);
   }
-});
+});})(Reflect);
 globalThis.self = __self;
 globalThis.window = __self;
 globalThis.document = __stub;
@@ -205,6 +205,17 @@ globalThis.Image = __stub;
 globalThis.__routers = [];
 globalThis.__exportedRoutes = [];
 ` + webAPIsSrc + readableStreamSrc + timerPrelude + fwStubSrc + requestCaptureSrc + turbopackPrelude
+
+// The browser WindowProxy and identifier bindings share one backing object.
+// Keep the existing webpack traps without copying library-specific globals.
+func installWindowGlobalObject(vm *goja.Runtime, opts ExecOptions) error {
+	if opts.DocumentHTML == nil {
+		return nil
+	}
+	window := vm.Get("window").ToObject(vm)
+	vm.SetGlobalObject(window)
+	return vm.Set("globalThis", window)
+}
 
 const nuxtContextPrelude = `
 var __nuxtConfig = { app: { baseURL: "/", buildAssetsDir: "/_nuxt/", cdnURL: "" } };
@@ -432,6 +443,9 @@ func extractByExec(src []byte, opts ExecOptions, deadline time.Time) (Result, er
 		vm.ClearInterrupt()
 	}()
 
+	// Standalone webpack analysis retains its module-carrier environment.
+	// Full document globals are installed by the document/ESM execution path.
+	_ = vm.Set("__observedWindowGlobalObject", false)
 	if _, err := vm.RunString(execPrelude); err != nil {
 		return Result{}, fmt.Errorf("准备执行环境: %w", err)
 	}

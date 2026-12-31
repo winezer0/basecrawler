@@ -24,6 +24,14 @@ func TestClassicDocumentExecutionPreservesGlobalOrderAndDefer(t *testing.T) {
 	}
 }
 
+func TestClassicWindowAndGlobalShareBindings(t *testing.T) {
+	opts := ExecOptions{SourceURL: "https://example.test/#basecrawler-html-classic-entry", DocumentURL: "https://example.test/", DocumentHTML: []byte(`<script>(function(root){root.SampleLibrary={value:7};})(window);if(SampleLibrary.value!==7)throw Error('window export missing');var declared=9;if(window.declared!==9)throw Error('global declaration missing');if(window!==globalThis||self!==window||this!==window)throw Error('window identity');Object.defineProperty(window,'observedAccessor',{get:()=>11,configurable:true});if(observedAccessor!==11)throw Error('accessor binding');window.removable=1;delete window.removable;if(typeof removable!=='undefined')throw Error('delete binding');fetch('/verified');</script>`)}
+	got, err := ExtractByExec([]byte(`export const entry=true;`), opts)
+	if err != nil || len(got.Requests) != 1 || got.Requests[0].Raw != "https://example.test/verified" {
+		t.Fatalf("result=%+v err=%v", got, err)
+	}
+}
+
 func TestClassicDocumentMissingInputDoesNotExecuteLaterScripts(t *testing.T) {
 	var requested string
 	opts := ExecOptions{SourceURL: "https://example.test/#basecrawler-html-classic-entry",

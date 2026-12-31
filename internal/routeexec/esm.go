@@ -138,8 +138,12 @@ func extractByExecESM(cjs []byte, opts ExecOptions, deadline time.Time) (Result,
 		vm.ClearInterrupt()
 	}()
 
+	_ = vm.Set("__observedWindowGlobalObject", opts.DocumentHTML != nil)
 	if _, err := vm.RunString(execPrelude); err != nil {
 		return Result{}, fmt.Errorf("准备执行环境: %w", err)
+	}
+	if err := installWindowGlobalObject(vm, opts); err != nil {
+		return Result{}, err
 	}
 	// fwStubSrc 必须先于 setup 定义：setup 里的 require 桩会调它。
 	if err := installNuxtContext(vm, opts); err != nil {
