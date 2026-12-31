@@ -41,7 +41,11 @@ globalThis.FormData=class FormData {
     continue;
    }
    if(["checkbox","radio"].includes(type)&&!node.checked)continue;
-   if(type==="file"||node.localName==="select"||node.hasAttribute("dirname"))throw new TypeError("FormData control semantics unsupported");
+   if(type==="file"||node.hasAttribute("dirname"))throw new TypeError("FormData control semantics unsupported");
+   if(node.localName==="select"){
+    for(const option of node.options)if(option.selected&&!__optionDisabled(option))this.append(node.name,option.value);
+    continue;
+   }
    let value=node.value;
    if(node.localName==="textarea"&&node.__value===undefined)value=node.textContent;
    if(["checkbox","radio"].includes(type)&&!node.hasAttribute("value")&&node.__value===undefined)value="on";

@@ -32,7 +32,7 @@ function __createNamespacedElement(document,namespace,name){
  if(!/^(?:[A-Za-z_][\w.-]*:)?[A-Za-z_][\w.-]*$/.test(name))throw new Error("InvalidCharacterError");
  var parts=name.split(":"),prefix=parts.length===2?parts[0]:null,local=parts[parts.length-1];
  if(prefix&&!namespace||prefix==="xml"&&namespace!=="http://www.w3.org/XML/1998/namespace"||(prefix==="xmlns"||name==="xmlns")&&namespace!=="http://www.w3.org/2000/xmlns/"||namespace==="http://www.w3.org/2000/xmlns/"&&prefix!=="xmlns"&&name!=="xmlns")throw new Error("NamespaceError");
- if(namespace==="http://www.w3.org/1999/xhtml")return local==="iframe"?new DOMIFrameElement(document,name):local==="template"?new DOMTemplateElement(document,name):new DOMHTMLElement(name,document);
+ if(namespace==="http://www.w3.org/1999/xhtml")return local==="iframe"?new DOMIFrameElement(document,name):local==="template"?new DOMTemplateElement(document,name):local==="select"?new DOMSelectElement(document,name):local==="option"?new DOMOptionElement(document,name):new DOMHTMLElement(name,document);
  if(namespace==="http://www.w3.org/2000/svg"){
   if(local==="svg")return new DOMSVGSVGElement(name,document);
   if(local==="a")return new DOMSVGAElement(name,document);

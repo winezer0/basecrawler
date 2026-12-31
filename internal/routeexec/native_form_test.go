@@ -10,6 +10,15 @@ import (
 )
 
 func TestNativeFormBrowserBoundaries(t *testing.T) {
+	runFormBrowserCases(t, "testdata/native_form_boundaries.json", "NATIVE_FORM_RESULTS")
+}
+
+func TestSelectFormBrowserBoundaries(t *testing.T) {
+	runFormBrowserCases(t, "testdata/select_form_boundaries.json", "SELECT_FORM_RESULTS")
+}
+
+func runFormBrowserCases(t *testing.T, fixture, outputEnv string) {
+	t.Helper()
 	type request struct {
 		Target string `json:"target"`
 		Method string `json:"method"`
@@ -19,7 +28,7 @@ func TestNativeFormBrowserBoundaries(t *testing.T) {
 		Name, HTML, Script string
 		Want               []request
 	}
-	data, err := os.ReadFile("testdata/native_form_boundaries.json")
+	data, err := os.ReadFile(fixture)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -32,9 +41,6 @@ func TestNativeFormBrowserBoundaries(t *testing.T) {
 			got, err := ExtractByExec([]byte("export const routes=[];"+tc.Script), ExecOptions{
 				DocumentURL: "https://example.test/page?old=1", DocumentHTML: []byte(tc.HTML), ExploreInteractions: true,
 			})
-			if err != nil {
-				t.Fatal(err)
-			}
 			actual := []request{}
 			for _, r := range got.Requests {
 				u, err := url.Parse(r.Raw)
@@ -47,13 +53,20 @@ func TestNativeFormBrowserBoundaries(t *testing.T) {
 				}
 				actual = append(actual, request{u.RequestURI(), r.Method, body})
 			}
-			records = append(records, map[string]any{"name": tc.Name, "requests": actual, "passed": reflect.DeepEqual(actual, tc.Want)})
+			message := ""
+			if err != nil {
+				message = err.Error()
+			}
+			records = append(records, map[string]any{"name": tc.Name, "requests": actual, "passed": err == nil && reflect.DeepEqual(actual, tc.Want), "error": message})
+			if err != nil {
+				t.Fatal(err)
+			}
 			if !reflect.DeepEqual(actual, tc.Want) {
 				t.Fatalf("requests=%+v; want=%+v", actual, tc.Want)
 			}
 		})
 	}
-	if output := os.Getenv("NATIVE_FORM_RESULTS"); output != "" {
+	if output := os.Getenv(outputEnv); output != "" {
 		encoded, err := json.MarshalIndent(records, "", "  ")
 		if err != nil {
 			t.Fatal(err)

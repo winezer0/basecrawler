@@ -1,0 +1,242 @@
+[
+  {
+    "name": "single-default",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=blue&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "single-last-selected",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option selected value='blue'>Blue</option><option selected value='green'>Green</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=green&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "disabled-default",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option disabled value='bad'>Bad</option><option value='green'>Green</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=green&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "disabled-selected",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option disabled selected value='bad'>Bad</option><option value='green'>Green</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "q=ok"
+      }
+    ]
+  },
+  {
+    "name": "multiple-selected",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' multiple><option selected value='blue'>Blue</option><optgroup disabled><option selected value='bad'>Bad</option></optgroup><option selected value='green'>Green</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=blue&color=green&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "multiple-empty",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' multiple><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "q=ok"
+      }
+    ]
+  },
+  {
+    "name": "listbox-empty",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' size='4'><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "q=ok"
+      }
+    ]
+  },
+  {
+    "name": "option-text-value",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option>  Blue \n notebook  </option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=Blue+notebook&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "set-value",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "document.getElementById('s').value='green';",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=green&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "set-index",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "document.getElementById('s').selectedIndex=2;",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=red&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "set-option-selected",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "document.getElementById('s').options[1].selected=true;",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=green&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "clear-index",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "document.getElementById('s').selectedIndex=-1;",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "q=ok"
+      }
+    ]
+  },
+  {
+    "name": "missing-value",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "document.getElementById('s').value='not-an-option';",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "q=ok"
+      }
+    ]
+  },
+  {
+    "name": "multiple-set-value",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' multiple><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "document.getElementById('s').value='green';",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=green&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "multiple-property-selection",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' multiple><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "const s=document.getElementById('s');s.options[0].selected=true;s.options[2].selected=true;",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=blue&color=red&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "remove-selected",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "document.getElementById('s').options[0].remove();",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=green&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "insert-selected-before",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "const s=document.getElementById('s'),o=document.createElement('option');o.value='red';o.selected=true;s.insertBefore(o,s.firstChild);",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=red&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "disabled-select",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' disabled><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "q=ok"
+      }
+    ]
+  },
+  {
+    "name": "live-options",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "const s=document.getElementById('s'),options=s.options,chosen=s.selectedOptions;const o=document.createElement('option');o.value='new';s.appendChild(o);s.value='green';if(options.length!==4||chosen.length!==1||chosen[0].value!=='green')throw Error('not live');",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=green&q=ok"
+      }
+    ]
+  },
+  {
+    "name": "property-beats-default",
+    "html": "<form action='/submit' method='post' target='result'><select id='s' name='color' ><option value='blue'>Blue</option><option value='green'>Green</option><option value='red'>Red</option></select><input name='q' value='ok'><button>Go</button></form>",
+    "script": "const s=document.getElementById('s');s.value='green';s.options[1].defaultSelected=false;if(s.value!=='green')throw Error('dirty selectedness lost');",
+    "want": [
+      {
+        "target": "/submit",
+        "method": "POST",
+        "body": "color=green&q=ok"
+      }
+    ]
+  }
+]
