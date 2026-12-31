@@ -1,6 +1,11 @@
 package parse
 
-import "testing"
+import (
+	"strings"
+	"testing"
+
+	"github.com/dop251/goja"
+)
 
 func TestWebpackNamedFilenameFallback(t *testing.T) {
 	for _, fn := range []string{
@@ -40,5 +45,50 @@ func TestWebpackFilenameNumericPropertyKeys(t *testing.T) {
 	}
 	if !paths["page-Reports.aabb.js"] || !paths["16.ccdd.js"] || len(paths) != 2 {
 		t.Fatalf("numeric property keys changed JS semantics: %+v", got.Chunks)
+	}
+}
+
+func TestWebpackParenthesizedLookupMatchesJavaScript(t *testing.T) {
+	for _, fn := range []string{
+		`n=>"chunk-"+n+"."+({11:"aabb",12:"ccdd"})[n]+".js"`,
+		`n=>"chunk-"+n+"."+((({11:"aabb",12:"ccdd"})))[n]+".js"`,
+		`function(n){return ("chunk-"+n+"."+({11:"aabb",12:"ccdd"})[n]+".js");}`,
+		`n=>((({11:"pretty"}))[n]||n)+"."+({11:"aabb",12:"ccdd"})[n]+".js"`,
+		`n=>"chunk-"+n+"."+({5e3:"aabb",0x10:"ccdd"})[n]+".js"`,
+	} {
+		t.Run(fn, func(t *testing.T) {
+			got := parseBundle([]byte(`r.p="/assets/";r.u=` + fn))
+			if len(got.Chunks) != 2 {
+				t.Fatalf("chunks=%+v", got.Chunks)
+			}
+			vm := goja.New()
+			for _, chunk := range got.Chunks {
+				value, err := vm.RunString(`(` + fn + `)(` + chunk.ID + `)`)
+				if err != nil || chunk.Path != "/assets/"+value.String() || chunk.Source != "webpack.u" {
+					t.Fatalf("chunk=%+v JS=%v err=%v", chunk, value, err)
+				}
+			}
+		})
+	}
+}
+
+func TestWebpackParenthesizedLookupDoesNotGuess(t *testing.T) {
+	for _, fn := range []string{
+		`n=>"chunk-"+n+"."+({11:"aabb"})[other]+".js"`,
+		`n=>"chunk-"+n+"."+({11:"aabb"},unknown)[n]+".js"`,
+		`n=>"chunk-"+n+"."+({11:unknown})[n]+".js"`,
+		`n=>"chunk-"+n+"."+({11:"aabb",11:"ccdd"})[n]+".js"`,
+		`n=>"chunk-"+n+"."+({[11]:"aabb"})[n]+".js"`,
+		`n=>"chunk-"+n+"."+({...other,11:"aabb"})[n]+".js"`,
+		`n=>"chunk-"+n+"."+({11:"aabb"})[n]()+".js"`,
+		`n=>"chunk-"+n+"."+({__proto__:"aabb"})[n]+".js"`,
+		`n=>"chunk-"+n+"."+({11:"aabb"})[n=11]+".js"`,
+		`n=>"chunk-"+n+"."+` + strings.Repeat("(", 40) + `{11:"aabb"}` + strings.Repeat(")", 40) + `[n]+".js"`,
+	} {
+		t.Run(fn, func(t *testing.T) {
+			if got := parseBundle([]byte(`r.p="/assets/";r.u=` + fn)); len(got.Chunks) != 0 {
+				t.Fatalf("unsupported expression produced requests: %+v", got.Chunks)
+			}
+		})
 	}
 }

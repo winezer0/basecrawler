@@ -127,6 +127,9 @@ func (p *filenameParser) term() ([]filenamePart, bool) {
 	i := p.pos
 	tl := p.tl
 	if tl.is(i, "(") {
+		if parts, ok := p.lookupTerm(); ok {
+			return parts, true
+		}
 		p.pos++
 		parts, ok := p.expression()
 		if !ok || !tl.is(p.pos, ")") {
@@ -144,47 +147,7 @@ func (p *filenameParser) term() ([]filenamePart, bool) {
 		return []filenamePart{{id: true}}, true
 	}
 	if tl.is(i, "{") {
-		close := tl.matchClose(i)
-		if close < 0 || close+3 > p.end || !tl.is(close+1, "[") || !tl.identIs(close+2, p.param) || !tl.is(close+3, "]") {
-			return nil, false
-		}
-		table := map[string]string{}
-		for j := i + 1; j < close; {
-			if tl.kind(j) != TokString && tl.kind(j) != TokNumber && tl.kind(j) != TokIdent {
-				return nil, false
-			}
-			if !tl.is(j+1, ":") || tl.kind(j+2) != TokString {
-				return nil, false
-			}
-			key := tl.value(j)
-			if tl.kind(j) == TokNumber {
-				var valid bool
-				key, valid = filenameNumberKey(key)
-				if !valid {
-					return nil, false
-				}
-			}
-			// Duplicate/computed keys are not a reliable static lookup table.
-			if _, exists := table[key]; exists {
-				return nil, false
-			}
-			table[key] = tl.value(j + 2)
-			j += 3
-			if j < close {
-				if !tl.is(j, ",") {
-					return nil, false
-				}
-				j++
-			}
-		}
-		if len(table) == 0 {
-			return nil, false
-		}
-		for key := range table {
-			p.keys[key] = true
-		}
-		p.pos = close + 4
-		return []filenamePart{{lookup: table}}, true
+		return p.lookupTerm()
 	}
 	if tl.kind(i) == TokTemplate {
 		raw := tl.value(i)
@@ -208,6 +171,73 @@ func (p *filenameParser) term() ([]filenamePart, bool) {
 		return parts, true
 	}
 	return nil, false
+}
+
+// A pure object table can be grouped before indexing. The index must still be
+// the filename parameter, and all grouping must close immediately after the table.
+func (p *filenameParser) lookupTerm() ([]filenamePart, bool) {
+	tl, open, groups := p.tl, p.pos, 0
+	for tl.is(open, "(") {
+		groups++
+		if p.depth+groups > 32 {
+			return nil, false
+		}
+		open++
+	}
+	if !tl.is(open, "{") {
+		return nil, false
+	}
+	close := tl.matchClose(open)
+	if close < 0 {
+		return nil, false
+	}
+	index := close + 1
+	for group := 0; group < groups; group++ {
+		if !tl.is(index, ")") {
+			return nil, false
+		}
+		index++
+	}
+	if index+2 > p.end || !tl.is(index, "[") || !tl.identIs(index+1, p.param) || !tl.is(index+2, "]") {
+		return nil, false
+	}
+	table := map[string]string{}
+	for j := open + 1; j < close; {
+		if tl.kind(j) != TokString && tl.kind(j) != TokNumber && tl.kind(j) != TokIdent {
+			return nil, false
+		}
+		if !tl.is(j+1, ":") || tl.kind(j+2) != TokString {
+			return nil, false
+		}
+		key := tl.value(j)
+		if tl.kind(j) == TokNumber {
+			var valid bool
+			key, valid = filenameNumberKey(key)
+			if !valid {
+				return nil, false
+			}
+		}
+		// __proto__ literal setters do not define an own data property.
+		if _, exists := table[key]; exists || key == "__proto__" {
+			return nil, false
+		}
+		table[key] = tl.value(j + 2)
+		j += 3
+		if j < close {
+			if !tl.is(j, ",") {
+				return nil, false
+			}
+			j++
+		}
+	}
+	if len(table) == 0 {
+		return nil, false
+	}
+	for key := range table {
+		p.keys[key] = true
+	}
+	p.pos = index + 3
+	return []filenamePart{{lookup: table}}, true
 }
 
 // JavaScript numeric object keys are strings of the numeric value, not of
