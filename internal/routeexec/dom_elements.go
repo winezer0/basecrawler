@@ -17,8 +17,8 @@ class DOMElement extends DOMNode {
   getAttribute(name){name=this.__attributeName(name);return Object.prototype.hasOwnProperty.call(this.__attrs,name)?this.__attrs[name]:null;}
   hasAttribute(name){return this.getAttribute(name)!==null;}
   toggleAttribute(name,force){name=this.__attributeName(name);if(!/^[A-Za-z_:][\w.:-]*$/.test(name))throw new Error("InvalidCharacterError");var present=this.hasAttribute(name),desired=arguments.length<2?!present:!!force;if(desired&&!present)this.setAttribute(name,"");if(!desired&&present)this.removeAttribute(name);return desired;}
-  setAttribute(name,value){__domMutation();name=this.__attributeName(name);var old=this.getAttribute(name);this.__attrs[name]=String(value);if(typeof __selectAttributeChanged==="function")__selectAttributeChanged(this,name);if(typeof __queueMutation==="function")__queueMutation({type:"attributes",target:this,attributeName:name,attributeNamespace:null,oldValue:old,addedNodes:__domList([]),removedNodes:__domList([]),previousSibling:null,nextSibling:null});}
-  removeAttribute(name){__domMutation();name=this.__attributeName(name);var old=this.getAttribute(name);if(this.__attributeNodes&&this.__attributeNodes[name]){this.__attributeNodes[name].__value=this.__attrs[name];this.__attributeNodes[name].ownerElement=null;delete this.__attributeNodes[name];}delete this.__attrs[name];if(typeof __selectAttributeChanged==="function")__selectAttributeChanged(this,name);if(old!==null&&typeof __queueMutation==="function")__queueMutation({type:"attributes",target:this,attributeName:name,attributeNamespace:null,oldValue:old,addedNodes:__domList([]),removedNodes:__domList([]),previousSibling:null,nextSibling:null});}
+  setAttribute(name,value){__domMutation();name=this.__attributeName(name);var old=this.getAttribute(name);this.__attrs[name]=String(value);if(typeof __selectAttributeChanged==="function")__selectAttributeChanged(this,name);if(typeof __queueMutation==="function")__queueMutation({type:"attributes",target:this,attributeName:name,attributeNamespace:null,oldValue:old,addedNodes:__domList([]),removedNodes:__domList([]),previousSibling:null,nextSibling:null});if(typeof __ceAttribute==="function")__ceAttribute(this,name,old,this.getAttribute(name));}
+  removeAttribute(name){__domMutation();name=this.__attributeName(name);var old=this.getAttribute(name);if(this.__attributeNodes&&this.__attributeNodes[name]){this.__attributeNodes[name].__value=this.__attrs[name];this.__attributeNodes[name].ownerElement=null;delete this.__attributeNodes[name];}delete this.__attrs[name];if(typeof __selectAttributeChanged==="function")__selectAttributeChanged(this,name);if(old!==null&&typeof __queueMutation==="function")__queueMutation({type:"attributes",target:this,attributeName:name,attributeNamespace:null,oldValue:old,addedNodes:__domList([]),removedNodes:__domList([]),previousSibling:null,nextSibling:null});if(typeof __ceAttribute==="function")__ceAttribute(this,name,old,this.getAttribute(name));}
   getAttributeNames(){return Object.keys(this.__attrs);}
   getAttributeNode(name){
     name=this.__attributeName(name);if(!this.hasAttribute(name))return null;
@@ -111,6 +111,8 @@ function __domSerialize(node){
 const domSnapshotSrc = `
 function __domMaterialize(records,document,root){
   var nodes=[];
+  if(typeof __ceMaterializing==='number')__ceMaterializing++;
+  try{
   for(const record of records){
     var node,parent=record.parent>=0?nodes[record.parent]:null;
     if(parent instanceof DOMTemplateElement)parent=parent.content;
@@ -121,7 +123,10 @@ function __domMaterialize(records,document,root){
     else if(record.type===8)node=owner.createComment(record.data||"");
     else node=new DOMNode(record.type,record.name,owner);
     nodes.push(node);if(parent){node.parentNode=parent;parent.childNodes.push(node);}
-  }return root;
+  }
+  }finally{if(typeof __ceMaterializing==='number')__ceMaterializing--;}
+  if(typeof __ceVisit==='function'&&!__ceMaterializing)__ceVisit(root,__ceUpgrade);
+  return root;
 }
 var __snapshotRecords=JSON.parse(__documentSnapshotJSON);
 var __observedDOMDocument=new DOMDocument();
@@ -143,4 +148,4 @@ globalThis.DocumentFragment=window.DocumentFragment=DOMDocumentFragment;
 globalThis.ShadowRoot=window.ShadowRoot=DOMShadowRoot;
 Object.assign(DOMNode,{ELEMENT_NODE:1,TEXT_NODE:3,COMMENT_NODE:8,DOCUMENT_NODE:9,DOCUMENT_TYPE_NODE:10,DOCUMENT_FRAGMENT_NODE:11});
 __snapshotRecords=null;__documentSnapshotJSON=null;
-`
+` + customElementsSrc

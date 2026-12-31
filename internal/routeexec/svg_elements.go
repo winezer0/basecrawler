@@ -3,7 +3,17 @@ package routeexec
 // Namespace-specific interfaces preserve actual element identity. Graphics
 // measurements remain unknown until backed by a real SVG geometry solver.
 const svgElementsSrc = `
-class DOMHTMLElement extends DOMElement {constructor(name,owner){super(name,owner,"http://www.w3.org/1999/xhtml");}}
+class DOMHTMLElement extends DOMElement {constructor(name,owner){
+ if(name===undefined){
+  var frame=typeof __ceStack==='undefined'?null:__ceStack[__ceStack.length-1];
+  if(frame&&frame.ctor===new.target){if(frame.used)throw new TypeError("Already constructed");frame.used=true;return frame.node;}
+  var definition=typeof __ceConstructors==='undefined'?null:__ceConstructors.get(new.target);
+  if(!definition)throw new TypeError("Illegal constructor");
+  name=definition.name;owner=document;
+ }
+ super(name,owner,"http://www.w3.org/1999/xhtml");
+ if(typeof __ceConstructors!=='undefined'&&__ceConstructors.has(new.target))this.__ceState='custom';
+}}
 class DOMSVGAnimatedString {
  constructor(element,attribute,fallbackNamespace){this.__element=element;this.__attribute=attribute;this.__fallbackNamespace=fallbackNamespace;}
  get baseVal(){var value=this.__element.getAttribute(this.__attribute);return value===null&&this.__fallbackNamespace?this.__element.getAttributeNS(this.__fallbackNamespace,this.__attribute)||"":value||"";}
@@ -32,7 +42,7 @@ function __createNamespacedElement(document,namespace,name){
  if(!/^(?:[A-Za-z_][\w.-]*:)?[A-Za-z_][\w.-]*$/.test(name))throw new Error("InvalidCharacterError");
  var parts=name.split(":"),prefix=parts.length===2?parts[0]:null,local=parts[parts.length-1];
  if(prefix&&!namespace||prefix==="xml"&&namespace!=="http://www.w3.org/XML/1998/namespace"||(prefix==="xmlns"||name==="xmlns")&&namespace!=="http://www.w3.org/2000/xmlns/"||namespace==="http://www.w3.org/2000/xmlns/"&&prefix!=="xmlns"&&name!=="xmlns")throw new Error("NamespaceError");
- if(namespace==="http://www.w3.org/1999/xhtml")return local==="iframe"?new DOMIFrameElement(document,name):local==="template"?new DOMTemplateElement(document,name):local==="select"?new DOMSelectElement(document,name):local==="option"?new DOMOptionElement(document,name):new DOMHTMLElement(name,document);
+ if(namespace==="http://www.w3.org/1999/xhtml"){var element=local==="iframe"?new DOMIFrameElement(document,name):local==="template"?new DOMTemplateElement(document,name):local==="select"?new DOMSelectElement(document,name):local==="option"?new DOMOptionElement(document,name):new DOMHTMLElement(name,document);if(typeof __ceUpgrade==='function')__ceUpgrade(element);return element;}
  if(namespace==="http://www.w3.org/2000/svg"){
   if(local==="svg")return new DOMSVGSVGElement(name,document);
   if(local==="a")return new DOMSVGAElement(name,document);

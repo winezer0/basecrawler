@@ -59,7 +59,8 @@ function __styleResolveUncached(node,name,trail,specified){
  if(value!==null&&!name.startsWith("--")&&/^(initial|inherit|unset|revert|revert-layer)$/i.test(value))value=value.toLowerCase();
  var inherited=name.startsWith("--")||name==="visibility"||name==="pointer-events"||name==="direction"||/^(font-|line-height$|white-space$|letter-spacing$|word-spacing$|text-transform$)/.test(name);
  if(value===null||value==="unset"||value==="inherit"){
-  if((inherited||value==="inherit")&&node.parentElement)return __styleResolve(node.parentElement,name,trail,specified);
+  var parent=node.parentElement||(node.parentNode instanceof DOMShadowRoot?node.parentNode.host:null);
+  if((inherited||value==="inherit")&&parent)return __styleResolve(parent,name,trail,specified);
   value=null;
  }
  if(value==="revert"||value==="revert-layer")__cssFail("cascade rollback "+name);
@@ -136,7 +137,10 @@ function __styleAnimation(value,name){
 }
 globalThis.getComputedStyle=window.getComputedStyle=function(node,pseudo){
  if(!(node instanceof DOMElement))throw new TypeError("getComputedStyle requires an Element");
- if(node.getRootNode() instanceof DOMShadowRoot)__cssFail("shadow style scope");
+ if(node.getRootNode() instanceof DOMShadowRoot){
+  for(var root=node.getRootNode();root instanceof DOMShadowRoot;root=root.host.getRootNode())if(root.querySelector('style,link[rel=stylesheet],slot')||root.adoptedStyleSheets&&root.adoptedStyleSheets.length)__cssFail("shadow style scope");
+  if(document.querySelector('style,link[rel=stylesheet]')||document.adoptedStyleSheets&&document.adoptedStyleSheets.length)__cssFail("shadow style scope");
+ }
  if(pseudo)__cssFail("pseudo-element computed style "+pseudo);
  function read(name){__stylePrepare();return __styleResolve(node,__styleName(String(name)),[])||"";}
  return new Proxy({getPropertyValue:read,getPropertyPriority:()=>"",item:()=>"",cssText:""},{get:function(target,key){if(key in target)return target[key];if(typeof key!=="string")return undefined;if(key==="then")return undefined;return read(key);},set:function(){throw new TypeError("computed style is read-only");}});

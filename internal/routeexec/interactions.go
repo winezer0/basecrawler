@@ -34,7 +34,7 @@ function __interactionEligible(node){
  if(!node.isConnected || node.hasAttribute("disabled") || node.getAttribute("aria-disabled")==="true")return false;
  var control=/^(button|input|select|textarea)$/.test(node.localName);
  if(control&&__formControlDisabled(node))return false;
- for(var ancestor=node;ancestor;ancestor=ancestor.parentElement){
+ for(var ancestor=node;ancestor;ancestor=ancestor.parentElement||(ancestor.parentNode instanceof DOMShadowRoot?ancestor.parentNode.host:null)){
   if(ancestor.hasAttribute("inert"))return false;
   if(getComputedStyle(ancestor).display==="none")return false;
  }
@@ -47,7 +47,9 @@ globalThis.__interactionAdvance=function(requireHandler){
   if(__interactionIndex>=__interactionQueue.length || __interactionRevision!==__domMutations){
    if(__interactionRevision===__domMutations)return false;
    __interactionRevision=__domMutations;
-   __interactionQueue=document.querySelectorAll("button,[role=button],input[type=button],input[type=submit],a[href]");
+   __interactionQueue=[];
+   function collect(root){for(const node of root.querySelectorAll("*")){if(node.matches("button,[role=button],input[type=button],input[type=submit],a[href]"))__interactionQueue.push(node);if(node.shadowRoot)collect(node.shadowRoot);}}
+   collect(document);
    __interactionQueue.sort((a,b)=>(a.localName==="a"?1:0)-(b.localName==="a"?1:0));
    __interactionIndex=0;
   }
@@ -81,6 +83,8 @@ globalThis.__interactionAdvance=function(requireHandler){
    event.button=0;event.buttons=0;event.detail=1;event.view=window;
    node.dispatchEvent(event);
    if(!event.defaultPrevented){
+    var currentHref=node.localName==="a"?node.getAttribute("href"):null;
+    if(currentHref&&currentHref.charAt(0)!=="#"&&!node.hasAttribute("download")){var destination=__interactionNavigationKey(node.href);if(destination)__captureRequest("GET",destination,undefined,"navigation");}
     if(__isFormSubmitter(node)){
      var form=__formOwner(node);
      if(form){var submitEvent=new Event("submit",{bubbles:true,cancelable:true});submitEvent.submitter=node;form.dispatchEvent(submitEvent);if(!submitEvent.defaultPrevented)__captureNativeForm(form,node);}

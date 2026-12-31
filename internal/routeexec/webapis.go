@@ -89,7 +89,7 @@ globalThis.Event = class Event {
   preventDefault() { if(this.cancelable)this.defaultPrevented=true; }
   stopPropagation(){this.__stopped=true;}
   stopImmediatePropagation(){this.__stopped=true;this.__immediate=true;}
-  composedPath(){return (this.__path||[]).slice();}
+  composedPath(){return (this.__pathView||this.__path||[]).slice();}
 };
 globalThis.CustomEvent=class CustomEvent extends Event {constructor(type,options){super(type,options);this.detail=options&&options.detail!==undefined?options.detail:null;}};
 window.CustomEvent=CustomEvent;
@@ -107,12 +107,16 @@ globalThis.EventTarget = class EventTarget {
     if(!event||typeof event.type!=="string")throw new TypeError("invalid event");
     if(event.__dispatching)throw new TypeError("event is already dispatching");
     event.__dispatching=true;event.target=this;event.__stopped=false;event.__immediate=false;
-    var path=[this],parent=this.parentNode;
-    while(parent&&path.indexOf(parent)===-1){path.push(parent);parent=parent.parentNode;}
+    var original=this,path=[this],parent=this.parentNode||(event.composed&&this.host);
+    while(parent&&path.indexOf(parent)===-1){path.push(parent);parent=parent.parentNode||(event.composed&&parent.host);}
     if(path[path.length-1]&&path[path.length-1].nodeType===9&&path.indexOf(window)===-1)path.push(window);
     event.__path=path;
+    function within(root,node){for(var current=node;current;current=current.parentNode||current.host)if(current===root)return true;return false;}
+    function retarget(target){var node=original;while(node&&typeof node.getRootNode==='function'){var root=node.getRootNode();if(!root.host||within(root,target))break;node=root.host;}return node;}
+    function visible(node,target){for(var current=node;current&&typeof current.getRootNode==='function';){var root=current.getRootNode();if(!root.host)break;if(root.mode==='closed'&&!within(root,target))return false;current=root.host;}return true;}
     function invoke(target,capture,phase){
-      event.currentTarget=target;event.eventPhase=phase;
+      event.currentTarget=target;event.target=retarget(target);event.eventPhase=event.target===target?2:phase;
+      event.__pathView=path.filter(node=>visible(node,target));
       var list=target.__listeners&&target.__listeners[event.type]||[];
       for(const x of list.slice()){
         if(event.__immediate)break;
@@ -130,8 +134,8 @@ globalThis.EventTarget = class EventTarget {
     try{
       for(var i=path.length-1;i>0&&!event.__stopped;i--)invoke(path[i],true,1);
       if(!event.__stopped){invoke(this,true,2);if(!event.__immediate)invoke(this,false,2);}
-      if(event.bubbles)for(var i=1;i<path.length&&!event.__stopped;i++)invoke(path[i],false,3);
-    } finally {event.currentTarget=null;event.eventPhase=0;event.__dispatching=false;event.__path=[];}
+      for(var i=1;i<path.length&&!event.__stopped;i++)if(event.bubbles||retarget(path[i])===path[i])invoke(path[i],false,3);
+    } finally {event.target=retarget(path[path.length-1]);event.currentTarget=null;event.eventPhase=0;event.__dispatching=false;event.__path=[];event.__pathView=[];}
     return !event.defaultPrevented;
   }
 };
