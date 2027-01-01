@@ -608,7 +608,9 @@ func (e *extractor) fromCall(ce *ast.CallExpression) (jsext.Request, bool) {
 
 	raw, certain := e.eval(args[urlIdx])
 	raw = jsext.TrimCallURL(raw)
-	if !urlLike(raw) && !(evidence == jsext.EvidenceNavigation && jsext.NavigationPath(raw)) {
+	requestRelative := evidence == jsext.EvidenceCall && strings.Contains(raw, "/") &&
+		!strings.HasPrefix(raw, "/") && !strings.Contains(raw, ":") && urlLike("./"+raw)
+	if !urlLike(raw) && !requestRelative && !(evidence == jsext.EvidenceNavigation && jsext.NavigationPath(raw)) {
 		return jsext.Request{}, false
 	}
 	if jsext.IsSystemFilesystemCall(name, raw) {
