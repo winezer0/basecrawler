@@ -823,6 +823,13 @@ func (c *Crawler) extractAll(res *fetcher.Response) ([]base.Request, *html.Node,
 			return out, nil, baseURL
 		}
 		out = append(out, parse2.ParseHTMLNode(doc, c.parseOptions(res.URL.String()))...)
+		if c.opts.ExtractJS && c.opts.JSEngine != JSEngineRegex && !res.Truncated {
+			events, eventErr := parse2.ParseDOMEvents(doc, res.URL)
+			if eventErr != nil {
+				c.noteJSParserError(res.URL.String(), eventErr)
+			}
+			out = append(out, events...)
+		}
 		out = append(out, parse2.NextDataRequests(doc, out, res.URL)...)
 		out = append(out, parse2.SvelteKitDataRequests(doc, res.URL)...)
 		// <base href> 会改变相对路径的解析基准；是否采纳由编排层决定，

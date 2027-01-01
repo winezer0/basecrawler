@@ -10,6 +10,17 @@
 `unresolved-query`，保留参数名和模板线索；TestFill 会记录未解决原因并跳过发送，
 不会为这类线索生成查询值。已证明的 URL 和查询值仍按正常请求处理。
 
+默认 Goja 静态解析还可从活动 HTML 的直接 jQuery `.click(fn)` / `.on("click", fn)`
+绑定恢复 GET 契约：选择器限简单标签、ID、class 及标签组合；参数只取该文档已有的
+`attr(...)` 值与静态标量，支持一层命名函数转发。`event.target` 仅用于没有元素子节点
+的匹配目标，`currentTarget` / `this` 保留绑定元素语义。结果来源为
+`js-ast:goja:dom-event`，沿用 `conditional=true`、`confidence=clue`，不表示事件已执行；
+请求仍由既有条件 GET 策略、默认最多 2 条探测以及常规范围和预算控制。
+未知分支、缺失属性、值改写、复杂选择器、自定义传输和非 GET 不在此恢复路径内；
+不执行目标脚本，不改变异步脚本顺序保护。`--no-js` 或纯正则模式不启用该能力。
+单页最多分析 32 个绑定、每个选择器 64 个匹配元素、128 条候选，并限制内联源码、
+DOM 和 AST 工作量；达到上限保留不完整分析诊断，临时关联缓存不跨页面保留。
+
 使用 `--report` 时，请求执行记录可包含 `response_assessment`：当前仅当显式
 `Accept: application/json` 的完整 200 HTML 响应与同源入口响应逐字节一致时，
 标记 `suspected_spa_fallback`，附参照 URL 和依据。该标记表示疑似回退，
