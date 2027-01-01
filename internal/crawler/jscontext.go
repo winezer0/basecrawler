@@ -25,6 +25,14 @@ func resolveDocumentRequestURLs(requests []base.Request, documentBase *url.URL, 
 	}
 	var resolved []base.Request
 	for i, request := range requests {
+		if request.Kind == base.KindDocumentOrigin && document != nil && document.Scheme == "about" {
+			if resolved == nil {
+				resolved = append([]base.Request(nil), requests...)
+			}
+			resolved[i].Kind = base.KindUnresolvedOrigin
+			resolved[i].Confidence = "clue"
+			continue
+		}
 		if request.Kind == base.KindDocumentOrigin && document != nil && document.Host != "" && (document.Scheme == "http" || document.Scheme == "https") {
 			reference, err := url.Parse(request.Raw)
 			if err == nil && !reference.IsAbs() && reference.Host == "" {
@@ -65,6 +73,9 @@ func (c *Crawler) contextRequests(res *fetcher.Response, t task, doc *html.Node,
 		return nil
 	}
 	if doc == nil {
+		if t.documentURL != nil && t.documentURL.Scheme == "about" {
+			return nil // An inline frame's location is not its inherited base URL.
+		}
 		if !parse.LooksLikeJS(res.ContentType, res.URL.Path) {
 			return nil
 		}

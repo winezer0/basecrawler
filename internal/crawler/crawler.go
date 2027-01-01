@@ -778,6 +778,9 @@ func (c *Crawler) processOne(ctx context.Context, t task) []task {
 	}
 	next = append(next, c.esmPageRequestTasks(reqs, baseURL, contextDocument, contextBase, t.depth)...)
 	next = append(next, c.esmConstantTasks(parseResponse, t, reqs)...)
+	if doc != nil && !res.Truncated {
+		next = append(next, c.srcdocTasks(doc, baseURL, res.URL.String(), t)...)
+	}
 	if t.conditionalProbeChain {
 		for i := range next {
 			next[i].conditionalProbeChain = true

@@ -285,6 +285,11 @@ func FromHTML(doc *html.Node, o Options) []Request {
 		// 1) 标准标签-属性组合
 		if attrs, ok := tagAttrMap[tag]; ok {
 			for _, a := range attrs {
+				if tag == "iframe" && a == "src" {
+					if _, present := base.AttrVal(n, "srcdoc"); present {
+						continue // Even an empty srcdoc overrides the fallback URL.
+					}
+				}
 				v, ok := base.AttrVal(n, a)
 				// Missing/empty form action submits to the current document.
 				// Leave Raw empty so the caller can use the document URL rather
