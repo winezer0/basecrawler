@@ -78,6 +78,7 @@ func extractWithImports(src []byte, imports map[string]map[string]string) ([]jse
 	e.invalidateObjectAliases(f)
 	e.collectModuleBindings(f)
 	e.collectDeadBranches(f)
+	invocationErr := e.collectFunctionInvocations(f)
 	e.collectScopedURLDefaults(f)
 	e.collectHTTPClients(f)
 	e.collectPrefixVars(f)
@@ -110,7 +111,7 @@ func extractWithImports(src []byte, imports map[string]map[string]string) ([]jse
 	if lowered {
 		ranges = nil
 	}
-	return jsext.Dedup(e.out), ranges, parseErr
+	return jsext.Dedup(e.out), ranges, errors.Join(parseErr, invocationErr)
 }
 
 type extractor struct {
@@ -130,6 +131,7 @@ type extractor struct {
 	lexicalScopes     []lexicalScope
 	deadRanges        []deadRange
 	conditionalRanges []deadRange
+	functionRanges    []deadRange
 	evaluating        map[*lexicalBinding]bool
 	// prefixVars 记录「被当作拼接前缀使用」的变量名。
 	// var api = "/api/v3" 若后续出现 api + "/x"，它就是前缀而不是端点；
@@ -433,6 +435,7 @@ func (e *extractor) collectCalls(root ast.Node) {
 					break
 				}
 			}
+			req.Conditional = req.Conditional || e.conditionalFunction(int(ce.Idx0()))
 			e.out = append(e.out, req)
 		} else {
 			e.out = append(e.out, e.computedNavigation(ce)...)

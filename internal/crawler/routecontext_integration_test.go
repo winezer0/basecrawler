@@ -88,8 +88,10 @@ func TestObservedSPAItemRouteExpandsStaticAPIPathTemplate(t *testing.T) {
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if seen["/api/items/item-01"] != 1 {
-		t.Fatalf("API path requests = %d, want one request using the observed item id; hits=%v", seen["/api/items/item-01"], seen)
+	// A real entity value proves the URL, not that a registered module factory
+	// has run. Without conditional probes this remains discovery evidence.
+	if seen["/api/items/item-01"] != 0 {
+		t.Fatalf("uninvoked factory sent an API request with probes disabled; hits=%v", seen)
 	}
 	if seen["/api/items/1"] != 0 {
 		t.Fatalf("crawler used a guessed route parameter: %v", seen)

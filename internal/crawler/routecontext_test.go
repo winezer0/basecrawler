@@ -366,11 +366,11 @@ func TestCDNModuleRequestBindsFetchedPageValueEndToEnd(t *testing.T) {
 	}
 	found := false
 	for _, result := range results {
-		found = found || result.URL == page.URL+"/api/items/visible-17" && result.Method == "GET" && result.StatusCode == 200
+		found = found || result.URL == page.URL+"/api/items/visible-17" && result.Method == "GET" && result.StatusCode == 0 && result.Conditional
 	}
 	mu.Lock()
 	defer mu.Unlock()
-	if !found || hits["page GET /api/items/visible-17"] == 0 || len(hits) != 4 {
-		t.Fatalf("missing actual document-bound API or unexpected request: found=%v hits=%v", found, hits)
+	if !found || hits["page GET /api/items/visible-17"] != 0 || len(hits) != 3 {
+		t.Fatalf("missing document-bound clue or uninvoked callback sent a request: found=%v hits=%v", found, hits)
 	}
 }

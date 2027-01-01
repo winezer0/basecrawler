@@ -45,7 +45,7 @@ func TestConditionalMetadataPreservesURLCertainty(t *testing.T) {
 				{"declared-event", `function handle(){fetch("/api/endpoint")}jsx("button",{onClick:handle})`, true},
 				{"listener", `node.addEventListener("click",()=>fetch("/api/endpoint"))`, true},
 				{"property", `node.onclick=()=>fetch("/api/endpoint")`, true},
-				{"ordinary-property", `const options={online:()=>fetch("/api/endpoint")}`, false},
+				{"ordinary-property", `const options={online:()=>fetch("/api/endpoint")}`, true},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					rows, ok := Adapt([]Engine{engine})(tc.src)

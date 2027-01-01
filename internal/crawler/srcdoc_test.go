@@ -272,3 +272,66 @@ func TestSrcdocConditionalGETUsesSharedProbePolicy(t *testing.T) {
 		}
 	}
 }
+
+func TestFunctionDeclarationRequestScheduling(t *testing.T) {
+	apiCalls := `fetch('/api/records?code=red');fetch('/api/records?code=green');fetch('/api/records?code=blue');`
+	for _, tc := range []struct {
+		name, script string
+		probes       bool
+		want         int
+	}{
+		{"unused without probes", `function load(){` + apiCalls + `}`, false, 0},
+		{"unused default probes", `function load(){` + apiCalls + `}`, true, 2},
+		{"top level", apiCalls, false, 3},
+		{"direct function", `function load(){` + apiCalls + `}load();`, false, 3},
+		{"iife", `(function(){` + apiCalls + `})();`, false, 3},
+		{"nested direct", `function start(){function load(){` + apiCalls + `}load();}start();`, false, 3},
+		{"event untriggered", `document.addEventListener('click',()=>{` + apiCalls + `});`, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var calls []string
+			program := tc.script + `function dormant(){fetch('/logout');fetch('/post',{method:'POST',body:unknown});fetch('/api/'+unknown);}`
+			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.URL.Path == "/entry" {
+					w.Header().Set("Content-Type", "text/html")
+					fmt.Fprint(w, inlineFrame("<script>"+program+"</script>", ""))
+					return
+				}
+				mu.Lock()
+				calls = append(calls, r.Method+" "+r.URL.RequestURI())
+				mu.Unlock()
+				if r.Method != "GET" || r.URL.Path != "/api/records" {
+					t.Errorf("unproven request: %s %s", r.Method, r.URL)
+				}
+				w.Header().Set("Content-Type", "application/json")
+				fmt.Fprint(w, `{}`)
+			}))
+			defer server.Close()
+			opts := testNoProbeOptions()
+			opts.ProbeConditionalGET = tc.probes
+			opts.Concurrency, opts.MaxURLs = 1, 15
+			opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+			crawler, err := New(opts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer crawler.Close()
+			results, err := crawler.Crawl(context.Background(), server.URL+"/entry")
+			if err != nil {
+				t.Fatal(err)
+			}
+			found := map[string]bool{}
+			for _, result := range results {
+				if strings.HasPrefix(result.URL, server.URL+"/api/records?code=") {
+					found[result.URL] = true
+				}
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(found) != 3 || len(calls) != tc.want {
+				t.Fatalf("discoveries=%v actual=%v want actual=%d", found, calls, tc.want)
+			}
+		})
+	}
+}
