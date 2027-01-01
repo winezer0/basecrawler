@@ -127,8 +127,26 @@ func isGeometryValue(value goja.Value) bool {
 	return false
 }
 
-func normalizeGeometryException(err error) error {
+// A private symbol carries host provenance without changing JS TypeError semantics.
+var stylesheetExceptionCause = goja.NewSymbol("excluded stylesheet cause")
+
+func excludedStylesheetException(vm *goja.Runtime, source string) *goja.Object {
+	object := vm.NewTypeError("stylesheet excluded by policy: " + source)
+	_ = object.SetSymbol(stylesheetExceptionCause, vm.ToValue(fmt.Errorf("%w: %s", ErrStylesheetExcluded, source)))
+	return object
+}
+
+func normalizeExecutionException(err error) error {
 	var exception *goja.Exception
+	if errors.As(err, &exception) {
+		if object, ok := exception.Value().(*goja.Object); ok {
+			if value := object.GetSymbol(stylesheetExceptionCause); value != nil {
+				if cause, ok := value.Export().(error); ok && errors.Is(cause, ErrStylesheetExcluded) {
+					return fmt.Errorf("%w: %v", cause, err)
+				}
+			}
+		}
+	}
 	if errors.As(err, &exception) && isGeometryValue(exception.Value()) {
 		return fmt.Errorf("%w: %v", ErrExecutionPending, err)
 	}

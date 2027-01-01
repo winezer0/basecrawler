@@ -66,7 +66,7 @@ func installComputedStyle(vm *goja.Runtime, opts ExecOptions) error {
 					if excludedSource == "" {
 						excludedSource = source
 					}
-					panic(vm.NewTypeError("stylesheet excluded by policy: " + source))
+					panic(excludedStylesheetException(vm, source))
 				}
 				missingDependency = true
 				if opts.OnStylesheetDependency != nil {

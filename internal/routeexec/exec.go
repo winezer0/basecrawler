@@ -385,7 +385,7 @@ func ExtractByExec(src []byte, opts ExecOptions) (Result, error) {
 	ch := make(chan outcome, 1)
 	go func() {
 		r, e := extractByExec(src, opts, time.Now().Add(opts.Timeout))
-		ch <- outcome{r, normalizeGeometryException(e)}
+		ch <- outcome{r, normalizeExecutionException(e)}
 	}()
 	select {
 	case o := <-ch:

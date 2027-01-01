@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -73,5 +74,46 @@ setTimeout(()=>fetch(["/independent","timer"].join("-")),10);`)
 	}
 	if !found {
 		t.Fatalf("missing stylesheet limitation: %+v", completion.Reasons)
+	}
+}
+
+func TestExcludedStylesheetTimerIsPolicyLimited(t *testing.T) {
+	var forbidden atomic.Int64
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/" {
+			forbidden.Add(1)
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<link rel="stylesheet" href="/theme.css"><div id="loading">Loading</div><script>setTimeout(()=>{if(getComputedStyle(document.getElementById('loading')).display==='block')fetch('/must-not-send');},10);</script>`)
+	}))
+	defer srv.Close()
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.Concurrency, opts.MaxURLs = 1, 5
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	if _, err := c.Crawl(context.Background(), srv.URL+"/"); err != nil {
+		t.Fatal(err)
+	}
+	completion := c.Completion()
+	if forbidden.Load() != 0 || completion.Status != "limited" || completion.Complete {
+		t.Fatalf("unexpected requests or status: %d %+v", forbidden.Load(), completion)
+	}
+	found := false
+	for _, reason := range completion.Reasons {
+		if reason.Code == "analysis_failure" {
+			t.Fatalf("policy exception misclassified: %+v", completion)
+		}
+		if reason.Code == "execution_stylesheet_unverified" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("stylesheet boundary missing: %+v", completion)
 	}
 }
