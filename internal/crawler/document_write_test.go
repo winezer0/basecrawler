@@ -63,3 +63,49 @@ if(false)document.write('<script src="/dead.js"><\/script>');
 		t.Fatalf("unproven, out-of-scope or CSS request sent: %v", hits)
 	}
 }
+
+func TestDocumentWriteDefaultExecutionKeepsUnobservedFallbackAsClue(t *testing.T) {
+	var mu sync.Mutex
+	hits := map[string]int{}
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		hits[r.URL.Path]++
+		mu.Unlock()
+		w.Header().Set("Content-Type", "text/html")
+		fmt.Fprint(w, `<script>window.Library || document.write('<script src="/vendor.js"><\/script>');</script>`)
+	}))
+	defer server.Close()
+	opts := testNoProbeOptions()
+	opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+	opts.Concurrency, opts.MaxURLs = 1, 12
+	if !opts.RouteExec {
+		t.Fatal("test must exercise the default execution mode")
+	}
+	c, err := New(opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer c.Close()
+	rows, err := c.Crawl(context.Background(), server.URL+"/")
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, row := range rows {
+		if row.URL != server.URL+"/vendor.js" {
+			continue
+		}
+		found = true
+		if row.Method != "GET" || !row.Conditional || row.Confidence != "clue" || row.Evidence != "module-load" || row.StatusCode != 0 {
+			t.Fatalf("unobserved fallback lost its evidence boundary: %+v", row)
+		}
+	}
+	if !found {
+		t.Fatalf("fallback clue missing: %+v", rows)
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(hits) != 1 || hits["/"] != 1 {
+		t.Fatalf("unobserved fallback caused an HTTP request: %v", hits)
+	}
+}
