@@ -89,6 +89,7 @@ func extractWithImports(src []byte, imports map[string]map[string]string) ([]jse
 	e.collectLiterals(f)
 	e.collectComments(original)
 	e.collectModuleReferences(f)
+	e.out = append(e.out, e.documentWriteRefs...)
 	ranges := make([]jsext.ByteRange, 0, len(e.deadRanges))
 	for _, r := range e.deadRanges {
 		ranges = append(ranges, jsext.ByteRange{Start: r.start - 1, End: r.end - 1})
@@ -117,6 +118,10 @@ type extractor struct {
 	jsonBuiltinSafe   *bool
 	jquerySafe        *bool
 	jqueryInputs      map[int]bool
+	documentWriteSafe *bool
+	documentWriteHTML int
+	documentWrites    int
+	documentWriteRefs []jsext.Request
 	localRequests     *localRequestIndex
 	program           *ast.Program
 	importValues      map[string]map[string]string
@@ -417,6 +422,9 @@ func (e *extractor) collectCalls(root ast.Node) {
 		ce, ok := n.(*ast.CallExpression)
 		if !ok {
 			return
+		}
+		if references := e.documentWriteScripts(ce); len(e.documentWriteRefs)+len(references) <= 128 {
+			e.documentWriteRefs = append(e.documentWriteRefs, references...)
 		}
 		if req, ok := e.fromCall(ce); ok {
 			for _, r := range e.conditionalRanges {
