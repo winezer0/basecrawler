@@ -185,3 +185,90 @@ func TestSrcdocRequestsRespectScopeMethodsAndBudget(t *testing.T) {
 		})
 	}
 }
+
+func TestSrcdocConditionalGETUsesSharedProbePolicy(t *testing.T) {
+	for _, external := range []bool{false, true} {
+		for _, probes := range []bool{false, true} {
+			t.Run(fmt.Sprintf("external=%v/probes=%v", external, probes), func(t *testing.T) {
+				var mu sync.Mutex
+				var requests []string
+				foreign := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					t.Errorf("out-of-scope probe: %s", r.URL)
+				}))
+				defer foreign.Close()
+				script := fmt.Sprintf(`if(window.catalogEnabled){
+				fetch('api/catalog?code=red',{headers:{Accept:'application/json'}});
+				fetch('api/catalog?code=green',{headers:{Accept:'application/json'}});
+				fetch('api/catalog?code=blue',{headers:{Accept:'application/json'}});
+				fetch('api/catalog?code='+unknown);
+				fetch('/post',{method:'POST',body:unknown});
+				fetch('/logout');fetch(%q);
+				}`, foreign.URL+"/foreign")
+				child := "<script>" + script + "</script>"
+				if external {
+					child = `<script src="/assets/frame.js"></script>`
+				}
+				server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					if r.URL.Path == "/entry" {
+						w.Header().Set("Content-Type", "text/html")
+						fmt.Fprint(w, inlineFrame(`<base href="/widget/">`+child, ""))
+						return
+					}
+					if r.URL.Path == "/assets/frame.js" {
+						w.Header().Set("Content-Type", "text/javascript")
+						fmt.Fprint(w, script)
+						return
+					}
+					mu.Lock()
+					requests = append(requests, r.Method+" "+r.URL.RequestURI())
+					mu.Unlock()
+					if r.Method != "GET" || r.URL.Path != "/widget/api/catalog" || r.Header.Get("Accept") != "application/json" {
+						t.Errorf("unproven or altered request: %s %s %v", r.Method, r.URL, r.Header)
+					}
+					w.Header().Set("Content-Type", "application/json")
+					fmt.Fprint(w, `{}`)
+				}))
+				defer server.Close()
+				opts := testNoProbeOptions()
+				opts.JSEngine, opts.ProbeConditionalGET, opts.Concurrency, opts.MaxURLs = JSEngineAuto, probes, 1, 15
+				opts.Scope, opts.ScopeRegex = ScopeRegex, regexp.MustCompile("^"+regexp.QuoteMeta(server.URL)+"/")
+				opts.FollowRobots, opts.FollowSitemap, opts.FollowLLMS = false, false, false
+				if opts.MaxConditionalGETProbes != 2 {
+					t.Fatal("default probe budget changed")
+				}
+				crawler, err := New(opts)
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer crawler.Close()
+				results, err := crawler.Crawl(context.Background(), server.URL+"/entry")
+				if err != nil {
+					t.Fatal(err)
+				}
+				clues, observed := map[string]bool{}, map[string]bool{}
+				for _, result := range results {
+					if !strings.HasPrefix(result.URL, server.URL+"/widget/api/catalog?code=") || strings.Contains(result.URL, "EXPR") {
+						continue
+					}
+					if result.Source == conditionalGETProbeSource {
+						if result.StatusCode != 200 || !result.Conditional {
+							t.Errorf("probe misclassified: %+v", result)
+						}
+						observed[result.URL] = true
+					} else if result.StatusCode == 0 && result.Conditional && result.Confidence == "clue" {
+						clues[result.URL] = true
+					}
+				}
+				want := 0
+				if probes {
+					want = 2
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if len(clues) != 3 || len(observed) != want || len(requests) != want {
+					t.Fatalf("clues=%v observed=%v requests=%v", clues, observed, requests)
+				}
+			})
+		}
+	}
+}
